@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"database/sql"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -192,10 +191,10 @@ func TestJournalsFindsEveryProject(t *testing.T) {
 	if err != nil || len(found) != 2 || found[0].project != "alpha" || found[1].project != "beta" {
 		t.Fatalf("찾은 저널 = %+v, 오류 = %v", found, err)
 	}
-	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, io.Discard); err != nil {
+	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, new(bytes.Buffer)); err != nil {
 		t.Errorf("여러 프로젝트 조회 실패: %v", err)
 	}
-	if err := run([]string{"-C", root, "show", "run", "1"}, io.Discard); err == nil {
+	if err := run([]string{"-C", root, "show", "run", "1"}, new(bytes.Buffer)); err == nil {
 		t.Error("show를 -C와 함께 썼는데 오류가 없음")
 	}
 	if _, err := journals("x.db", root); err == nil {
@@ -256,7 +255,7 @@ func TestCountCommandPrintsTable(t *testing.T) {
 			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
 		}
 	}
-	if err := run([]string{"-d", one, "count", "run"}, io.Discard); err == nil {
+	if err := run([]string{"-d", one, "count", "run"}, new(bytes.Buffer)); err == nil {
 		t.Error("열 없이 count를 했는데 오류가 없음")
 	}
 }

@@ -2,10 +2,10 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,8 +50,8 @@ func journals(dbPath, all string) ([]journal, error) {
 	return out, nil
 }
 
-// run은 명령 하나를 돌리고 결과를 out에 쓴다.
-func run(args []string, out io.Writer) error {
+// run은 명령 하나를 돌리고 결과를 out에 쓴다. 오류로 끝나도 그때까지 쓴 것은 out에 남는다.
+func run(args []string, out *bytes.Buffer) error {
 	fs := flag.NewFlagSet("ontology", flag.ContinueOnError)
 	schemaPath := fs.String("s", "schema.yaml", "스키마 파일")
 	dbPath := fs.String("d", "", "software-factory의 저널 파일 (.factory/journal.db)")
@@ -185,7 +185,12 @@ func oneLine(values []string) []string {
 }
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	var out bytes.Buffer
+	err := run(os.Args[1:], &out)
+	if _, werr := os.Stdout.Write(out.Bytes()); werr != nil {
+		err = errors.Join(err, werr)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "오류:", err)
 		os.Exit(1)
 	}
