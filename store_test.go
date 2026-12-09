@@ -17,7 +17,8 @@ import (
 const journalDDL = `
 CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, started_at INTEGER NOT NULL,
 	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
-	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '', reminded_at INTEGER NOT NULL DEFAULT 0);
+	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '', reminded_at INTEGER NOT NULL DEFAULT 0,
+	settled_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -656,5 +657,20 @@ func TestJSONShape(t *testing.T) {
 		if err := run(append([]string{"-json", "-d", one}, bad...), &out, testNow); err == nil || out.Len() != 0 {
 			t.Errorf("-json %v = %q, 오류 = %v", bad, out.String(), err)
 		}
+	}
+}
+
+// settled_at은 poll이 결말을 확인한 때다. 결말이 나지 않은 실행은 0이라 빈 칸이고 시각 조건에 맞지 않는다.
+func TestSettledAtIsEmptyUntilSettled(t *testing.T) {
+	store := open(t, journalDDL+"UPDATE runs SET settled = 'merged', settled_at = 4500 WHERE id = 2;")
+	o := store.schema.Objects["run"]
+	runs, err := store.List("run")
+	if err != nil || len(runs) != 3 || runs[0].value(o, "settled_at") != "" ||
+		runs[1].value(o, "settled_at") != time.UnixMilli(4500).Format(time.RFC3339) {
+		t.Fatalf("runs = %+v, 오류 = %v", runs, err)
+	}
+	got, err := store.List("run", "settled_at>=1970-01-01T00:00:04Z")
+	if err != nil || len(got) != 1 || got[0].Key != "2" {
+		t.Fatalf("got = %+v, 오류 = %v", got, err)
 	}
 }

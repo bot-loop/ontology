@@ -9,8 +9,8 @@ objects:
   run:
     table: runs
     key: id
-    properties: [task_id, outcome, attempts, url, detail, bug, settled, reminded_at, started_at, ended_at]
-    times: [reminded_at, started_at, ended_at]
+    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, started_at, ended_at]
+    times: [settled_at, reminded_at, started_at, ended_at]
     numbers: [attempts]
   step:
     table: steps
