@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,7 +166,9 @@ func TestListFiltersByConditions(t *testing.T) {
 	}
 }
 
-func TestJournalsFindsEveryProject(t *testing.T) {
+// newProjects는 저널이 든 프로젝트 alpha, beta와 저널이 없는 폴더 하나를 만들고 그 위 폴더를 돌려준다.
+func newProjects(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	for _, name := range []string{"alpha", "beta"} {
 		dir := filepath.Join(root, name, ".factory")
@@ -178,18 +182,81 @@ func TestJournalsFindsEveryProject(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "no-journal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+func TestJournalsFindsEveryProject(t *testing.T) {
+	root := newProjects(t)
 
 	found, err := journals("", root)
 	if err != nil || len(found) != 2 || found[0].project != "alpha" || found[1].project != "beta" {
 		t.Fatalf("찾은 저널 = %+v, 오류 = %v", found, err)
 	}
-	if err := run([]string{"-C", root, "list", "run", "outcome=published"}); err != nil {
+	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, io.Discard); err != nil {
 		t.Errorf("여러 프로젝트 조회 실패: %v", err)
 	}
-	if err := run([]string{"-C", root, "show", "run", "1"}); err == nil {
+	if err := run([]string{"-C", root, "show", "run", "1"}, io.Discard); err == nil {
 		t.Error("show를 -C와 함께 썼는데 오류가 없음")
 	}
 	if _, err := journals("x.db", root); err == nil {
 		t.Error("-d와 -C를 함께 줬는데 오류가 없음")
+	}
+}
+
+func TestCountTalliesObjectsByValue(t *testing.T) {
+	store := open(t, journalDDL)
+
+	for _, c := range []struct {
+		typ, column string
+		conditions  []string
+		want        []Tally
+	}{
+		{"run", "outcome", nil, []Tally{{"", 1}, {"escalated", 1}, {"published", 1}}},
+		{"run", "task_id", nil, []Tally{{"T-1", 2}, {"T-2", 1}}},
+		{"step", "name", nil, []Tally{{"agent", 2}, {"verify", 1}}},
+		{"step", "name", []string{"ok=0"}, []Tally{{"agent", 1}}},
+		{"run", "settled", []string{"outcome=published"}, []Tally{{"", 1}}},
+		{"run", "outcome", []string{"task_id=없음"}, []Tally{}},
+		// 일감 T-1은 runs에 두 행이지만 객체로는 하나다.
+		{"task", "title", nil, []Tally{{"hello 추가", 1}, {"다른 일감", 1}}},
+		{"task", "task_id", nil, []Tally{{"T-1", 1}, {"T-2", 1}}},
+	} {
+		got, err := store.Count(c.typ, c.column, c.conditions...)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("count %s %s %v = %+v, 오류 = %v", c.typ, c.column, c.conditions, got, err)
+		}
+	}
+	for _, bad := range [][]string{
+		{"nope", "outcome"},
+		{"run", "nope"},
+		{"run", "outcome; DROP TABLE runs"},
+		{"run", "COUNT(*)"},
+		{"run", "outcome", "nope=1"},
+	} {
+		if _, err := store.Count(bad[0], bad[1], bad[2:]...); err == nil {
+			t.Errorf("count %v인데 오류가 없음", bad)
+		}
+	}
+}
+
+func TestCountCommandPrintsTable(t *testing.T) {
+	root := newProjects(t)
+	one := filepath.Join(root, "alpha", ".factory", "journal.db")
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", one, "count", "step", "name"}, "name\tcount\nagent\t2\nverify\t1\n"},
+		{[]string{"-C", root, "count", "step", "name", "ok=1"},
+			"project\tname\tcount\nalpha\tagent\t1\nalpha\tverify\t1\nbeta\tagent\t1\nbeta\tverify\t1\n"},
+	} {
+		var out bytes.Buffer
+		if err := run(c.args, &out); err != nil || out.String() != c.want {
+			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
+		}
+	}
+	if err := run([]string{"-d", one, "count", "run"}, io.Discard); err == nil {
+		t.Error("열 없이 count를 했는데 오류가 없음")
 	}
 }
