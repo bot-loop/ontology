@@ -174,10 +174,10 @@ func (st *Store) Count(typ, column string, conditions ...string) ([]Tally, error
 
 // Related는 객체에서 링크 하나를 따라간 결과다. Out이면 이 객체가 가리키는 쪽이고, 아니면 이 객체를 가리키는 쪽이다.
 type Related struct {
-	Link string
-	Out  bool
-	Type string
-	Keys []string
+	Link string   `json:"link"`
+	Out  bool     `json:"out"`
+	Type string   `json:"type"`
+	Keys []string `json:"keys"`
 }
 
 // Show는 객체 하나와, 링크로 이어진 객체의 key를 돌려준다.
@@ -204,7 +204,7 @@ func (st *Store) Show(typ, key string) (Instance, []Related, error) {
 			if err != nil {
 				return Instance{}, nil, err
 			}
-			r := Related{Link: l.Name, Type: l.From}
+			r := Related{Link: l.Name, Type: l.From, Keys: make([]string, 0, len(pointing))}
 			for _, p := range pointing {
 				r.Keys = append(r.Keys, p.Key)
 			}

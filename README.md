@@ -43,6 +43,38 @@ web-app	agent	1
 
 세는 것은 표의 행이 아니라 객체라서, 수의 합은 같은 조건의 `list`가 보여 주는 줄 수와 같다. 열과 조건에는 그 종류의 key와 속성만 쓸 수 있다. `-C`에서는 프로젝트마다 따로 세고 전체 합은 내지 않는다.
 
+### 다른 도구가 받아 쓰기
+
+`-json`을 명령 앞에 주면 `list`, `show`, `count`가 표 대신 JSON 배열 하나를 낸다. 결과가 없으면 `[]`다.
+
+```
+$ bin/ontology -json -C ~/projects count step name ok=0
+[
+  {"project": "api-server", "value": "verify", "count": 4},
+  {"project": "api-server", "value": "agent", "count": 1},
+  {"project": "web-app", "value": "agent", "count": 1}
+]
+$ bin/ontology -json -d <저널> show run 3
+[
+  {
+    "key": "3",
+    "properties": {"task_id": "T-3", "outcome": "published", "started_at": "2026-12-08T14:20:00+09:00", ...},
+    "links": [
+      {"link": "task", "out": true, "type": "task", "keys": ["T-3"]},
+      {"link": "run", "out": false, "type": "step", "keys": ["7", "8", "9"]}
+    ]
+  }
+]
+```
+
+(위는 줄여 적은 것이다. 실제로는 칸마다 줄을 바꿔 찍는다.)
+
+- `list`와 `show`의 원소는 `key`와 `properties`(속성 이름 → 값)다. `show`는 `links`를 더한다. `out`이 참이면 이 객체가 가리키는 쪽이다.
+- `count`의 원소는 `value`와 `count`다.
+- `project`는 `-C`일 때만 있다.
+- 속성 값은 숫자와 시각도 표에 찍히는 것과 같은 문자열이다. 다만 표와 달리 값 안의 줄바꿈과 탭을 그대로 둔다. `count`의 `count`만 숫자다.
+- 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다.
+
 저널은 읽기 전용으로 연다. software-factory가 돌고 있어도 열 수 있다.
 
 ## 스키마
@@ -79,4 +111,5 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 ## 확인한 것 (2026-12-09)
 
 - `gofmt`, `go vet`, `golangci-lint` 0건, `go test ./...` 통과.
+- `count`와 `-json`은 software-factory의 표 정의대로 만든 저널 두 개에 `-d`와 `-C`로 돌려 보았다. software-factory를 실제로 돌려 얻은 저널로는 아직 해 보지 않았다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.

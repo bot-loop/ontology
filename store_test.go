@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,5 +258,89 @@ func TestCountCommandPrintsTable(t *testing.T) {
 	}
 	if err := run([]string{"-d", one, "count", "run"}, new(bytes.Buffer)); err == nil {
 		t.Error("열 없이 count를 했는데 오류가 없음")
+	}
+}
+
+// runJSON은 -json을 붙여 명령을 돌리고 결과를 rows에 읽는다.
+func runJSON(t *testing.T, rows any, args ...string) {
+	t.Helper()
+	var out bytes.Buffer
+	if err := run(append([]string{"-json"}, args...), &out); err != nil {
+		t.Fatalf("%v: %v", args, err)
+	}
+	if err := json.Unmarshal(out.Bytes(), rows); err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, out.String())
+	}
+}
+
+func TestJSONListAndShow(t *testing.T) {
+	root := newProjects(t)
+	one := filepath.Join(root, "alpha", ".factory", "journal.db")
+
+	var listed []objectJSON
+	runJSON(t, &listed, "-C", root, "list", "run", "task_id=T-1")
+	if len(listed) != 4 || listed[0].Project != "alpha" || listed[3].Project != "beta" || listed[3].Key != "2" ||
+		listed[3].Properties["outcome"] != "published" || listed[3].Links != nil {
+		t.Errorf("list = %+v", listed)
+	}
+
+	// 시각은 표에 찍히는 것과 같은 문자열이다.
+	var table bytes.Buffer
+	if err := run([]string{"-d", one, "list", "run", "outcome=published"}, &table); err != nil {
+		t.Fatal(err)
+	}
+	listed = nil
+	runJSON(t, &listed, "-d", one, "list", "run", "outcome=published")
+	if len(listed) != 1 || listed[0].Project != "" || !strings.HasPrefix(listed[0].Properties["ended_at"], "1970-01-01T") ||
+		!strings.Contains(table.String(), "\t"+listed[0].Properties["ended_at"]+"\n") {
+		t.Errorf("list = %+v, 표 = %q", listed, table.String())
+	}
+
+	var shown []objectJSON
+	runJSON(t, &shown, "-d", one, "show", "task", "T-1")
+	if len(shown) != 1 || shown[0].Key != "T-1" || shown[0].Properties["title"] != "hello 추가" || len(shown[0].Links) != 2 ||
+		!same(shown[0].Links[1], Related{Link: "task", Type: "run", Keys: []string{"1", "2"}}) {
+		t.Errorf("show = %+v", shown)
+	}
+}
+
+func TestJSONCount(t *testing.T) {
+	root := newProjects(t)
+
+	var counted []tallyJSON
+	runJSON(t, &counted, "-C", root, "count", "step", "name")
+	want := []tallyJSON{{"alpha", "agent", 2}, {"alpha", "verify", 1}, {"beta", "agent", 2}, {"beta", "verify", 1}}
+	if !slices.Equal(counted, want) {
+		t.Errorf("count = %+v", counted)
+	}
+}
+
+func TestJSONShape(t *testing.T) {
+	one := newJournal(t, journalDDL)
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list", "run", "task_id=없음"}, "[]\n"},
+		{[]string{"count", "run", "outcome", "task_id=없음"}, "[]\n"},
+		{[]string{"count", "check", "task_id"}, "[\n  {\n    \"value\": \"T-2\",\n    \"count\": 1\n  }\n]\n"},
+	} {
+		var out bytes.Buffer
+		if err := run(append([]string{"-json", "-d", one}, c.args...), &out); err != nil || out.String() != c.want {
+			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
+		}
+	}
+
+	// 가리키는 객체가 없는 링크도 keys는 null이 아니라 빈 배열이다.
+	var out bytes.Buffer
+	if err := run([]string{"-json", "-d", one, "show", "task", "T-1"}, &out); err != nil || !strings.Contains(out.String(), `"keys": []`) {
+		t.Errorf("show = %s, 오류 = %v", out.String(), err)
+	}
+	for _, bad := range [][]string{{"check"}, {"types"}, {"show", "run", "없음"}} {
+		out.Reset()
+		if err := run(append([]string{"-json", "-d", one}, bad...), &out); err == nil || out.Len() != 0 {
+			t.Errorf("-json %v = %q, 오류 = %v", bad, out.String(), err)
+		}
 	}
 }

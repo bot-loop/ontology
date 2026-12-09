@@ -3,23 +3,57 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] (-d <저널 파일> | -C <프로젝트들의 폴더>) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> | -C <프로젝트들의 폴더>) <명령>
   check                             스키마의 표와 열이 저널에 있는지 확인
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [속성=값 ...]         그 종류의 객체. 조건을 주면 모두 맞는 것만
   count <종류> <열> [속성=값 ...]   조건에 맞는 객체를 그 열의 값별로 센 수. 많은 값부터
   show <종류> <key>                 객체 하나의 속성과, 링크로 이어진 객체 (-d만)
 
--C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.`
+-C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.
+-json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
+
+// objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
+type objectJSON struct {
+	Project    string            `json:"project,omitempty"`
+	Key        string            `json:"key"`
+	Properties map[string]string `json:"properties"`
+	Links      []Related         `json:"links,omitzero"`
+}
+
+func newObjectJSON(j journal, o Object, in Instance) objectJSON {
+	props := make(map[string]string, len(o.Properties))
+	for _, p := range o.Properties {
+		props[p] = in.value(o, p)
+	}
+	return objectJSON{Project: j.project, Key: in.Key, Properties: props}
+}
+
+// tallyJSON은 -json으로 내는 count의 한 줄이다.
+type tallyJSON struct {
+	Project string `json:"project,omitempty"`
+	Value   string `json:"value"`
+	Count   int    `json:"count"`
+}
+
+func writeJSON(out io.Writer, rows any) error {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(rows)
+}
 
 // journal은 읽을 저널 하나다. project는 -C로 찾았을 때의 폴더 이름이다.
 type journal struct {
@@ -56,6 +90,7 @@ func run(args []string, out *bytes.Buffer) error {
 	schemaPath := fs.String("s", "schema.yaml", "스키마 파일")
 	dbPath := fs.String("d", "", "software-factory의 저널 파일 (.factory/journal.db)")
 	all := fs.String("C", "", "프로젝트 폴더들이 든 폴더")
+	asJSON := fs.Bool("json", false, "list, show, count의 결과를 JSON 배열로")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -63,6 +98,9 @@ func run(args []string, out *bytes.Buffer) error {
 	schema, err := LoadSchema(*schemaPath)
 	if err != nil {
 		return err
+	}
+	if *asJSON && !slices.Contains([]string{"list", "show", "count"}, fs.Arg(0)) {
+		return errors.New("-json은 list, show, count에만 씁니다")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -100,15 +138,23 @@ func run(args []string, out *bytes.Buffer) error {
 		}
 		return failed
 	case fs.NArg() >= 2 && fs.Arg(0) == "list":
-		header := "key\t" + strings.Join(schema.Objects[fs.Arg(1)].Properties, "\t")
+		o := schema.Objects[fs.Arg(1)]
+		header := "key\t" + strings.Join(o.Properties, "\t")
 		if *all != "" {
 			header = "project\t" + header
 		}
-		fmt.Fprintln(out, header)
+		if !*asJSON {
+			fmt.Fprintln(out, header)
+		}
+		rows := []objectJSON{}
 		for _, j := range targets {
 			err := each(j, schema, func(store *Store) error {
 				items, err := store.List(fs.Arg(1), fs.Args()[2:]...)
 				for _, in := range items {
+					if *asJSON {
+						rows = append(rows, newObjectJSON(j, o, in))
+						continue
+					}
 					fmt.Fprintln(out, prefix(j)+in.Key+"\t"+strings.Join(oneLine(in.Values), "\t"))
 				}
 				return err
@@ -117,17 +163,27 @@ func run(args []string, out *bytes.Buffer) error {
 				return fmt.Errorf("%s: %w", j.path, err)
 			}
 		}
+		if *asJSON {
+			return writeJSON(out, rows)
+		}
 		return nil
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
 		header := fs.Arg(2) + "\tcount"
 		if *all != "" {
 			header = "project\t" + header
 		}
-		fmt.Fprintln(out, header)
+		if !*asJSON {
+			fmt.Fprintln(out, header)
+		}
+		rows := []tallyJSON{}
 		for _, j := range targets {
 			err := each(j, schema, func(store *Store) error {
 				tallies, err := store.Count(fs.Arg(1), fs.Arg(2), fs.Args()[3:]...)
 				for _, t := range tallies {
+					if *asJSON {
+						rows = append(rows, tallyJSON{Project: j.project, Value: t.Value, Count: t.Count})
+						continue
+					}
 					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine([]string{t.Value, strconv.Itoa(t.Count)}), "\t"))
 				}
 				return err
@@ -135,6 +191,9 @@ func run(args []string, out *bytes.Buffer) error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", j.path, err)
 			}
+		}
+		if *asJSON {
+			return writeJSON(out, rows)
 		}
 		return nil
 	case fs.NArg() == 3 && fs.Arg(0) == "show":
@@ -145,6 +204,11 @@ func run(args []string, out *bytes.Buffer) error {
 			in, related, err := store.Show(fs.Arg(1), fs.Arg(2))
 			if err != nil {
 				return err
+			}
+			if *asJSON {
+				row := newObjectJSON(targets[0], schema.Objects[fs.Arg(1)], in)
+				row.Links = append([]Related{}, related...)
+				return writeJSON(out, []objectJSON{row})
 			}
 			fmt.Fprintf(out, "%s %s\n", fs.Arg(1), in.Key)
 			for i, p := range schema.Objects[fs.Arg(1)].Properties {
