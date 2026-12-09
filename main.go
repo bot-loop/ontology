@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> | -C <프로젝트들의 폴더>) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지 확인
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
@@ -27,6 +27,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> 
 견줄 값은 2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00으로 적는다. 시간대를 안 적으면 이 기계의 시간대다.
 7d처럼 날수를 적으면 지금부터 7일 전의 이 시각이다. 'started_at>=7d'는 지난 7일에 시작한 것이다.
 -C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.
+-C에 -sum을 더하면 count가 프로젝트별 수를 값별로 더해 -d의 count와 같은 모양으로 낸다.
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -45,7 +46,7 @@ func newObjectJSON(j journal, o Object, in Instance) objectJSON {
 	return objectJSON{Project: j.project, Key: in.Key, Properties: props}
 }
 
-// tallyJSON은 -json으로 내는 count의 한 줄이다.
+// tallyJSON은 -json으로 내는 count의 한 줄이다. -sum으로 프로젝트를 합친 줄에는 Project가 없다.
 type tallyJSON struct {
 	Project string `json:"project,omitempty"`
 	Value   string `json:"value"`
@@ -96,6 +97,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	dbPath := fs.String("d", "", "software-factory의 저널 파일 (.factory/journal.db)")
 	all := fs.String("C", "", "프로젝트 폴더들이 든 폴더")
 	asJSON := fs.Bool("json", false, "list, show, count의 결과를 JSON 배열로")
+	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -106,6 +108,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *asJSON && !slices.Contains([]string{"list", "show", "count"}, fs.Arg(0)) {
 		return errors.New("-json은 list, show, count에만 씁니다")
+	}
+	if *sum && (*all == "" || fs.Arg(0) != "count") {
+		return errors.New("-sum은 -C의 count에만 씁니다")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -124,7 +129,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	// 여러 프로젝트를 볼 때는 줄마다 프로젝트 이름을 앞에 붙인다.
 	prefix := func(j journal) string {
-		if *all == "" {
+		if j.project == "" {
 			return ""
 		}
 		return j.project + "\t"
@@ -174,28 +179,40 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		return nil
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
 		header := fs.Arg(2) + "\tcount"
-		if *all != "" {
+		if *all != "" && !*sum {
 			header = "project\t" + header
 		}
 		if !*asJSON {
 			fmt.Fprintln(out, header)
 		}
 		rows := []tallyJSON{}
+		emit := func(j journal, t Tally) {
+			if *asJSON {
+				rows = append(rows, tallyJSON{Project: j.project, Value: t.Value, Count: t.Count})
+				return
+			}
+			fmt.Fprintln(out, prefix(j)+strings.Join(oneLine([]string{t.Value, strconv.Itoa(t.Count)}), "\t"))
+		}
+		summed := map[string]int{}
 		for _, j := range targets {
 			err := each(j, schema, now, func(store *Store) error {
-				tallies, err := store.Count(fs.Arg(1), fs.Arg(2), fs.Args()[3:]...)
-				for _, t := range tallies {
-					if *asJSON {
-						rows = append(rows, tallyJSON{Project: j.project, Value: t.Value, Count: t.Count})
+				counted, err := store.Count(fs.Arg(1), fs.Arg(2), fs.Args()[3:]...)
+				for _, t := range counted {
+					if *sum {
+						summed[t.Value] += t.Count
 						continue
 					}
-					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine([]string{t.Value, strconv.Itoa(t.Count)}), "\t"))
+					emit(j, t)
 				}
 				return err
 			})
 			if err != nil {
 				return fmt.Errorf("%s: %w", j.path, err)
 			}
+		}
+		// 합친 수는 모든 저널을 읽은 뒤에 낸다. 중간에 오류가 나면 일부만 더한 수를 내지 않는다.
+		for _, t := range tallies(summed) {
+			emit(journal{}, t)
 		}
 		if *asJSON {
 			return writeJSON(out, rows)

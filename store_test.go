@@ -458,6 +458,74 @@ func TestCountCommandPrintsTable(t *testing.T) {
 	}
 }
 
+// -sum은 프로젝트별 수를 값별로 더해 -d의 count와 같은 모양으로 낸다.
+func TestCountSumsAcrossProjects(t *testing.T) {
+	root := newProjects(t)
+	// beta만 escalated를 셋으로 늘린다. alpha는 결과마다 하나씩이다.
+	beta := newJournal(t, journalDDL+`UPDATE runs SET outcome = 'escalated' WHERE id = 2;
+		INSERT INTO runs (id, task_id, title, started_at, outcome) VALUES (4, 'T-3', '셋째 일감', 7000, 'escalated');`)
+	if err := os.Rename(beta, filepath.Join(root, "beta", ".factory", "journal.db")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-C", root, "count", "run", "outcome"},
+			"project\toutcome\tcount\nalpha\t\t1\nalpha\tescalated\t1\nalpha\tpublished\t1\nbeta\tescalated\t3\nbeta\t\t1\n"},
+		// 합친 뒤에 다시 많은 값부터, 같으면 값의 순서로 늘어놓는다.
+		{[]string{"-C", root, "-sum", "count", "run", "outcome"}, "outcome\tcount\nescalated\t4\n\t2\npublished\t1\n"},
+		{[]string{"-C", root, "-sum", "count", "run", "outcome", "started_at>=1970-01-01T00:00:03Z"}, "outcome\tcount\n\t2\nescalated\t2\npublished\t1\n"},
+		{[]string{"-C", root, "-sum", "count", "run", "outcome", "task_id=없음"}, "outcome\tcount\n"},
+		{[]string{"-json", "-C", root, "-sum", "count", "run", "outcome", "task_id=없음"}, "[]\n"},
+		{[]string{"-json", "-C", root, "-sum", "count", "step", "name", "ok=0"}, "[\n  {\n    \"value\": \"agent\",\n    \"count\": 2\n  }\n]\n"},
+	} {
+		var out bytes.Buffer
+		if err := run(c.args, &out, testNow); err != nil || out.String() != c.want {
+			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
+		}
+	}
+
+	// 합친 수는 프로젝트별 수를 값별로 더한 것과 같다.
+	var each, summed []tallyJSON
+	runJSON(t, &each, "-C", root, "count", "run", "outcome")
+	runJSON(t, &summed, "-C", root, "-sum", "count", "run", "outcome")
+	added := map[string]int{}
+	for _, row := range each {
+		added[row.Value] += row.Count
+	}
+	if len(summed) != len(added) {
+		t.Errorf("합친 수 = %+v, 프로젝트별 = %+v", summed, each)
+	}
+	for _, row := range summed {
+		if row.Project != "" || row.Count != added[row.Value] {
+			t.Errorf("합친 줄 = %+v, 프로젝트별로 더한 수 = %d", row, added[row.Value])
+		}
+	}
+
+	one := filepath.Join(root, "alpha", ".factory", "journal.db")
+	for _, bad := range [][]string{
+		{"-d", one, "-sum", "count", "run", "outcome"},
+		{"-C", root, "-sum", "list", "run"},
+		{"-C", root, "-sum", "check"},
+		{"-sum", "types"},
+	} {
+		var out bytes.Buffer
+		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
+			t.Errorf("%v = %q, 오류 = %v", bad, out.String(), err)
+		}
+	}
+	// 저널 하나를 읽지 못하면 일부만 더한 수를 내지 않는다.
+	if err := os.WriteFile(filepath.Join(root, "beta", ".factory", "journal.db"), []byte("저널이 아님"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"-C", root, "-sum", "count", "run", "outcome"}, &out, testNow); err == nil || out.String() != "outcome\tcount\n" {
+		t.Errorf("깨진 저널이 섞였을 때 = %q, 오류 = %v", out.String(), err)
+	}
+}
+
 // runJSON은 -json을 붙여 명령을 돌리고 결과를 rows에 읽는다.
 func runJSON(t *testing.T, rows any, args ...string) {
 	t.Helper()

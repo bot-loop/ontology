@@ -29,6 +29,7 @@ bin/ontology -d <저널> count run outcome             # 결과별 실행 수
 bin/ontology -d <저널> count step name ok=0          # 어느 단계가 자주 실패하나
 bin/ontology -d <저널> count run settled outcome=published  # 올린 실행이 병합됐나 닫혔나
 bin/ontology -C ~/projects count run outcome         # 프로젝트별로 나눠서
+bin/ontology -C ~/projects -sum count run outcome 'started_at>=7d'  # 지난 7일의 결과별 수를 모든 프로젝트에서 합쳐서
 bin/ontology -C ~/projects count run outcome 'started_at>=2026-12-01'  # 12월 1일부터 시작한 실행을 결과별로
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=2026-12-01' 'started_at<=2026-12-07'  # 그 주에 멈춘 실행
 bin/ontology -C ~/projects count run outcome 'started_at>=7d'            # 지난 7일에 시작한 실행을 결과별로
@@ -48,7 +49,20 @@ api-server	agent	1
 web-app	agent	1
 ```
 
-세는 것은 표의 행이 아니라 객체라서, 수의 합은 같은 조건의 `list`가 보여 주는 줄 수와 같다. 열과 조건에는 그 종류의 key와 속성만 쓸 수 있다. `-C`에서는 프로젝트마다 따로 세고 전체 합은 내지 않는다.
+세는 것은 표의 행이 아니라 객체라서, 수의 합은 같은 조건의 `list`가 보여 주는 줄 수와 같다. 열과 조건에는 그 종류의 key와 속성만 쓸 수 있다. `-C`에서는 프로젝트마다 따로 센다.
+
+`-C`에 `-sum`을 더하면 프로젝트별 수를 값별로 더한 것만 낸다. `project` 칸이 없어 `-d`의 `count`와 모양이 같고, 더한 수로 다시 많은 값부터 늘어놓는다.
+
+```
+$ bin/ontology -C ~/projects -sum count step name ok=0
+name	count
+verify	4
+agent	2
+```
+
+- 값이 같은 글자면 한 줄로 합친다. `outcome`이나 단계 이름처럼 모든 프로젝트에서 뜻이 같은 열에 쓴다. `task_id`는 프로젝트마다 다른 일감이 같은 ID를 쓸 수 있어서 합친 수에 뜻이 없다.
+- 저널 하나라도 읽지 못하면 오류로 끝나고 합친 수는 내지 않는다.
+- `-sum`은 `-C`의 `count`에만 쓴다. `-d`나 다른 명령에 주면 오류로 끝난다.
 
 ### 조건
 
@@ -107,7 +121,7 @@ $ bin/ontology -json -d <저널> show run 3
 
 - `list`와 `show`의 원소는 `key`와 `properties`(속성 이름 → 값)다. `show`는 `links`를 더한다. `out`이 참이면 이 객체가 가리키는 쪽이다.
 - `count`의 원소는 `value`와 `count`다.
-- `project`는 `-C`일 때만 있다.
+- `project`는 `-C`일 때만 있다. `-sum`으로 합친 `count`에는 없다.
 - 속성 값은 숫자와 시각도 표에 찍히는 것과 같은 문자열이다. 다만 표와 달리 값 안의 줄바꿈과 탭을 그대로 둔다. `count`의 `count`만 숫자다.
 - 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다.
 
@@ -139,7 +153,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
-- 열 둘 이상으로 나눠 세기, 프로젝트를 합친 수, 날짜나 주 단위로 묶어 세기.
+- 열 둘 이상으로 나눠 세기, 날짜나 주 단위로 묶어 세기, 프로젝트별 수와 합친 수를 한 번에 내기.
 - 숫자 속성의 크기 비교(`attempts>=3`), 링크를 건너는 조건, 조건의 "또는"과 "아님".
 - 상대 시각의 날보다 작은 단위(`12h`)와 "이번 주 월요일부터" 같은 달력 기준.
 
@@ -151,5 +165,6 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - `count`와 `-json`은 software-factory의 표 정의대로 만든 저널 두 개에 `-d`와 `-C`로 돌려 보았다. software-factory를 실제로 돌려 얻은 저널로는 아직 해 보지 않았다.
 - 시각 조건은 software-factory로 프로젝트 둘(하나는 올라감, 하나는 시도를 다 씀)을 돌려 만든 저널에 `-d`와 `-C`로 돌려 보았다: 날짜만, 분까지, 시간대까지 적은 값과 표에 찍힌 시각 그대로. 읽을 수 없는 값, 시각이 아닌 속성, 따옴표 없이 쓴 조건은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
 - 상대 시각(`7d`)은 software-factory(그쪽 PR #18의 `stats-since` 브랜치)로 프로젝트 셋을 돌린 뒤 두 실행의 시각을 저널에서 10일 전과 5일 전으로 고친 저널에 돌려 보았다: `'started_at>=7d'`의 결과별 수가 같은 때 돌린 `factory stats -since 7d`와 같았고, `3d`로 줄이면 5일 전 실행이 빠졌다. `0d`, `7`, `7h`, `week`는 오류로 끝났다.
+- `-sum`은 위의 프로젝트 셋 저널에 돌려 보았다: 프로젝트별로 published 2, escalated 1, published 1이던 것이 published 3, escalated 1로 나왔고 시각 조건과 `-json`을 함께 줘도 같은 식으로 합쳐졌다. `-d`와 `list`에 주면 오류로 끝났다.
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
