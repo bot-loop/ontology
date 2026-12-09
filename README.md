@@ -17,6 +17,8 @@ go build -o bin/ontology .
 bin/ontology types                                   # 객체 종류와 링크
 bin/ontology -d <프로젝트>/.factory/journal.db check  # 스키마의 표와 열이 저널에 있는지
 bin/ontology -d <저널> list run                      # 실행 전부
+bin/ontology -d <저널> list run outcome=escalated    # 사람 확인이 필요해 멈춘 실행
+bin/ontology -d <저널> list step name=verify ok=0    # 실패한 검증 단계
 bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 일감의 실행들
 bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들
 ```
@@ -45,7 +47,7 @@ software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 여러 프로젝트의 저널을 한 번에 읽는 것. 저널 하나씩 본다.
-- 조건으로 거르는 조회. `list`는 전부 보여 준다.
+- `속성=값`보다 복잡한 조건(기간, 부등호)과 링크를 건너는 조건.
 
 객체를 늘리는 순서는 software-factory를 실제 레포에 붙여 쓰면서 무엇을 자주 묻는지 보고 정한다.
 

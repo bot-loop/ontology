@@ -140,3 +140,21 @@ func TestLoadSchemaRejectsBadNames(t *testing.T) {
 		}
 	}
 }
+
+func TestListFiltersByConditions(t *testing.T) {
+	store := open(t, journalDDL)
+
+	runs, err := store.List("run", "task_id=T-1", "outcome=published")
+	if err != nil || len(runs) != 1 || runs[0].Key != "2" {
+		t.Fatalf("실행 = %+v, 오류 = %v", runs, err)
+	}
+	failed, err := store.List("step", "ok=0")
+	if err != nil || len(failed) != 1 || failed[0].Key != "3" {
+		t.Fatalf("실패한 단계 = %+v, 오류 = %v", failed, err)
+	}
+	for _, bad := range []string{"outcome", "nope=1", "1=1; DROP TABLE runs"} {
+		if _, err := store.List("run", bad); err == nil {
+			t.Errorf("조건 %q인데 오류가 없음", bad)
+		}
+	}
+}

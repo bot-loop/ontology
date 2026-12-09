@@ -107,13 +107,26 @@ func (st *Store) Check() error {
 	return errors.Join(problems...)
 }
 
-// List는 그 종류의 객체를 모두 돌려준다.
-func (st *Store) List(typ string) ([]Instance, error) {
+// List는 그 종류의 객체를 돌려준다. conditions는 "속성=값"이고, 모두 맞는 것만 고른다.
+func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	o, err := st.object(typ)
 	if err != nil {
 		return nil, err
 	}
-	return st.query(o, "")
+	var where []string
+	var args []any
+	for _, c := range conditions {
+		name, value, ok := strings.Cut(c, "=")
+		if !ok || (name != o.Key && !slices.Contains(o.Properties, name)) {
+			return nil, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s=값)", c, strings.Join(append([]string{o.Key}, o.Properties...), ", "))
+		}
+		where = append(where, "CAST("+name+" AS TEXT) = ?")
+		args = append(args, value)
+	}
+	if len(where) == 0 {
+		return st.query(o, "")
+	}
+	return st.query(o, " WHERE "+strings.Join(where, " AND "), args...)
 }
 
 // Related는 객체에서 링크 하나를 따라간 결과다. Out이면 이 객체가 가리키는 쪽이고, 아니면 이 객체를 가리키는 쪽이다.

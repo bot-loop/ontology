@@ -12,7 +12,7 @@ import (
 const usage = `사용법: ontology [-s schema.yaml] -d <저널 파일> <명령>
   check               스키마의 표와 열이 저널에 있는지 확인
   types               객체 종류와 링크
-  list <종류>         그 종류의 객체 전부
+  list <종류> [속성=값 ...]   그 종류의 객체. 조건을 주면 모두 맞는 것만
   show <종류> <key>   객체 하나의 속성과, 링크로 이어진 객체`
 
 func run(args []string) (err error) {
@@ -54,8 +54,8 @@ func run(args []string) (err error) {
 		}
 		fmt.Println("스키마와 저널이 맞습니다")
 		return nil
-	case fs.NArg() == 2 && fs.Arg(0) == "list":
-		items, err := store.List(fs.Arg(1))
+	case fs.NArg() >= 2 && fs.Arg(0) == "list":
+		items, err := store.List(fs.Arg(1), fs.Args()[2:]...)
 		if err != nil {
 			return err
 		}
