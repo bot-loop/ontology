@@ -126,7 +126,7 @@ software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `
 
 ## 검사
 
-main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.factory.yaml`의 verify와 같은 세 가지를 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test ./...`. Go 버전은 `go.mod`에서 읽는다.
+main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.factory.yaml`의 verify와 같은 세 가지를 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test ./...`. CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌린다. 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대다. Go 버전은 `go.mod`에서 읽는다.
 
 ## 아직 없는 것
 
@@ -140,7 +140,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 
 ## 확인한 것 (2026-12-09)
 
-- `gofmt`, `go vet`, `golangci-lint` 0건, `go test ./...` 통과.
+- `gofmt`, `go vet`, `golangci-lint` 0건, `go test ./...` 통과. 테스트는 한국 시간대, `TZ=UTC`, `TZ=America/Los_Angeles`에서 돌렸다.
 - `count`와 `-json`은 software-factory의 표 정의대로 만든 저널 두 개에 `-d`와 `-C`로 돌려 보았다. software-factory를 실제로 돌려 얻은 저널로는 아직 해 보지 않았다.
 - 시각 조건은 software-factory로 프로젝트 둘(하나는 올라감, 하나는 시도를 다 씀)을 돌려 만든 저널에 `-d`와 `-C`로 돌려 보았다: 날짜만, 분까지, 시간대까지 적은 값과 표에 찍힌 시각 그대로. 읽을 수 없는 값, 시각이 아닌 속성, 따옴표 없이 쓴 조건은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
