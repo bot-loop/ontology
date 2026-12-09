@@ -111,12 +111,25 @@ func (st *Store) object(typ string) (Object, error) {
 	return o, nil
 }
 
-// Check는 스키마에 적힌 표와 열이 저장소에 실제로 있는지 본다.
+// Check는 스키마에 적힌 표와 열이 저장소에 실제로 있는지, 숫자 속성이 정수로 선언된 열인지 본다.
 func (st *Store) Check() error {
 	var problems []error
 	for _, typ := range st.schema.Types() {
-		if _, err := st.query(st.schema.Objects[typ], " WHERE 0"); err != nil {
+		o := st.schema.Objects[typ]
+		if _, err := st.query(o, " WHERE 0"); err != nil {
 			problems = append(problems, fmt.Errorf("객체 %s: %w", typ, err))
+			continue
+		}
+		for _, n := range o.Numbers {
+			var declared string
+			if err := st.db.QueryRow("SELECT type FROM pragma_table_info(?) WHERE name = ?", o.Table, n).Scan(&declared); err != nil {
+				problems = append(problems, fmt.Errorf("객체 %s: numbers의 %s: %w", typ, n, err))
+				continue
+			}
+			// SQLite는 선언에 INT가 든 열만 정수로 견준다. 글자 열은 "10"이 "9"보다 앞선다.
+			if !strings.Contains(strings.ToUpper(declared), "INT") {
+				problems = append(problems, fmt.Errorf("객체 %s: numbers의 %s는 저널에서 %q 열입니다 (정수 열만 숫자로 견줍니다)", typ, n, declared))
+			}
 		}
 	}
 	return errors.Join(problems...)
@@ -167,9 +180,16 @@ func condition(o Object, c string, now time.Time) (string, any, error) {
 	if op == "=" {
 		return "CAST(" + name + " AS TEXT) = ?", value, nil
 	}
-	// 스키마는 열이 숫자인지 글자인지 모른다. 견주는 뜻이 정해진 시각 속성만 받는다.
+	// 견주는 뜻이 스키마에 적힌 속성만 받는다. 글자 속성은 "T-10"이 "T-2"보다 앞서서 받지 않는다.
+	if slices.Contains(o.Numbers, name) {
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return "", nil, fmt.Errorf("조건 %q: 수 %q를 읽을 수 없습니다 (3 같은 정수)", c, value)
+		}
+		return name + " " + op + " ?", n, nil
+	}
 	if !slices.Contains(o.Times, name) {
-		return "", nil, fmt.Errorf("조건 %q: %s는 시각 속성(%s)에만 씁니다", c, op, strings.Join(o.Times, ", "))
+		return "", nil, fmt.Errorf("조건 %q: %s는 시각 속성과 숫자 속성(%s)에만 씁니다", c, op, strings.Join(slices.Concat(o.Times, o.Numbers), ", "))
 	}
 	from, to, err := timeRange(value, now)
 	if err != nil {

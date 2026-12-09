@@ -23,6 +23,8 @@ bin/ontology -d <저널> list run bug=1 outcome=escalated  # 사람에게 넘어
 bin/ontology -d <저널> list run outcome=published reminded_at=0  # 올렸고 검토를 기다린다고 알린 적 없는 실행
 bin/ontology -d <저널> list run 'reminded_at>=2026-12-01'       # 12월 들어 검토를 기다린다고 알린 실행
 bin/ontology -d <저널> list step name=verify ok=0    # 실패한 검증 단계
+bin/ontology -d <저널> list run outcome=published 'attempts>=2'  # 올라갔지만 첫 시도에는 실패한 실행
+bin/ontology -d <저널> list step ok=0 'attempt>=2'   # 두 번째 시도부터 실패한 단계
 bin/ontology -C ~/projects list run outcome=escalated  # 모든 프로젝트에서 사람 확인이 필요해 멈춘 실행
 bin/ontology -C ~/projects check                       # 모든 프로젝트의 저널이 스키마와 맞는지
 bin/ontology -d <저널> count run outcome             # 결과별 실행 수
@@ -66,11 +68,11 @@ agent	2
 
 ### 조건
 
-`list`와 `count`의 조건은 `속성=값`이거나, 시각 속성(스키마의 `times`)을 `>=`, `<=`, `>`, `<`로 견주는 `started_at>=2026-12-01`이다. 여러 개를 주면 모두 맞는 객체만 남는다.
+`list`와 `count`의 조건은 `속성=값`이거나, 시각 속성(스키마의 `times`)과 숫자 속성(스키마의 `numbers`)을 `>=`, `<=`, `>`, `<`로 견주는 `started_at>=2026-12-01`, `attempts>=2`다. 여러 개를 주면 모두 맞는 객체만 남는다.
 
 셸은 `>`와 `<`를 리다이렉션으로 읽는다. 따옴표 없이 `started_at>=2026-12-01`이라고 쓰면 조건은 `started_at`만 넘어가 오류로 끝나고, 표의 머리줄만 든 `=2026-12-01`이라는 파일이 생긴다. 견주는 조건은 `'started_at>=2026-12-01'`처럼 따옴표로 감싼다.
 
-견줄 값은 날짜와 시각 네 가지 모양, 또는 날수로 적는다.
+시각 속성과 견줄 값은 날짜와 시각 네 가지 모양, 또는 날수로 적는다.
 
 | 값 | 가리키는 구간 |
 |---|---|
@@ -89,7 +91,9 @@ agent	2
 - 위 모양이 아닌 값은 오류로 끝난다. 시간(`7h`)이나 주(`1w`) 단위는 받지 않는다.
 - `=`은 시각 속성에서도 저널에 적힌 값(밀리초 수)과 글자로 견준다. 날짜로 고르려면 `>=`와 `<=`를 함께 쓴다.
 
-`attempts`처럼 시각이 아닌 속성을 견주면 오류로 끝난다. 스키마에 열이 숫자인지 글자인지가 없어 견주는 뜻을 정할 수 없다.
+숫자 속성과 견줄 값은 `3` 같은 정수다. 지금 스키마의 숫자 속성은 실행의 `attempts`와 단계의 `attempt`다. 정수가 아닌 값(`abc`, `1.5`, `3d`)은 오류로 끝난다.
+
+`task_id`나 `bug`처럼 스키마가 시각으로도 숫자로도 적지 않은 속성을 견주면 오류로 끝난다. 글자로 견주면 `T-10`이 `T-2`보다 앞서서 틀린 답이 오류 없이 나온다.
 
 조건의 속성 이름은 그 종류의 key와 속성만 받고, 값은 SQL 문장에 넣지 않고 따로 묶어 보낸다.
 
@@ -136,6 +140,7 @@ objects:
     key: id              # 이 열의 값이 객체의 이름. 같은 값의 행이 여럿이면 한 객체로 보고 속성은 가장 큰 값을 쓴다
     properties: [task_id, outcome]
     times: [started_at]  # 밀리초 시각으로 읽을 속성. 0과 빈 값은 없는 시각으로 본다
+    numbers: [attempts]  # 정수로 견줄 속성. 저널에서 INTEGER로 선언된 열만 적는다. 아니면 check가 알린다
 links:
   - {name: task, from: run, column: task_id, to: task}   # run의 task_id가 task의 key
 ```
@@ -154,7 +159,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 열 둘 이상으로 나눠 세기, 날짜나 주 단위로 묶어 세기, 프로젝트별 수와 합친 수를 한 번에 내기.
-- 숫자 속성의 크기 비교(`attempts>=3`), 링크를 건너는 조건, 조건의 "또는"과 "아님".
+- 링크를 건너는 조건, 조건의 "또는"과 "아님", 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 "이번 주 월요일부터" 같은 달력 기준.
 
 객체를 늘리는 순서는 software-factory를 실제 레포에 붙여 쓰면서 무엇을 자주 묻는지 보고 정한다.
@@ -166,5 +171,6 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 시각 조건은 software-factory로 프로젝트 둘(하나는 올라감, 하나는 시도를 다 씀)을 돌려 만든 저널에 `-d`와 `-C`로 돌려 보았다: 날짜만, 분까지, 시간대까지 적은 값과 표에 찍힌 시각 그대로. 읽을 수 없는 값, 시각이 아닌 속성, 따옴표 없이 쓴 조건은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
 - 상대 시각(`7d`)은 software-factory(그쪽 PR #18의 `stats-since` 브랜치)로 프로젝트 셋을 돌린 뒤 두 실행의 시각을 저널에서 10일 전과 5일 전으로 고친 저널에 돌려 보았다: `'started_at>=7d'`의 결과별 수가 같은 때 돌린 `factory stats -since 7d`와 같았고, `3d`로 줄이면 5일 전 실행이 빠졌다. `0d`, `7`, `7h`, `week`는 오류로 끝났다.
 - `-sum`은 위의 프로젝트 셋 저널에 돌려 보았다: 프로젝트별로 published 2, escalated 1, published 1이던 것이 published 3, escalated 1로 나왔고 시각 조건과 `-json`을 함께 줘도 같은 식으로 합쳐졌다. `-d`와 `list`에 주면 오류로 끝났다.
+- 숫자 조건은 같은 저널에 돌려 보았다: `'attempts>=2'`는 두 번 시도하고 멈춘 실행 하나, `'attempts<=1'`은 한 번에 올라간 셋을 골랐고 `abc`, `1.5`, `3d`와 `'bug>=1'`은 오류로 끝났다. `attempts`를 글자 열로 바꾼 저널에서는 `check`가 그 열을 알리고 종료 코드 1로 끝났다.
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
