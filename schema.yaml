@@ -1,0 +1,21 @@
+# software-factory의 저널(SQLite)을 객체와 링크로 읽는 방법이다.
+# 객체는 표의 행이고, key 열의 값이 그 객체의 이름이다. 같은 key가 여러 행이면 한 객체로 본다.
+# 링크는 from 객체의 column 값이 to 객체의 key라는 뜻이다.
+objects:
+  task:
+    table: runs
+    key: task_id
+    properties: [title]
+  run:
+    table: runs
+    key: id
+    properties: [task_id, outcome, attempts, url, detail, started_at, ended_at]
+    times: [started_at, ended_at]
+  step:
+    table: steps
+    key: id
+    properties: [run_id, attempt, name, ok, detail, started_at, ended_at]
+    times: [started_at, ended_at]
+links:
+  - {name: task, from: run, column: task_id, to: task}
+  - {name: run, from: step, column: run_id, to: run}

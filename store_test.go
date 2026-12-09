@@ -1,0 +1,142 @@
+package main
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// software-factory의 internal/journal/journal.go에 있는 표 정의와 같아야 한다.
+const journalDDL = `
+CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, started_at INTEGER NOT NULL,
+	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
+CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
+	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
+INSERT INTO runs (id, task_id, title, started_at, ended_at, outcome, attempts, url) VALUES
+	(1, 'T-1', 'hello 추가', 1000, 2000, 'escalated', 3, ''),
+	(2, 'T-1', 'hello 추가', 3000, 4000, 'published', 1, 'https://example.test/pull/1'),
+	(3, 'T-2', '다른 일감', 5000, NULL, '', 0, '');
+INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) VALUES
+	(1, 2, 1, 'agent', 1, '', 3000, 3100),
+	(2, 2, 1, 'verify', 1, '', 3100, 3200),
+	(3, 3, 1, 'agent', 0, '실패', 5000, 5100);
+`
+
+func journal(t *testing.T, ddl string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "저널 파일.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ddl); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func open(t *testing.T, ddl string) *Store {
+	t.Helper()
+	schema, err := LoadSchema("schema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(journal(t, ddl), schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func TestSchemaMatchesJournal(t *testing.T) {
+	if err := open(t, journalDDL).Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckReportsMissingColumn(t *testing.T) {
+	store := open(t, journalDDL+"ALTER TABLE runs DROP COLUMN outcome;")
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 run") || strings.Contains(err.Error(), "객체 step") {
+		t.Fatalf("오류 = %v", err)
+	}
+}
+
+func TestListGroupsRowsIntoOneTask(t *testing.T) {
+	tasks, err := open(t, journalDDL).List("task")
+	if err != nil || len(tasks) != 2 || tasks[0].Key != "T-1" || tasks[0].Values[0] != "hello 추가" {
+		t.Fatalf("일감 = %+v, 오류 = %v", tasks, err)
+	}
+}
+
+func TestShowFollowsLinksBothWays(t *testing.T) {
+	store := open(t, journalDDL)
+
+	run, related, err := store.Show("run", "2")
+	if err != nil || run.Values[1] != "published" {
+		t.Fatalf("실행 = %+v, 오류 = %v", run, err)
+	}
+	want := []Related{
+		{Link: "task", Out: true, Type: "task", Keys: []string{"T-1"}},
+		{Link: "run", Type: "step", Keys: []string{"1", "2"}},
+	}
+	if len(related) != 2 || !same(related[0], want[0]) || !same(related[1], want[1]) {
+		t.Errorf("이어진 것 = %+v", related)
+	}
+
+	_, related, err = store.Show("task", "T-1")
+	if err != nil || len(related) != 1 || !same(related[0], Related{Link: "task", Type: "run", Keys: []string{"1", "2"}}) {
+		t.Errorf("일감에서 이어진 것 = %+v, 오류 = %v", related, err)
+	}
+	if _, _, err := store.Show("task", "없음"); err == nil {
+		t.Error("없는 객체인데 오류가 없음")
+	}
+}
+
+func same(a, b Related) bool {
+	return a.Link == b.Link && a.Out == b.Out && a.Type == b.Type && slices.Equal(a.Keys, b.Keys)
+}
+
+func TestTimesAreFormattedAndNullIsEmpty(t *testing.T) {
+	run, _, err := open(t, journalDDL).Show("run", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ended := run.Values[5], run.Values[6]
+	if !strings.HasPrefix(started, "1970-01-01T") || ended != "" {
+		t.Errorf("시작 = %q, 끝 = %q", started, ended)
+	}
+}
+
+func TestStoreIsReadOnly(t *testing.T) {
+	store := open(t, journalDDL)
+	if _, err := store.db.Exec("DELETE FROM steps"); err == nil {
+		t.Error("읽기 전용으로 열었는데 지워짐")
+	}
+}
+
+func TestLoadSchemaRejectsBadNames(t *testing.T) {
+	for name, text := range map[string]string{
+		"SQL이 섞인 표 이름": "objects:\n  a: {table: \"runs; DROP TABLE runs\", key: id}\n",
+		"없는 객체로 가는 링크": "objects:\n  a: {table: runs, key: id}\nlinks:\n  - {name: x, from: a, column: id, to: b}\n",
+		"속성에 없는 링크 열":  "objects:\n  a: {table: runs, key: id}\nlinks:\n  - {name: x, from: a, column: other, to: a}\n",
+		"속성에 없는 시각 이름": "objects:\n  a: {table: runs, key: id, times: [started_at]}\n",
+		"모르는 항목":       "objects:\n  a: {table: runs, key: id, extra: 1}\n",
+		"객체가 하나도 없음":   "links: []\n",
+	} {
+		path := filepath.Join(t.TempDir(), "schema.yaml")
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadSchema(path); err == nil {
+			t.Errorf("%s: 오류가 없음", name)
+		}
+	}
+}

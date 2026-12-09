@@ -1,0 +1,6 @@
+verify:
+  - test -z "$(gofmt -l .)"
+  - go vet ./...
+  - go test ./...
+protected_paths:
+  - schema.yaml

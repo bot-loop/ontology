@@ -1,0 +1,55 @@
+# ontology
+
+software-factory가 남긴 저널을 객체와 링크로 읽는 도구다. 읽기만 한다.
+
+| 온톨로지의 말 | 여기서 뜻하는 것 | 지금 상태 |
+|---|---|---|
+| 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step) | 있음 |
+| 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행 | 있음 |
+| 액션 | 객체를 바꾸는 정해진 동작 | 없음 |
+
+무엇이 객체이고 링크인지는 코드가 아니라 `schema.yaml`에 적는다.
+
+## 쓰기
+
+```sh
+go build -o bin/ontology .
+bin/ontology types                                   # 객체 종류와 링크
+bin/ontology -d <프로젝트>/.factory/journal.db check  # 스키마의 표와 열이 저널에 있는지
+bin/ontology -d <저널> list run                      # 실행 전부
+bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 일감의 실행들
+bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들
+```
+
+저널은 읽기 전용으로 연다. software-factory가 돌고 있어도 열 수 있다.
+
+## 스키마
+
+```yaml
+objects:
+  run:
+    table: runs          # 읽을 표
+    key: id              # 이 열의 값이 객체의 이름. 같은 값의 행이 여럿이면 한 객체로 보고 속성은 가장 큰 값을 쓴다
+    properties: [task_id, outcome]
+    times: [started_at]  # 밀리초 시각으로 읽을 속성
+links:
+  - {name: task, from: run, column: task_id, to: task}   # run의 task_id가 task의 key
+```
+
+이름은 소문자·숫자·`_`만 받는다. 스키마의 이름이 SQL에 그대로 들어가기 때문이다.
+
+software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `schema.yaml`과 `store_test.go`의 표 정의를 함께 고친다.
+
+## 아직 없는 것
+
+- 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
+- 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
+- 여러 프로젝트의 저널을 한 번에 읽는 것. 저널 하나씩 본다.
+- 조건으로 거르는 조회. `list`는 전부 보여 준다.
+
+객체를 늘리는 순서는 software-factory를 실제 레포에 붙여 쓰면서 무엇을 자주 묻는지 보고 정한다.
+
+## 확인한 것 (2026-12-09)
+
+- `gofmt`, `go vet`, `golangci-lint` 0건, `go test ./...` 통과.
+- software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
