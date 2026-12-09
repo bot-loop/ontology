@@ -17,7 +17,7 @@ import (
 const journalDDL = `
 CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, started_at INTEGER NOT NULL,
 	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
-	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '');
+	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '', reminded_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -73,6 +73,38 @@ func TestCheckReportsMissingColumn(t *testing.T) {
 	err := store.Check()
 	if err == nil || !strings.Contains(err.Error(), "객체 run") || strings.Contains(err.Error(), "객체 step") {
 		t.Fatalf("오류 = %v", err)
+	}
+}
+
+// software-factory가 reminded_at을 더하기 전에 만든 저널이면 run만 어긋난다.
+func TestCheckReportsJournalWithoutRemindedAt(t *testing.T) {
+	store := open(t, journalDDL+"ALTER TABLE runs DROP COLUMN reminded_at;")
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 run") || !strings.Contains(err.Error(), "reminded_at") ||
+		strings.Contains(err.Error(), "객체 task") || strings.Contains(err.Error(), "객체 step") {
+		t.Fatalf("오류 = %v", err)
+	}
+}
+
+func TestRemindedAtIsEmptyUntilReminded(t *testing.T) {
+	store := open(t, journalDDL+"UPDATE runs SET reminded_at = 4500 WHERE id = 2;")
+	o := store.schema.Objects["run"]
+
+	runs, err := store.List("run")
+	if err != nil || len(runs) != 3 || runs[0].value(o, "reminded_at") != "" ||
+		runs[1].value(o, "reminded_at") != time.UnixMilli(4500).Format(time.RFC3339) {
+		t.Fatalf("실행 = %+v, 오류 = %v", runs, err)
+	}
+	// 알린 적 없는 실행은 저널에 0으로 적혀 있지만 어느 쪽으로 견줘도 맞지 않는다.
+	for _, c := range []string{"reminded_at<1970-01-02T00:00:00Z", "reminded_at>=1970-01-01T00:00:04Z", "reminded_at<=1970-01-01T00:00:04Z"} {
+		got, err := store.List("run", c)
+		if err != nil || !slices.Equal(keys(got), []string{"2"}) {
+			t.Errorf("list run %s = %v, 오류 = %v", c, keys(got), err)
+		}
+	}
+	never, err := store.List("run", "reminded_at=0")
+	if err != nil || !slices.Equal(keys(never), []string{"1", "3"}) {
+		t.Errorf("알린 적 없는 실행 = %v, 오류 = %v", keys(never), err)
 	}
 }
 

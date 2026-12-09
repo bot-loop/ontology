@@ -20,6 +20,8 @@ bin/ontology -d <저널> list run                      # 실행 전부
 bin/ontology -d <저널> list run outcome=escalated    # 사람 확인이 필요해 멈춘 실행
 bin/ontology -d <저널> list run settled=closed       # 올렸지만 병합 없이 닫힌 실행
 bin/ontology -d <저널> list run bug=1 outcome=escalated  # 사람에게 넘어간 결함 일감
+bin/ontology -d <저널> list run outcome=published reminded_at=0  # 올렸고 검토를 기다린다고 알린 적 없는 실행
+bin/ontology -d <저널> list run 'reminded_at>=2026-12-01'       # 12월 들어 검토를 기다린다고 알린 실행
 bin/ontology -d <저널> list step name=verify ok=0    # 실패한 검증 단계
 bin/ontology -C ~/projects list run outcome=escalated  # 모든 프로젝트에서 사람 확인이 필요해 멈춘 실행
 bin/ontology -C ~/projects check                       # 모든 프로젝트의 저널이 스키마와 맞는지
@@ -63,7 +65,7 @@ web-app	agent	1
 - 시간대를 적지 않은 값은 이 도구를 돌리는 기계의 시간대로 읽는다. 표에 찍히는 시각도 같은 시간대다.
 - 값은 구간을 통째로 가리킨다. `<=2026-12-07`은 7일의 끝까지, `>2026-12-07`은 8일 0시부터다. 그래서 `'started_at>=2026-12-01' 'started_at<=2026-12-07'`은 1일부터 7일까지 이레다.
 - 표에 찍힌 시각을 그대로 `>=`와 `<=`에 쓰면 그 객체가 잡힌다. 저널의 시각은 밀리초이고 표는 초까지 찍는다.
-- 끝나지 않은 실행의 `ended_at`처럼 빈 시각은 어느 쪽으로 견줘도 맞지 않는다.
+- 끝나지 않은 실행의 `ended_at`처럼 빈 시각은 어느 쪽으로 견줘도 맞지 않는다. 저널이 0으로 적는 없는 시각(알린 적 없는 실행의 `reminded_at`)도 같고, 표에도 빈 칸으로 찍힌다. 이런 실행은 `reminded_at=0`으로 고른다.
 - 위 모양이 아닌 값은 오류로 끝난다.
 - `=`은 시각 속성에서도 저널에 적힌 값(밀리초 수)과 글자로 견준다. 날짜로 고르려면 `>=`와 `<=`를 함께 쓴다.
 
@@ -113,7 +115,7 @@ objects:
     table: runs          # 읽을 표
     key: id              # 이 열의 값이 객체의 이름. 같은 값의 행이 여럿이면 한 객체로 보고 속성은 가장 큰 값을 쓴다
     properties: [task_id, outcome]
-    times: [started_at]  # 밀리초 시각으로 읽을 속성
+    times: [started_at]  # 밀리초 시각으로 읽을 속성. 0과 빈 값은 없는 시각으로 본다
 links:
   - {name: task, from: run, column: task_id, to: task}   # run의 task_id가 task의 key
 ```
@@ -141,4 +143,5 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - `gofmt`, `go vet`, `golangci-lint` 0건, `go test ./...` 통과.
 - `count`와 `-json`은 software-factory의 표 정의대로 만든 저널 두 개에 `-d`와 `-C`로 돌려 보았다. software-factory를 실제로 돌려 얻은 저널로는 아직 해 보지 않았다.
 - 시각 조건은 software-factory로 프로젝트 둘(하나는 올라감, 하나는 시도를 다 씀)을 돌려 만든 저널에 `-d`와 `-C`로 돌려 보았다: 날짜만, 분까지, 시간대까지 적은 값과 표에 찍힌 시각 그대로. 읽을 수 없는 값, 시각이 아닌 속성, 따옴표 없이 쓴 조건은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
+- `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
