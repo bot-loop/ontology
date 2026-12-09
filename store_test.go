@@ -27,7 +27,7 @@ INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) 
 	(3, 3, 1, 'agent', 0, '실패', 5000, 5100);
 `
 
-func journal(t *testing.T, ddl string) string {
+func newJournal(t *testing.T, ddl string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "저널 파일.db")
 	db, err := sql.Open("sqlite", path)
@@ -49,7 +49,7 @@ func open(t *testing.T, ddl string) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenStore(journal(t, ddl), schema)
+	store, err := OpenStore(newJournal(t, ddl), schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,5 +159,35 @@ func TestListFiltersByConditions(t *testing.T) {
 		if _, err := store.List("run", bad); err == nil {
 			t.Errorf("조건 %q인데 오류가 없음", bad)
 		}
+	}
+}
+
+func TestJournalsFindsEveryProject(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"alpha", "beta"} {
+		dir := filepath.Join(root, name, ".factory")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(newJournal(t, journalDDL), filepath.Join(dir, "journal.db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "no-journal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := journals("", root)
+	if err != nil || len(found) != 2 || found[0].project != "alpha" || found[1].project != "beta" {
+		t.Fatalf("찾은 저널 = %+v, 오류 = %v", found, err)
+	}
+	if err := run([]string{"-C", root, "list", "run", "outcome=published"}); err != nil {
+		t.Errorf("여러 프로젝트 조회 실패: %v", err)
+	}
+	if err := run([]string{"-C", root, "show", "run", "1"}); err == nil {
+		t.Error("show를 -C와 함께 썼는데 오류가 없음")
+	}
+	if _, err := journals("x.db", root); err == nil {
+		t.Error("-d와 -C를 함께 줬는데 오류가 없음")
 	}
 }
