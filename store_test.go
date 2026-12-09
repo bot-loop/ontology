@@ -12,7 +12,8 @@ import (
 // software-factory의 internal/journal/journal.go에 있는 표 정의와 같아야 한다.
 const journalDDL = `
 CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, started_at INTEGER NOT NULL,
-	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
+	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '');
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
