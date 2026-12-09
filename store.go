@@ -111,7 +111,7 @@ func (st *Store) object(typ string) (Object, error) {
 	return o, nil
 }
 
-// Check는 스키마에 적힌 표와 열이 저장소에 실제로 있는지, 숫자 속성이 정수로 선언된 열인지 본다.
+// Check는 스키마에 적힌 표와 열이 저장소에 실제로 있는지, 시각 속성과 숫자 속성이 정수로 선언된 열인지 본다.
 func (st *Store) Check() error {
 	var problems []error
 	for _, typ := range st.schema.Types() {
@@ -120,15 +120,23 @@ func (st *Store) Check() error {
 			problems = append(problems, fmt.Errorf("객체 %s: %w", typ, err))
 			continue
 		}
-		for _, n := range o.Numbers {
-			var declared string
-			if err := st.db.QueryRow("SELECT type FROM pragma_table_info(?) WHERE name = ?", o.Table, n).Scan(&declared); err != nil {
-				problems = append(problems, fmt.Errorf("객체 %s: numbers의 %s: %w", typ, n, err))
-				continue
-			}
-			// SQLite는 선언에 INT가 든 열만 정수로 견준다. 글자 열은 "10"이 "9"보다 앞선다.
-			if !strings.Contains(strings.ToUpper(declared), "INT") {
-				problems = append(problems, fmt.Errorf("객체 %s: numbers의 %s는 저널에서 %q 열입니다 (정수 열만 숫자로 견줍니다)", typ, n, declared))
+		for _, list := range []struct {
+			name, use string
+			columns   []string
+		}{
+			{"times", "시각으로 읽습니다", o.Times},
+			{"numbers", "숫자로 견줍니다", o.Numbers},
+		} {
+			for _, c := range list.columns {
+				var declared string
+				if err := st.db.QueryRow("SELECT type FROM pragma_table_info(?) WHERE name = ?", o.Table, c).Scan(&declared); err != nil {
+					problems = append(problems, fmt.Errorf("객체 %s: %s의 %s: %w", typ, list.name, c, err))
+					continue
+				}
+				// SQLite는 선언에 INT가 든 열만 정수로 견준다. 글자 열은 "10"이 "9"보다 앞서고, 어떤 밀리초 수보다도 뒤다.
+				if !strings.Contains(strings.ToUpper(declared), "INT") {
+					problems = append(problems, fmt.Errorf("객체 %s: %s의 %s는 저널에서 %q 열입니다 (정수 열만 %s)", typ, list.name, c, declared, list.use))
+				}
 			}
 		}
 	}
