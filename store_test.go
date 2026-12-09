@@ -113,7 +113,8 @@ func TestTimesAreFormattedAndNullIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started, ended := run.Values[5], run.Values[6]
+	n := len(run.Values) // 시각 둘은 속성 목록의 끝에 있다
+	started, ended := run.Values[n-2], run.Values[n-1]
 	if !strings.HasPrefix(started, "1970-01-01T") || ended != "" {
 		t.Errorf("시작 = %q, 끝 = %q", started, ended)
 	}
