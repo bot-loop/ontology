@@ -34,6 +34,10 @@ bin/ontology -d <저널> list run settled=merged 'settled_at>=7d'  # 지난 7일
 bin/ontology -C ~/projects count run outcome         # 프로젝트별로 나눠서
 bin/ontology -C ~/projects -sum count run outcome 'started_at>=7d'  # 지난 7일의 결과별 수를 모든 프로젝트에서 합쳐서
 bin/ontology -C ~/projects count run outcome 'started_at>=2026-12-01'  # 12월 1일부터 시작한 실행을 결과별로
+bin/ontology -d <저널> count step name,ok            # 단계 이름과 성공 여부의 짝마다
+bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=28d'  # 지난 4주의 주마다 결과별 수를 모든 프로젝트에서 합쳐서
+bin/ontology -C ~/projects count run started_at:day outcome=escalated 'started_at>=7d'  # 프로젝트별로 날마다 사람에게 넘어간 수
+bin/ontology -d <저널> count run settled_at:week settled=merged  # 주마다 병합이 확인된 수
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=2026-12-01' 'started_at<=2026-12-07'  # 그 주에 멈춘 실행
 bin/ontology -C ~/projects count run outcome 'started_at>=7d'            # 지난 7일에 시작한 실행을 결과별로
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=7d'   # 지난 7일에 어느 레포에서 무엇이 멈췄나
@@ -42,7 +46,7 @@ bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 �
 bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들
 ```
 
-`count <종류> <열> [조건 ...]`은 조건에 맞는 객체를 그 열의 값별로 센다. 많은 값부터, 수가 같으면 값의 순서로 나온다.
+`count <종류> <열>[,<열> ...] [조건 ...]`은 조건에 맞는 객체를 열의 값별로 센다. 많은 값부터, 수가 같으면 값의 순서로 나온다. 열을 쉼표로 이어 둘 이상 주면 값의 짝마다 센다.
 
 ```
 $ bin/ontology -C ~/projects count step name ok=0
@@ -66,6 +70,37 @@ agent	2
 - 값이 같은 글자면 한 줄로 합친다. `outcome`이나 단계 이름처럼 모든 프로젝트에서 뜻이 같은 열에 쓴다. `task_id`는 프로젝트마다 다른 일감이 같은 ID를 쓸 수 있어서 합친 수에 뜻이 없다.
 - 저널 하나라도 읽지 못하면 오류로 끝나고 합친 수는 내지 않는다.
 - `-sum`은 `-C`의 `count`에만 쓴다. `-d`나 다른 명령에 주면 오류로 끝난다.
+
+### 날과 주로 묶어 세기
+
+`count`의 열 자리에 시각 속성을 `started_at:day`나 `started_at:week`로 적으면 그 속성의 날이나 주마다 센다. 다른 열과 쉼표로 이으면 주마다 결과별 수가 나온다.
+
+```
+$ bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=28d'
+started_at:week	outcome	count
+2026-11-09	escalated	0
+2026-11-09	published	0
+2026-11-16	escalated	1
+2026-11-16	published	1
+2026-11-23	escalated	0
+2026-11-23	published	1
+2026-11-30	escalated	0
+2026-11-30	published	2
+2026-12-07	escalated	1
+2026-12-07	published	3
+```
+
+(2026-12-09 수요일에 돌린 것)
+
+- 주는 월요일에 시작하고 그 월요일의 날짜로 찍는다. 날은 그 날짜다. 찍힌 값은 조건에 그대로 쓸 수 있다. `'started_at>=2026-11-30' 'started_at<2026-12-07'`이 `2026-11-30` 줄의 실행이다.
+- 날짜는 이 도구를 돌리는 기계의 시간대로 가른다. 표에 찍히는 시각, 시간대를 적지 않은 조건과 같은 기준이다.
+- 줄은 명령에 쓴 열의 순서대로 값의 순서로 나온다. 묶은 열을 앞에 쓰면 날짜 순서이고, `outcome,started_at:week`로 쓰면 결과마다 주가 이어진다. 묶지 않은 `count`만 많은 값부터다.
+- 객체가 없는 날과 주도 수 0으로 나온다. 구간은 묶은 속성에 건 시각 조건이 정한다. 시작을 정한 조건(`>=`, `>`)이 없으면 객체가 있는 첫 묶음부터, 끝을 정한 조건(`<=`, `<`)이 없으면 지금이 든 묶음까지다.
+- 다른 열과 함께 적으면 0인 줄은 결과에 나온 그 열의 값마다 채운다. 위에서 `escalated`가 한 번도 없었다면 `escalated` 줄은 나오지 않는다.
+- `-C`는 프로젝트마다 따로 채우고 `-sum`은 합친 뒤에 채운다.
+- 조건이 주의 가운데를 자르면 그 주는 잘린 만큼만 센다. 위의 `28d`는 11월 11일 수요일 이 시각부터라서 `2026-11-09` 줄은 수요일부터의 수다. 온 주를 보려면 월요일의 날짜를 적는다.
+- 시각이 빈 객체(끝나지 않은 실행의 `ended_at`)는 빈 칸 한 줄로 세고 어느 묶음에도 넣지 않는다. 수의 합은 묶어 세어도 같은 조건의 `list` 줄 수와 같다.
+- 묶는 열은 하나만 적는다. 단위는 `day`와 `week`뿐이고 시각 속성이 아닌 열에 적으면 오류로 끝난다.
 
 ### 조건
 
@@ -125,7 +160,7 @@ $ bin/ontology -json -d <저널> show run 3
 (위는 줄여 적은 것이다. 실제로는 칸마다 줄을 바꿔 찍는다.)
 
 - `list`와 `show`의 원소는 `key`와 `properties`(속성 이름 → 값)다. `show`는 `links`를 더한다. `out`이 참이면 이 객체가 가리키는 쪽이다.
-- `count`의 원소는 `value`와 `count`다.
+- `count`의 원소는 `value`와 `count`다. 열을 둘 이상 주면 `value` 자리에 `values`가 오고, 명령에 쓴 열의 순서대로 값이 든 배열이다. 날과 주로 묶은 값은 표와 같은 날짜 글자이고 0인 줄도 원소로 나온다.
 - `project`는 `-C`일 때만 있다. `-sum`으로 합친 `count`에는 없다.
 - 속성 값은 숫자와 시각도 표에 찍히는 것과 같은 문자열이다. 다만 표와 달리 값 안의 줄바꿈과 탭을 그대로 둔다. `count`의 `count`만 숫자다.
 - 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다.
@@ -161,7 +196,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
-- 열 둘 이상으로 나눠 세기, 날짜나 주 단위로 묶어 세기, 프로젝트별 수와 합친 수를 한 번에 내기.
+- 프로젝트별 수와 합친 수를 한 번에 내기, 달 단위로 묶어 세기, 값을 가로로 펼친 표(주마다 한 줄에 결과별 칸).
 - 링크를 건너는 조건, 조건의 "또는"과 "아님", 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 "이번 주 월요일부터" 같은 달력 기준.
 
@@ -176,6 +211,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - `-sum`은 위의 프로젝트 셋 저널에 돌려 보았다: 프로젝트별로 published 2, escalated 1, published 1이던 것이 published 3, escalated 1로 나왔고 시각 조건과 `-json`을 함께 줘도 같은 식으로 합쳐졌다. `-d`와 `list`에 주면 오류로 끝났다.
 - 숫자 조건은 같은 저널에 돌려 보았다: `'attempts>=2'`는 두 번 시도하고 멈춘 실행 하나, `'attempts<=1'`은 한 번에 올라간 셋을 골랐고 `abc`, `1.5`, `3d`와 `'bug>=1'`은 오류로 끝났다. `attempts`를 글자 열로 바꾼 저널에서는 `check`가 그 열을 알리고 종료 코드 1로 끝났다.
 - 시각 속성의 열 선언 확인은 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋을 돌린 저널에 돌려 보았다: 셋 모두 `check`를 통과했고, 한 저널을 복사해 `steps.started_at`을 글자 열로 바꾼 파일에서는 `check`가 단계 객체의 `started_at`을 알리고 종료 코드 1로 끝났다. 고치기 전에는 같은 파일이 `check`를 통과했고 `'started_at>=2030-01-01'`이 모든 단계를 골랐다.
+- 날과 주로 묶어 세기는 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 아홉을 돌린 뒤 여섯의 시각을 저널에서 2일 전부터 23일 전까지로 옮긴 저널에 돌려 보았다: `-sum count run started_at:week,outcome 'started_at>=28d'`가 위 「날과 주로 묶어 세기」의 표를 냈고, 주별 수를 더하면 published 7, escalated 2로 같은 때 돌린 `factory stats -since 28d`의 프로젝트별 수를 더한 것과 같았다. `-C`만 주면 프로젝트마다 자기 값으로 다섯 주를 채웠고, `started_at:day`, 숫자 조건, `-json`과 함께 돌려도 같은 식이었다. `outcome:week`, `started_at:month`, 묶는 열 둘은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
 - `settled_at`은 software-factory의 요약 알림(그쪽 PR #21)이 들어간 빌드로 확인했다: 그 전 빌드가 만든 저널에서는 `check`가 열이 없다는 오류로 끝나고, 새 빌드로 저널을 한 번 연 뒤에는 통과한다. 결말이 나지 않은 실행은 빈 칸이고 `'settled_at>=7d'`에 잡히지 않았다. 병합 결말과 시각은 저널에 직접 적어 넣고 조회했다(실제로 병합된 GitHub PR의 저널은 아니다).
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.

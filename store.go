@@ -176,45 +176,54 @@ func timeRange(value string, now time.Time) (from, to time.Time, err error) {
 	return from, to, fmt.Errorf("시각 %q를 읽을 수 없습니다 (2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00, 또는 7d 같은 날수)", value)
 }
 
-// condition은 "속성<연산자>값" 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼다. SQL에는 o의 열 이름과 operators의 연산자만 들어간다.
-func condition(o Object, c string, now time.Time) (string, any, error) {
+// filter는 조건 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼 것이다.
+type filter struct {
+	expr string
+	arg  any
+	// 시각 속성을 >= <= > <로 견준 조건이면 time이 그 속성이고 arg가 밀리초다. after면 그때부터, 아니면 그때 앞까지를 고른다.
+	time  string
+	after bool
+}
+
+// condition은 "속성<연산자>값" 하나를 읽는다. SQL에는 o의 열 이름과 operators의 연산자만 들어간다.
+func condition(o Object, c string, now time.Time) (filter, error) {
 	i := strings.IndexAny(c, "=<>")
 	if i < 0 || !slices.Contains(o.Columns(), c[:i]) {
-		return "", nil, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.Columns(), ", "), strings.Join(operators, ", "))
+		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.Columns(), ", "), strings.Join(operators, ", "))
 	}
 	name := c[:i]
 	op := operators[slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })]
 	value := c[i+len(op):]
 	if op == "=" {
-		return "CAST(" + name + " AS TEXT) = ?", value, nil
+		return filter{expr: "CAST(" + name + " AS TEXT) = ?", arg: value}, nil
 	}
 	// 견주는 뜻이 스키마에 적힌 속성만 받는다. 글자 속성은 "T-10"이 "T-2"보다 앞서서 받지 않는다.
 	if slices.Contains(o.Numbers, name) {
 		n, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
-			return "", nil, fmt.Errorf("조건 %q: 수 %q를 읽을 수 없습니다 (3 같은 정수)", c, value)
+			return filter{}, fmt.Errorf("조건 %q: 수 %q를 읽을 수 없습니다 (3 같은 정수)", c, value)
 		}
-		return name + " " + op + " ?", n, nil
+		return filter{expr: name + " " + op + " ?", arg: n}, nil
 	}
 	if !slices.Contains(o.Times, name) {
-		return "", nil, fmt.Errorf("조건 %q: %s는 시각 속성과 숫자 속성(%s)에만 씁니다", c, op, strings.Join(slices.Concat(o.Times, o.Numbers), ", "))
+		return filter{}, fmt.Errorf("조건 %q: %s는 시각 속성과 숫자 속성(%s)에만 씁니다", c, op, strings.Join(slices.Concat(o.Times, o.Numbers), ", "))
 	}
 	from, to, err := timeRange(value, now)
 	if err != nil {
-		return "", nil, fmt.Errorf("조건 %q: %w", c, err)
+		return filter{}, fmt.Errorf("조건 %q: %w", c, err)
 	}
 	// 값이 가리키는 구간을 통째로 넣거나 뺀다. <=는 구간의 끝까지, >는 구간이 끝난 뒤부터다.
 	// 0으로 적힌 없는 시각은 NULL처럼 어느 쪽에도 맞지 않게 한다.
 	column := "NULLIF(" + name + ", 0)"
 	switch op {
 	case ">=":
-		return column + " >= ?", from.UnixMilli(), nil
+		return filter{expr: column + " >= ?", arg: from.UnixMilli(), time: name, after: true}, nil
 	case ">":
-		return column + " >= ?", to.UnixMilli(), nil
+		return filter{expr: column + " >= ?", arg: to.UnixMilli(), time: name, after: true}, nil
 	case "<=":
-		return column + " < ?", to.UnixMilli(), nil
+		return filter{expr: column + " < ?", arg: to.UnixMilli(), time: name}, nil
 	default:
-		return column + " < ?", from.UnixMilli(), nil
+		return filter{expr: column + " < ?", arg: from.UnixMilli(), time: name}, nil
 	}
 }
 
@@ -224,58 +233,194 @@ func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	if err != nil {
 		return nil, err
 	}
+	items, _, err := st.list(o, conditions)
+	return items, err
+}
+
+// list는 conditions에 맞는 객체와, 그 조건들을 읽은 것을 돌려준다.
+func (st *Store) list(o Object, conditions []string) ([]Instance, []filter, error) {
+	var filters []filter
 	var where []string
 	var args []any
 	for _, c := range conditions {
-		expr, arg, err := condition(o, c, st.now)
+		f, err := condition(o, c, st.now)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		where = append(where, expr)
-		args = append(args, arg)
+		filters = append(filters, f)
+		where = append(where, f.expr)
+		args = append(args, f.arg)
 	}
-	if len(where) == 0 {
-		return st.query(o, "")
+	clause := ""
+	if len(where) > 0 {
+		clause = " WHERE " + strings.Join(where, " AND ")
 	}
-	return st.query(o, " WHERE "+strings.Join(where, " AND "), args...)
+	items, err := st.query(o, clause, args...)
+	return items, filters, err
 }
 
-// Tally는 값 하나와 그 값을 가진 객체의 수다.
+// Tally는 열마다의 값 하나씩과, 그 값들을 가진 객체의 수다.
 type Tally struct {
-	Value string
-	Count int
+	Values []string
+	Count  int
 }
 
-// Count는 conditions에 맞는 객체를 column의 값별로 센다. List가 돌려주는 객체를 세므로 수의 합은 List의 길이와 같다.
-func (st *Store) Count(typ, column string, conditions ...string) ([]Tally, error) {
+// periods는 시각 속성을 묶는 단위와 묶음 하나의 날수다.
+var periods = map[string]int{"day": 1, "week": 7}
+
+// period는 t가 든 묶음의 첫날이다. 날은 그날, 주는 그 주의 월요일이다. 날짜는 표에 찍히는 것과 같은 이 기계의 시간대로 가른다.
+// 달력의 날짜만 뜻하므로 UTC 0시로 돌려준다. 서머타임으로 하루의 길이가 달라도 날짜를 건너뛰거나 두 번 세지 않는다.
+func period(t time.Time, unit string) time.Time {
+	y, m, d := t.In(time.Local).Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	if unit == "week" {
+		sinceMonday := (int(day.Weekday()) + 6) % 7
+		day = day.AddDate(0, 0, -sinceMonday)
+	}
+	return day
+}
+
+// Counted는 객체를 열들의 값별로 센 결과다.
+type Counted struct {
+	Columns []string // 명령에 적은 그대로의 열. "outcome", "started_at:week"
+	tallies []Tally  // 값의 순서. 같은 값은 한 줄이다
+	// 열 하나를 날이나 주로 묶었으면 unit이 그 단위, at이 그 열의 자리다.
+	// from과 to는 수가 0이어도 줄을 내는 첫 묶음과 끝 묶음이다. 조건이 시작을 정하지 않았으면 from은 비어 있다.
+	// first는 객체가 있는 가장 앞의 묶음이다.
+	unit            string
+	at              int
+	from, to, first time.Time
+}
+
+// Count는 conditions에 맞는 객체를 columns의 값별로 센다. columns는 쉼표로 나눈 열들이고, 시각 속성 하나는 "started_at:week"처럼 날이나 주로 묶을 수 있다.
+// List가 돌려주는 객체를 세므로 수의 합은 List의 길이와 같다.
+func (st *Store) Count(typ, columns string, conditions ...string) (Counted, error) {
 	o, err := st.object(typ)
 	if err != nil {
-		return nil, err
+		return Counted{}, err
 	}
-	if !slices.Contains(o.Columns(), column) {
-		return nil, fmt.Errorf("%s에 열 %q가 없습니다 (%s)", typ, column, strings.Join(o.Columns(), ", "))
+	c := Counted{Columns: strings.Split(columns, ",")}
+	names := make([]string, len(c.Columns))
+	for i, column := range c.Columns {
+		name, unit, grouped := strings.Cut(column, ":")
+		if !slices.Contains(o.Columns(), name) {
+			return Counted{}, fmt.Errorf("%s에 열 %q가 없습니다 (%s)", typ, name, strings.Join(o.Columns(), ", "))
+		}
+		names[i] = name
+		if !grouped {
+			continue
+		}
+		if periods[unit] == 0 || !slices.Contains(o.Times, name) {
+			return Counted{}, fmt.Errorf("열 %q를 읽을 수 없습니다 (시각 속성(%s) 뒤에 :day나 :week)", column, strings.Join(o.Times, ", "))
+		}
+		if c.unit != "" {
+			return Counted{}, fmt.Errorf("날이나 주로 묶는 열은 하나만 적습니다 (%s, %s)", c.Columns[c.at], column)
+		}
+		c.unit, c.at, c.to = unit, i, period(st.now, unit)
 	}
-	items, err := st.List(typ, conditions...)
+	items, filters, err := st.list(o, conditions)
 	if err != nil {
-		return nil, err
+		return Counted{}, err
 	}
-	counts := map[string]int{}
+	// 묶은 속성에 건 시각 조건이 0을 채울 구간을 정한다. 끝을 정한 조건이 없으면 지금까지다.
+	for _, f := range filters {
+		if c.unit == "" || f.time != names[c.at] {
+			continue
+		}
+		edge := time.UnixMilli(f.arg.(int64))
+		if f.after {
+			if p := period(edge, c.unit); p.After(c.from) {
+				c.from = p
+			}
+		} else if p := period(edge.Add(-time.Millisecond), c.unit); p.Before(c.to) {
+			c.to = p
+		}
+	}
 	for _, in := range items {
-		counts[in.value(o, column)]++
+		values := make([]string, len(names))
+		for i, name := range names {
+			values[i] = in.value(o, name)
+			if c.unit == "" || i != c.at || values[i] == "" {
+				continue
+			}
+			// 속성 값은 표에 찍히는 글자다. 가리키는 때로 되돌려 묶는다.
+			at, err := time.Parse(time.RFC3339, values[i])
+			if err != nil {
+				return Counted{}, fmt.Errorf("%s %s의 %s: %w", typ, in.Key, name, err)
+			}
+			p := period(at, c.unit)
+			if c.first.IsZero() || p.Before(c.first) {
+				c.first = p
+			}
+			values[i] = p.Format(time.DateOnly)
+		}
+		c.tallies = append(c.tallies, Tally{Values: values, Count: 1})
 	}
-	return tallies(counts), nil
+	c.tallies = merge(c.tallies)
+	return c, nil
 }
 
-// tallies는 값별 수를 많은 값부터, 수가 같으면 값의 순서로 늘어놓는다.
-func tallies(counts map[string]int) []Tally {
-	out := make([]Tally, 0, len(counts))
-	for v, n := range counts {
-		out = append(out, Tally{Value: v, Count: n})
+// merge는 줄을 값의 순서로 늘어놓고 값이 같은 줄의 수를 더해 한 줄로 만든다.
+func merge(rows []Tally) []Tally {
+	slices.SortFunc(rows, func(a, b Tally) int { return slices.Compare(a.Values, b.Values) })
+	out := rows[:0]
+	for _, r := range rows {
+		if n := len(out); n > 0 && slices.Equal(out[n-1].Values, r.Values) {
+			out[n-1].Count += r.Count
+			continue
+		}
+		out = append(out, r)
 	}
-	slices.SortFunc(out, func(a, b Tally) int {
-		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
-	})
 	return out
+}
+
+// Add는 다른 저널에서 같은 명령으로 센 결과를 더한다.
+func (c *Counted) Add(other Counted) {
+	other.tallies = merge(append(c.tallies, other.tallies...))
+	if other.first.IsZero() || (!c.first.IsZero() && c.first.Before(other.first)) {
+		other.first = c.first
+	}
+	*c = other
+}
+
+// Tallies는 찍을 순서의 줄이다. 많은 값부터, 수가 같으면 값의 순서다.
+// 날이나 주로 묶었으면 값의 순서 그대로이고, 구간 안에서 객체가 없는 묶음도 수 0으로 낸다.
+func (c Counted) Tallies() []Tally {
+	out := slices.Clone(c.tallies)
+	if c.unit == "" {
+		slices.SortStableFunc(out, func(a, b Tally) int { return cmp.Compare(b.Count, a.Count) })
+		return out
+	}
+	// 조건이 시작을 정하지 않았으면 객체가 있는 첫 묶음부터 채운다.
+	from := c.from
+	if from.IsZero() {
+		from = c.first
+	}
+	if from.IsZero() {
+		return out
+	}
+	// 0인 줄은 결과에 나온 다른 열의 값들마다 낸다. 시각이 빈 객체는 어느 묶음에도 들지 않는다.
+	var others []Tally
+	for _, t := range c.tallies {
+		if t.Values[c.at] != "" {
+			rest := slices.Clone(t.Values)
+			rest[c.at] = ""
+			others = append(others, Tally{Values: rest})
+		}
+	}
+	others = merge(others)
+	if len(c.Columns) == 1 {
+		// 다른 열이 없으면 객체가 하나도 없어도 묶음마다 한 줄이다.
+		others = []Tally{{Values: []string{""}}}
+	}
+	for p := from; !p.After(c.to); p = p.AddDate(0, 0, periods[c.unit]) {
+		for _, t := range others {
+			values := slices.Clone(t.Values)
+			values[c.at] = p.Format(time.DateOnly)
+			out = append(out, Tally{Values: values})
+		}
+	}
+	return merge(out)
 }
 
 // Related는 객체에서 링크 하나를 따라간 결과다. Out이면 이 객체가 가리키는 쪽이고, 아니면 이 객체를 가리키는 쪽이다.
