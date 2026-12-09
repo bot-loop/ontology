@@ -116,7 +116,64 @@ func (st *Store) Check() error {
 	return errors.Join(problems...)
 }
 
-// List는 그 종류의 객체를 돌려준다. conditions는 "속성=값"이고, 모두 맞는 것만 고른다.
+// 조건의 연산자다. >=를 >로 읽지 않게 긴 것부터 맞춘다.
+var operators = []string{">=", "<=", "=", ">", "<"}
+
+// timeLayouts는 시각 열과 견줄 값의 형식과 그 값이 가리키는 구간의 길이다. 시간대를 적지 않은 값은 표에 찍히는 것과 같은 이 기계의 시간대로 읽는다.
+var timeLayouts = []struct {
+	layout string
+	next   func(time.Time) time.Time
+}{
+	{time.DateOnly, func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }},
+	{"2006-01-02T15:04", func(t time.Time) time.Time { return t.Add(time.Minute) }},
+	{"2006-01-02T15:04:05", func(t time.Time) time.Time { return t.Add(time.Second) }},
+	{time.RFC3339, func(t time.Time) time.Time { return t.Add(time.Second) }},
+}
+
+// timeRange는 value가 가리키는 구간 [from, to)다. 날짜만 적으면 그날 하루, 분까지 적으면 그 1분, 초까지 적으면 그 1초다.
+func timeRange(value string) (from, to time.Time, err error) {
+	for _, l := range timeLayouts {
+		if from, err = time.ParseInLocation(l.layout, value, time.Local); err == nil {
+			return from, l.next(from), nil
+		}
+	}
+	return from, to, fmt.Errorf("시각 %q를 읽을 수 없습니다 (2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00)", value)
+}
+
+// condition은 "속성<연산자>값" 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼다. SQL에는 o의 열 이름과 operators의 연산자만 들어간다.
+func condition(o Object, c string) (string, any, error) {
+	i := strings.IndexAny(c, "=<>")
+	if i < 0 || !slices.Contains(o.Columns(), c[:i]) {
+		return "", nil, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.Columns(), ", "), strings.Join(operators, ", "))
+	}
+	name := c[:i]
+	op := operators[slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })]
+	value := c[i+len(op):]
+	if op == "=" {
+		return "CAST(" + name + " AS TEXT) = ?", value, nil
+	}
+	// 스키마는 열이 숫자인지 글자인지 모른다. 견주는 뜻이 정해진 시각 속성만 받는다.
+	if !slices.Contains(o.Times, name) {
+		return "", nil, fmt.Errorf("조건 %q: %s는 시각 속성(%s)에만 씁니다", c, op, strings.Join(o.Times, ", "))
+	}
+	from, to, err := timeRange(value)
+	if err != nil {
+		return "", nil, fmt.Errorf("조건 %q: %w", c, err)
+	}
+	// 값이 가리키는 구간을 통째로 넣거나 뺀다. <=는 구간의 끝까지, >는 구간이 끝난 뒤부터다.
+	switch op {
+	case ">=":
+		return name + " >= ?", from.UnixMilli(), nil
+	case ">":
+		return name + " >= ?", to.UnixMilli(), nil
+	case "<=":
+		return name + " < ?", to.UnixMilli(), nil
+	default:
+		return name + " < ?", from.UnixMilli(), nil
+	}
+}
+
+// List는 그 종류의 객체를 돌려준다. conditions는 "속성=값"이나 "속성>=값" 같은 비교이고, 모두 맞는 것만 고른다.
 func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	o, err := st.object(typ)
 	if err != nil {
@@ -125,12 +182,12 @@ func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	var where []string
 	var args []any
 	for _, c := range conditions {
-		name, value, ok := strings.Cut(c, "=")
-		if !ok || !slices.Contains(o.Columns(), name) {
-			return nil, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s=값)", c, strings.Join(o.Columns(), ", "))
+		expr, arg, err := condition(o, c)
+		if err != nil {
+			return nil, err
 		}
-		where = append(where, "CAST("+name+" AS TEXT) = ?")
-		args = append(args, value)
+		where = append(where, expr)
+		args = append(args, arg)
 	}
 	if len(where) == 0 {
 		return st.query(o, "")
