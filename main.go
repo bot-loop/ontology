@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> | -C <프로젝트들의 폴더>) <명령>
@@ -24,6 +25,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> 
 
 조건은 속성=값, 또는 시각 속성을 >= <= > <로 견주는 'started_at>=2026-12-01'이다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
 견줄 값은 2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00으로 적는다. 시간대를 안 적으면 이 기계의 시간대다.
+7d처럼 날수를 적으면 지금부터 7일 전의 이 시각이다. 'started_at>=7d'는 지난 7일에 시작한 것이다.
 -C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
@@ -87,7 +89,8 @@ func journals(dbPath, all string) ([]journal, error) {
 }
 
 // run은 명령 하나를 돌리고 결과를 out에 쓴다. 오류로 끝나도 그때까지 쓴 것은 out에 남는다.
-func run(args []string, out *bytes.Buffer) error {
+// now는 조건의 상대 시각을 세는 기준이다. -C의 모든 저널이 같은 기준을 쓴다.
+func run(args []string, out *bytes.Buffer, now time.Time) error {
 	fs := flag.NewFlagSet("ontology", flag.ContinueOnError)
 	schemaPath := fs.String("s", "schema.yaml", "스키마 파일")
 	dbPath := fs.String("d", "", "software-factory의 저널 파일 (.factory/journal.db)")
@@ -131,7 +134,7 @@ func run(args []string, out *bytes.Buffer) error {
 	case fs.NArg() == 1 && fs.Arg(0) == "check":
 		var failed error
 		for _, j := range targets {
-			err := each(j, schema, func(store *Store) error { return store.Check() })
+			err := each(j, schema, now, func(store *Store) error { return store.Check() })
 			if err != nil {
 				failed = errors.Join(failed, fmt.Errorf("%s: %w", j.path, err))
 				continue
@@ -150,7 +153,7 @@ func run(args []string, out *bytes.Buffer) error {
 		}
 		rows := []objectJSON{}
 		for _, j := range targets {
-			err := each(j, schema, func(store *Store) error {
+			err := each(j, schema, now, func(store *Store) error {
 				items, err := store.List(fs.Arg(1), fs.Args()[2:]...)
 				for _, in := range items {
 					if *asJSON {
@@ -179,7 +182,7 @@ func run(args []string, out *bytes.Buffer) error {
 		}
 		rows := []tallyJSON{}
 		for _, j := range targets {
-			err := each(j, schema, func(store *Store) error {
+			err := each(j, schema, now, func(store *Store) error {
 				tallies, err := store.Count(fs.Arg(1), fs.Arg(2), fs.Args()[3:]...)
 				for _, t := range tallies {
 					if *asJSON {
@@ -202,7 +205,7 @@ func run(args []string, out *bytes.Buffer) error {
 		if *all != "" {
 			return errors.New("show는 -d로 저널 하나를 정해서 씁니다")
 		}
-		return each(targets[0], schema, func(store *Store) error {
+		return each(targets[0], schema, now, func(store *Store) error {
 			in, related, err := store.Show(fs.Arg(1), fs.Arg(2))
 			if err != nil {
 				return err
@@ -232,8 +235,8 @@ func run(args []string, out *bytes.Buffer) error {
 }
 
 // each는 저널 하나를 열어 fn을 돌리고 닫는다.
-func each(j journal, schema Schema, fn func(*Store) error) (err error) {
-	store, err := OpenStore(j.path, schema)
+func each(j journal, schema Schema, now time.Time, fn func(*Store) error) (err error) {
+	store, err := OpenStore(j.path, schema, now)
 	if err != nil {
 		return err
 	}
@@ -252,7 +255,7 @@ func oneLine(values []string) []string {
 
 func main() {
 	var out bytes.Buffer
-	err := run(os.Args[1:], &out)
+	err := run(os.Args[1:], &out, time.Now())
 	if _, werr := os.Stdout.Write(out.Bytes()); werr != nil {
 		err = errors.Join(err, werr)
 	}
