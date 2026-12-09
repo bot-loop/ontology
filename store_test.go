@@ -15,6 +15,8 @@ CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT
 	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
+CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+INSERT INTO checks (name, task_id, created_at) VALUES ('테스트', 'T-2', 6000);
 INSERT INTO runs (id, task_id, title, started_at, ended_at, outcome, attempts, url) VALUES
 	(1, 'T-1', 'hello 추가', 1000, 2000, 'escalated', 3, ''),
 	(2, 'T-1', 'hello 추가', 3000, 4000, 'published', 1, 'https://example.test/pull/1'),
@@ -92,7 +94,8 @@ func TestShowFollowsLinksBothWays(t *testing.T) {
 	}
 
 	_, related, err = store.Show("task", "T-1")
-	if err != nil || len(related) != 1 || !same(related[0], Related{Link: "task", Type: "run", Keys: []string{"1", "2"}}) {
+	if err != nil || len(related) != 2 || !same(related[0], Related{Link: "task", Type: "check"}) ||
+		!same(related[1], Related{Link: "task", Type: "run", Keys: []string{"1", "2"}}) {
 		t.Errorf("일감에서 이어진 것 = %+v, 오류 = %v", related, err)
 	}
 	if _, _, err := store.Show("task", "없음"); err == nil {
