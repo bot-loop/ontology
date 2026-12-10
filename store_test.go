@@ -843,6 +843,53 @@ func TestSettledAtIsEmptyUntilSettled(t *testing.T) {
 	}
 }
 
+// 시각 속성에 값 없이 쓴 =는 표에 빈 칸으로 찍히는 객체(저널 값이 NULL이거나 0)를, !=는 시각이 있는 객체를 고른다.
+func TestListSelectsEmptyTimes(t *testing.T) {
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		condition string
+		want      []string
+	}{
+		{"ended_at=", []string{"3"}},
+		{"reminded_at=", []string{"1", "2", "3"}},
+		{"settled_at=", []string{"1", "2", "3"}},
+		{"ended_at!=", []string{"1", "2"}},
+		{"settled_at!=", nil},
+		{"outcome=", []string{"3"}}, // 시각이 아닌 속성은 그대로 빈 글자와 견준다
+		{"outcome!=", []string{"1", "2"}},
+		{"reminded_at=0", []string{"1", "2", "3"}},
+	} {
+		got, err := store.List("run", c.condition)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list run %s = %v, 오류 = %v", c.condition, keys(got), err)
+		}
+	}
+
+	reminded := open(t, journalDDL+"UPDATE runs SET reminded_at = 4500 WHERE id = 2;")
+	for condition, want := range map[string][]string{"reminded_at=": {"1", "3"}, "reminded_at!=": {"2"}} {
+		got, err := reminded.List("run", condition)
+		if err != nil || !slices.Equal(keys(got), want) {
+			t.Errorf("알린 실행이 있는 저널의 list run %s = %v, 오류 = %v", condition, keys(got), err)
+		}
+	}
+
+	steps := newJournal(t, journalDDL)
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 "))
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", steps, "count", "run", "outcome", "ended_at!="}, "outcome\tcount\nescalated\t1\npublished\t1\n"},
+		{[]string{"-d", weeks, "count", "run", "started_at:week", "ended_at=", "started_at>=2w"}, "started_at:week\tcount\n2026-11-23\t0\n2026-11-30\t0\n2026-12-07\t1\n"},
+		{[]string{"-d", weeks, "count", "run", "ended_at:week", "ended_at!="}, "ended_at:week\tcount\n2026-11-23\t1\n2026-11-30\t0\n2026-12-07\t1\n"},
+		{[]string{"-d", weeks, "-wide", "count", "run", "started_at:week,outcome", "ended_at!=", "started_at>=1w"}, "started_at:week\tescalated\n2026-11-30\t0\n2026-12-07\t1\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+}
+
 // weeksDDL은 실행의 시작을 testNow(12월 9일 수요일) 앞의 여러 주에 흩어 놓는다. 시각은 이 기계의 시간대로 적는다.
 func weeksDDL(runs ...string) string {
 	ddl := journalDDL + "DELETE FROM steps; DELETE FROM runs;\n"
