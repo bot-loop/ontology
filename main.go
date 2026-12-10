@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
@@ -31,6 +31,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> 
 count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, started_at:month처럼 날, 주(월요일부터), 달로 묶는다. 이때는 날짜 순서로 나오고 객체가 없는 묶음도 0으로 나온다.
 -C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.
 -C에 -sum을 더하면 count가 프로젝트별 수를 값별로 더해 -d의 count와 같은 모양으로 낸다.
+-wide를 주면 열을 둘 이상 준 count가 마지막 열의 값을 칸으로 펼쳐, 나머지 열의 값마다 한 줄로 낸다. 'started_at:week,outcome'이면 주마다 한 줄에 결과별 수다.
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -108,6 +109,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	all := fs.String("C", "", "프로젝트 폴더들이 든 폴더")
 	asJSON := fs.Bool("json", false, "list, show, count의 결과를 JSON 배열로")
 	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
+	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -121,6 +123,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *sum && (*all == "" || fs.Arg(0) != "count") {
 		return errors.New("-sum은 -C의 count에만 씁니다")
+	}
+	if *wide && (fs.Arg(0) != "count" || *asJSON || !strings.Contains(fs.Arg(2), ",")) {
+		return errors.New("-wide는 열을 둘 이상 준 count의 표에만 씁니다 (-json과 함께 쓰지 않습니다)")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -188,15 +193,26 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		return nil
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
-		header := strings.ReplaceAll(fs.Arg(2), ",", "\t") + "\tcount"
+		columns := strings.Split(fs.Arg(2), ",")
+		lead := ""
 		if *all != "" && !*sum {
-			header = "project\t" + header
+			lead = "project\t"
 		}
-		if !*asJSON {
-			fmt.Fprintln(out, header)
+		if !*asJSON && !*wide {
+			fmt.Fprintln(out, lead+strings.Join(columns, "\t")+"\tcount")
 		}
 		rows := []any{}
+		// 펼친 표는 칸이 될 값을 모든 저널에서 모은 뒤에 찍는다.
+		type counts struct {
+			j       journal
+			tallies []Tally
+		}
+		var spreading []counts
 		emit := func(j journal, counted Counted) {
+			if *wide {
+				spreading = append(spreading, counts{j, counted.Tallies()})
+				return
+			}
 			for _, t := range counted.Tallies() {
 				switch {
 				case !*asJSON:
@@ -232,6 +248,22 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		if *asJSON {
 			return writeJSON(out, rows)
+		}
+		if *wide {
+			var heads []string
+			for _, c := range spreading {
+				for _, t := range c.tallies {
+					heads = append(heads, t.Values[len(columns)-1])
+				}
+			}
+			slices.Sort(heads)
+			heads = slices.Compact(heads)
+			fmt.Fprintln(out, lead+strings.Join(slices.Concat(columns[:len(columns)-1], oneLine(heads)), "\t"))
+			for _, c := range spreading {
+				for _, line := range spread(c.tallies, heads) {
+					fmt.Fprintln(out, prefix(c.j)+strings.Join(oneLine(line), "\t"))
+				}
+			}
 		}
 		return nil
 	case fs.NArg() == 3 && fs.Arg(0) == "show":
