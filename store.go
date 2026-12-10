@@ -277,16 +277,19 @@ type Tally struct {
 	Count  int
 }
 
-// periods는 시각 속성을 묶는 단위와 묶음 하나의 날수다.
-var periods = map[string]int{"day": 1, "week": 7}
+// periods는 시각 속성을 묶는 단위와, 묶음 하나의 길이인 달수와 날수다.
+var periods = map[string]struct{ months, days int }{"day": {0, 1}, "week": {0, 7}, "month": {1, 0}}
 
-// period는 t가 든 묶음의 첫날이다. 날은 그날, 주는 그 주의 월요일이다. 날짜는 표에 찍히는 것과 같은 이 기계의 시간대로 가른다.
+// period는 t가 든 묶음의 첫날이다. 날은 그날, 주는 그 주의 월요일, 달은 그 달의 1일이다. 날짜는 표에 찍히는 것과 같은 이 기계의 시간대로 가른다.
 // 달력의 날짜만 뜻하므로 UTC 0시로 돌려준다. 서머타임으로 하루의 길이가 달라도 날짜를 건너뛰거나 두 번 세지 않는다.
 func period(t time.Time, unit string) time.Time {
 	y, m, d := t.In(time.Local).Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	if unit == "week" {
-		day = day.AddDate(0, 0, -sinceMonday(day))
+	switch unit {
+	case "week":
+		return day.AddDate(0, 0, -sinceMonday(day))
+	case "month":
+		return day.AddDate(0, 0, 1-d)
 	}
 	return day
 }
@@ -295,7 +298,7 @@ func period(t time.Time, unit string) time.Time {
 type Counted struct {
 	Columns []string // 명령에 적은 그대로의 열. "outcome", "started_at:week"
 	tallies []Tally  // 값의 순서. 같은 값은 한 줄이다
-	// 열 하나를 날이나 주로 묶었으면 unit이 그 단위, at이 그 열의 자리다.
+	// 열 하나를 날, 주, 달로 묶었으면 unit이 그 단위, at이 그 열의 자리다.
 	// from과 to는 수가 0이어도 줄을 내는 첫 묶음과 끝 묶음이다. 조건이 시작을 정하지 않았으면 from은 비어 있다.
 	// first는 객체가 있는 가장 앞의 묶음이다.
 	unit            string
@@ -303,7 +306,7 @@ type Counted struct {
 	from, to, first time.Time
 }
 
-// Count는 conditions에 맞는 객체를 columns의 값별로 센다. columns는 쉼표로 나눈 열들이고, 시각 속성 하나는 "started_at:week"처럼 날이나 주로 묶을 수 있다.
+// Count는 conditions에 맞는 객체를 columns의 값별로 센다. columns는 쉼표로 나눈 열들이고, 시각 속성 하나는 "started_at:week"처럼 날, 주, 달로 묶을 수 있다.
 // List가 돌려주는 객체를 세므로 수의 합은 List의 길이와 같다.
 func (st *Store) Count(typ, columns string, conditions ...string) (Counted, error) {
 	o, err := st.object(typ)
@@ -321,11 +324,11 @@ func (st *Store) Count(typ, columns string, conditions ...string) (Counted, erro
 		if !grouped {
 			continue
 		}
-		if periods[unit] == 0 || !slices.Contains(o.Times, name) {
-			return Counted{}, fmt.Errorf("열 %q를 읽을 수 없습니다 (시각 속성(%s) 뒤에 :day나 :week)", column, strings.Join(o.Times, ", "))
+		if _, known := periods[unit]; !known || !slices.Contains(o.Times, name) {
+			return Counted{}, fmt.Errorf("열 %q를 읽을 수 없습니다 (시각 속성(%s) 뒤에 :day, :week, :month)", column, strings.Join(o.Times, ", "))
 		}
 		if c.unit != "" {
-			return Counted{}, fmt.Errorf("날이나 주로 묶는 열은 하나만 적습니다 (%s, %s)", c.Columns[c.at], column)
+			return Counted{}, fmt.Errorf("날, 주, 달로 묶는 열은 하나만 적습니다 (%s, %s)", c.Columns[c.at], column)
 		}
 		c.unit, c.at, c.to = unit, i, period(st.now, unit)
 	}
@@ -395,7 +398,7 @@ func (c *Counted) Add(other Counted) {
 }
 
 // Tallies는 찍을 순서의 줄이다. 많은 값부터, 수가 같으면 값의 순서다.
-// 날이나 주로 묶었으면 값의 순서 그대로이고, 구간 안에서 객체가 없는 묶음도 수 0으로 낸다.
+// 날, 주, 달로 묶었으면 값의 순서 그대로이고, 구간 안에서 객체가 없는 묶음도 수 0으로 낸다.
 func (c Counted) Tallies() []Tally {
 	out := slices.Clone(c.tallies)
 	if c.unit == "" {
@@ -424,7 +427,7 @@ func (c Counted) Tallies() []Tally {
 		// 다른 열이 없으면 객체가 하나도 없어도 묶음마다 한 줄이다.
 		others = []Tally{{Values: []string{""}}}
 	}
-	for p := from; !p.After(c.to); p = p.AddDate(0, 0, periods[c.unit]) {
+	for p, step := from, periods[c.unit]; !p.After(c.to); p = p.AddDate(0, step.months, step.days) {
 		for _, t := range others {
 			values := slices.Clone(t.Values)
 			values[c.at] = p.Format(time.DateOnly)

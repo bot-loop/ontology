@@ -28,7 +28,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] (-d <저널 파일> 
 7d처럼 날수를 적으면 지금부터 7일 전의 이 시각이다. 'started_at>=7d'는 지난 7일에 시작한 것이다.
 4w처럼 주의 수를 적으면 28일 전이 든 주의 월요일 0시다. 'started_at>=4w'는 온 주 넷과 이번 주에 시작한 것이고 0w는 이번 주 월요일 0시다.
 숫자 속성(스키마의 numbers)은 정수와 견준다.
-count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week처럼 날이나 주(월요일부터)로 묶는다. 이때는 날짜 순서로 나오고 객체가 없는 날과 주도 0으로 나온다.
+count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, started_at:month처럼 날, 주(월요일부터), 달로 묶는다. 이때는 날짜 순서로 나오고 객체가 없는 묶음도 0으로 나온다.
 -C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.
 -C에 -sum을 더하면 count가 프로젝트별 수를 값별로 더해 -d의 count와 같은 모양으로 낸다.
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
