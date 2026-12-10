@@ -98,6 +98,7 @@ type Query struct {
 var (
 	queryName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 	placeholder = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+	braces      = regexp.MustCompile(`\{[^{}]*\}`) // 자리표시자 자리. 안의 이름이 placeholder 모양이어야 한다
 )
 
 // validate는 질의 하나의 모양을 본다. 저널과 스키마를 고르는 -d, -C, -s는 부르는 사람이 정하므로 정의에 두지 않는다.
@@ -112,6 +113,11 @@ func (q Query) validate() error {
 	for _, a := range q.Args {
 		if err := allowedArg(a); err != nil {
 			return fmt.Errorf("args의 %w", err)
+		}
+		for _, b := range braces.FindAllString(a, -1) {
+			if !placeholder.MatchString(b) {
+				return fmt.Errorf("args의 %s: 자리표시자 이름은 소문자, 숫자, _로 적습니다", b)
+			}
 		}
 		for _, m := range placeholder.FindAllStringSubmatch(a, -1) {
 			if _, declared := q.Params[m[1]]; !declared {

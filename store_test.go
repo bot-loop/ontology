@@ -2124,6 +2124,18 @@ func TestLoadSchemaRejectsBadQueries(t *testing.T) {
 	}
 }
 
+// args의 중괄호는 자리표시자 자리다. 이름이 소문자, 숫자, _가 아니면 실행 때가 아니라 스키마를 읽을 때 오류다.
+func TestLoadSchemaRejectsMalformedPlaceholders(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [started_at], times: [started_at]}\nqueries:\n" +
+		"  - {name: a, description: 가, params: {since: 4w}, args: [list, run, 'started_at>={since}', %s]}\n"
+	for _, arg := range []string{"'started_at>={Since}'", "'started_at>={since-1}'", "'started_at>={}'", "'started_at>={ since }'"} {
+		_, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, arg)))
+		if err == nil || !strings.Contains(err.Error(), "질의 a: args의 ") || !strings.Contains(err.Error(), "자리표시자") {
+			t.Errorf("%s: 오류 = %v", arg, err)
+		}
+	}
+}
+
 // 매개변수를 바꾼 뒤의 인자도 -d, -C, -s, q를 넣지 않는다. 기본값으로 펼친 인자는 스키마를 읽을 때 본다.
 func TestQueryRejectsForbiddenExpansion(t *testing.T) {
 	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
