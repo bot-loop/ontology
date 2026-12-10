@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
@@ -39,6 +39,8 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -share count step started_at:week,ok name=verify attempt=1         주마다 첫 시도 검증의 통과(1) 비율
 -stat attempts를 주면 count가 줄마다 count 뒤에 그 숫자 속성의 min, median, max, total을 낸다. 값이 없는 묶음은 네 칸이 빈 칸이다.
   -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'  주마다 실행당 시도 수의 중앙값과 최대
+-stat settled_at-ended_at:h처럼 시각 속성 둘을 -로 잇고 단위(s, m, h, d)를 적으면 앞 시각에서 뒤 시각을 뺀 길이를 요약한다. 어느 한쪽이 빈 객체는 count에만 든다.
+  -stat settled_at-ended_at:h count run settled_at:week settled=merged  주마다 병합된 검토 요청이 올린 뒤 기다린 시간
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -156,7 +158,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
 	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
-	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성의 최소, 중앙값, 최대, 합을 낸다")
+	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err

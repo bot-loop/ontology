@@ -355,14 +355,18 @@ func (st *Store) Count(typ, columns string, conditions ...string) (Counted, erro
 	return st.Measure(typ, columns, "", conditions...)
 }
 
-// Measure는 Count처럼 세면서 줄마다 그 객체들의 숫자 속성 number의 값을 Tally.Measures에 모은다. number가 비면 Count와 같다.
-func (st *Store) Measure(typ, columns, number string, conditions ...string) (Counted, error) {
+// Measure는 Count처럼 세면서 줄마다 그 객체들이 가진 stat의 값을 Tally.Measures에 모은다. stat이 비면 Count와 같다.
+// stat은 숫자 속성 하나("attempts")이거나 두 시각 속성의 차이와 단위("settled_at-ended_at:h")다.
+func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Counted, error) {
 	o, err := st.object(typ)
 	if err != nil {
 		return Counted{}, err
 	}
-	if number != "" && !slices.Contains(o.Numbers, number) {
-		return Counted{}, fmt.Errorf("-stat은 숫자 속성(%s)에만 씁니다", strings.Join(o.Numbers, ", "))
+	var read func(Instance) (float64, bool, error)
+	if stat != "" {
+		if read, err = measure(o, stat); err != nil {
+			return Counted{}, err
+		}
 	}
 	c := Counted{Columns: strings.Split(columns, ",")}
 	names := make([]string, len(c.Columns))
@@ -420,18 +424,65 @@ func (st *Store) Measure(typ, columns, number string, conditions ...string) (Cou
 			values[i] = p.Format(time.DateOnly)
 		}
 		t := Tally{Values: values, Count: 1}
-		if number != "" && in.value(o, number) != "" {
-			// 숫자 속성은 check가 정수 열임을 확인한 열이다.
-			m, err := strconv.ParseFloat(in.value(o, number), 64)
+		if read != nil {
+			m, ok, err := read(in)
 			if err != nil {
-				return Counted{}, fmt.Errorf("%s %s의 %s: %w", typ, in.Key, number, err)
+				return Counted{}, fmt.Errorf("%s %s의 %s: %w", typ, in.Key, stat, err)
 			}
-			t.Measures = []float64{m}
+			if ok {
+				t.Measures = []float64{m}
+			}
 		}
 		c.tallies = append(c.tallies, t)
 	}
 	c.tallies = merge(c.tallies)
 	return c, nil
+}
+
+// durations는 두 시각의 차이를 재는 단위다. d는 24시간이다. 기다린 길이는 흐른 시간이라 서머타임이 바뀐 날도 24시간으로 센다.
+var durations = map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}
+
+// measure는 -stat의 값을 객체에서 요약할 수를 읽는 함수로 바꾼다. 읽는 함수는 값이 빈 객체에 ok 거짓을 돌려준다.
+func measure(o Object, stat string) (func(Instance) (float64, bool, error), error) {
+	if slices.Contains(o.Numbers, stat) {
+		// 숫자 속성은 check가 정수 열임을 확인한 열이다.
+		return func(in Instance) (float64, bool, error) {
+			v := in.value(o, stat)
+			if v == "" {
+				return 0, false, nil
+			}
+			m, err := strconv.ParseFloat(v, 64)
+			return m, err == nil, err
+		}, nil
+	}
+	names, unit, hasUnit := strings.Cut(stat, ":")
+	later, earlier, between := strings.Cut(names, "-")
+	if !between && !hasUnit {
+		return nil, fmt.Errorf("-stat은 숫자 속성(%s)에만 씁니다. 두 시각의 차이는 settled_at-ended_at:h처럼 적습니다", strings.Join(o.Numbers, ", "))
+	}
+	if !between || !slices.Contains(o.Times, later) || !slices.Contains(o.Times, earlier) {
+		return nil, fmt.Errorf("-stat %q를 읽을 수 없습니다 (시각 속성(%s) 둘을 -로 잇고 뒤에 :s, :m, :h, :d)", stat, strings.Join(o.Times, ", "))
+	}
+	size, known := durations[unit]
+	if !known {
+		return nil, fmt.Errorf("-stat %q: 단위를 :s, :m, :h, :d 가운데 하나로 적습니다", stat)
+	}
+	// 속성 값은 표에 찍히는 초 단위의 글자다. 가리키는 때로 되돌려 뺀다. 어느 한쪽이 빈 객체는 요약에서 빠진다.
+	return func(in Instance) (float64, bool, error) {
+		a, b := in.value(o, later), in.value(o, earlier)
+		if a == "" || b == "" {
+			return 0, false, nil
+		}
+		from, err := time.Parse(time.RFC3339, b)
+		if err != nil {
+			return 0, false, err
+		}
+		to, err := time.Parse(time.RFC3339, a)
+		if err != nil {
+			return 0, false, err
+		}
+		return float64(to.Sub(from)) / float64(size), true, nil
+	}, nil
 }
 
 // merge는 줄을 값의 순서로 늘어놓고 값이 같은 줄의 수를 더해 한 줄로 만든다.

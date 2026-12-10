@@ -40,6 +40,7 @@ bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started
 bin/ontology -C ~/projects -sum -share count run started_at:week,settled outcome=published 'settled!='  # 주마다 결말이 난 검토 요청 가운데 병합된 비율
 bin/ontology -C ~/projects -sum -share count step started_at:week,ok name=verify attempt=1 'started_at>=4w'  # 주마다 첫 시도 검증의 통과율
 bin/ontology -C ~/projects -sum -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'  # 주마다 실행당 시도 수의 최소, 중앙값, 최대, 합
+bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled_at:week settled=merged  # 주마다 병합된 검토 요청이 올린 뒤 기다린 시간
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=1w' 'started_at<0w'  # 지난주에 시작해 사람에게 넘어간 실행
 bin/ontology -C ~/projects count run started_at:day outcome=escalated 'started_at>=7d'  # 프로젝트별로 날마다 사람에게 넘어간 수
 bin/ontology -d <저널> count run settled_at:week settled=merged  # 주마다 병합이 확인된 수
@@ -178,6 +179,25 @@ started_at:week	count	min	median	max	total
 - `-json`은 원소마다 `count` 뒤에 `min`, `median`, `max`, `total`을 수로 붙인다. 값이 없는 묶음은 네 키가 `null`이다.
 - `count`가 아닌 명령, `-wide`, `-share`와 함께 주면 오류로 끝난다.
 
+`-stat`에 `<시각 속성>-<시각 속성>:<단위>`를 적으면 앞 시각에서 뒤 시각을 뺀 길이를 그 단위로 요약한다. 아래는 결말이 난 검토 요청이 올린 때(`ended_at`)부터 결말을 확인한 때(`settled_at`)까지 기다린 시간이다.
+
+```
+$ bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled outcome=published
+settled	count	min	median	max	total
+	4				
+merged	3	5	48	72	125
+closed	1	24	24	24	24
+```
+
+(2026-12-10 목요일에 돌린 것)
+
+- 단위는 `s`(초), `m`(분), `h`(시간), `d`(24시간) 가운데 하나를 꼭 적는다. 리뷰 대기는 시간에서 날, 실행 시간(`ended_at-started_at:s`)은 초에서 분이라 기본 단위를 두지 않는다.
+- `d`는 24시간이다. 서머타임이 바뀐 날을 껴도 흐른 시간으로 센다.
+- 어느 한쪽 시각이 빈 객체(결말이 나지 않은 실행의 `settled_at`, 끝나지 않은 실행의 `ended_at`)는 `count`에만 들고 네 칸의 계산에서 빠진다. 위의 첫 줄이 결말이 빈 넷이다.
+- 시각은 표에 찍히는 초 단위로 뺀다. 앞 시각이 더 이르면 음수가 그대로 나온다.
+- `settled_at`은 software-factory의 `poll`이 결말을 확인한 때라서 실제로 병합된 때보다 `poll` 주기만큼 늦을 수 있다.
+- 단위가 없거나 모르는 단위, 시각 속성이 아닌 이름은 오류로 끝난다.
+
 ### 조건
 
 `list`와 `count`의 조건은 `속성=값`, `속성!=값`이거나, 시각 속성(스키마의 `times`)과 숫자 속성(스키마의 `numbers`)을 `>=`, `<=`, `>`, `<`로 견주는 `started_at>=2026-12-01`, `attempts>=2`다. 여러 개를 주면 모두 맞는 객체만 남는다.
@@ -285,6 +305,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, `-wide`의 합계 칸, 전체 합이나 칸의 합에 대한 비율, 소수 자리 백분율.
 - `-stat`의 평균, 백분위수, 표준편차, 숫자 속성 둘 이상을 한 번에 요약하기, 펼친 표의 요약.
+- 두 시각의 차이를 조건에 쓰기, 지금과 시각의 차이(아직 기다리는 것의 나이), 초 아래 정밀도.
 - 링크를 건너는 조건, 조건의 "또는", 값 여럿을 한 번에 빼는 표기, 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 

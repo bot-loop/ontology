@@ -1402,3 +1402,53 @@ func TestCountStat(t *testing.T) {
 		t.Errorf("숫자 속성이 아닌 -stat의 오류 = %v", err)
 	}
 }
+
+// -stat <시각 속성>-<시각 속성>:<단위>는 앞 시각에서 뒤 시각을 뺀 길이를 그 단위로 요약한다. 어느 한쪽이 빈 객체는 count에만 든다.
+func TestCountStatBetweenTimes(t *testing.T) {
+	one := newJournal(t, journalDDL)
+	settled := newJournal(t, journalDDL+"UPDATE runs SET settled = 'merged', settled_at = 5404000 WHERE id = 2;")
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 "))
+	root := newProjects(t)
+	head := "\tcount\tmin\tmedian\tmax\ttotal\n"
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", one, "-stat", "ended_at-started_at:s", "count", "run", "outcome"},
+			"outcome" + head + "\t1\t\t\t\t\nescalated\t1\t1\t1\t1\t1\npublished\t1\t1\t1\t1\t1\n"},
+		// 소수는 첫째 자리까지다. 결말이 빈 실행은 settled_at이 비어 요약에서 빠진다.
+		{[]string{"-d", settled, "-stat", "settled_at-ended_at:h", "count", "run", "settled"},
+			"settled" + head + "\t2\t\t\t\t\nmerged\t1\t1.5\t1.5\t1.5\t1.5\n"},
+		{[]string{"-d", settled, "-stat", "settled_at-started_at:m", "count", "run", "settled"},
+			"settled" + head + "\t2\t\t\t\t\nmerged\t1\t90\t90\t90\t90\n"},
+		{[]string{"-d", settled, "-stat", "settled_at-ended_at:d", "count", "run", "settled", "settled=merged"},
+			"settled" + head + "merged\t1\t0.1\t0.1\t0.1\t0.1\n"},
+		// 음수도 그대로 둔다.
+		{[]string{"-d", one, "-stat", "started_at-ended_at:s", "count", "run", "task_id"},
+			"task_id" + head + "T-1\t2\t-1\t-1\t-1\t-2\nT-2\t1\t\t\t\t\n"},
+		// 묶은 열과 조건, -C, -sum과 함께 쓴다.
+		{[]string{"-d", weeks, "-stat", "ended_at-started_at:m", "count", "run", "started_at:week", "started_at>=2w"},
+			"started_at:week" + head + "2026-11-23\t1\t1\t1\t1\t1\n2026-11-30\t0\t\t\t\t\n2026-12-07\t2\t1\t1\t1\t1\n"},
+		{[]string{"-C", root, "-stat", "ended_at-started_at:s", "count", "run", "outcome", "outcome!="},
+			"project\toutcome" + head + "alpha\tescalated\t1\t1\t1\t1\t1\nalpha\tpublished\t1\t1\t1\t1\t1\nbeta\tescalated\t1\t1\t1\t1\t1\nbeta\tpublished\t1\t1\t1\t1\t1\n"},
+		{[]string{"-C", root, "-sum", "-stat", "ended_at-started_at:s", "count", "run", "outcome"},
+			"outcome" + head + "\t2\t\t\t\t\nescalated\t2\t1\t1\t1\t2\npublished\t2\t1\t1\t1\t2\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	var rows []map[string]any
+	runJSON(t, &rows, "-d", settled, "-stat", "settled_at-ended_at:h", "count", "run", "settled")
+	if len(rows) != 2 || rows[0]["median"] != nil || rows[1]["value"] != "merged" || rows[1]["median"] != 1.5 || rows[1]["total"] != 1.5 {
+		t.Errorf("-json = %v", rows)
+	}
+
+	for _, spec := range []string{"settled_at-ended_at", "settled_at-ended_at:w", "attempts-ended_at:h", "settled_at-nope:h", "settled_at-:h", "-ended_at:h", "settled_at:h"} {
+		if err := run([]string{"-d", one, "-stat", spec, "count", "run", "outcome"}, new(bytes.Buffer), testNow); err == nil || !strings.Contains(err.Error(), spec) {
+			t.Errorf("-stat %s의 오류 = %v", spec, err)
+		}
+	}
+}
