@@ -2015,6 +2015,36 @@ func TestDurationConditions(t *testing.T) {
 	}
 }
 
+// 계산 속성 조건은 두 시각을 초 단위로 내린 뒤 뺀다. 표와 -stat이 보는 초와 같은 수라서 조건이 고른 객체의 -stat이 조건과 맞는다.
+// 1999ms에서 3000ms까지는 찍히는 초로 1초에서 3초, 2초다(밀리초로는 1.001초). 3001ms에서 3999ms까지는 같은 초라서 0초다.
+func TestDurationConditionsFloorToSeconds(t *testing.T) {
+	ddl := journalDDL + "UPDATE steps SET started_at = 1999, ended_at = 3000 WHERE id = 1; UPDATE steps SET started_at = 3001, ended_at = 3999 WHERE id = 2;"
+	store := open(t, ddl)
+	for _, c := range []struct {
+		conditions []string
+		want       []string
+	}{
+		{[]string{"run_s>=2"}, []string{"1"}},
+		{[]string{"run_s>1.5"}, []string{"1"}},
+		{[]string{"run_s<=0"}, []string{"2", "3"}},
+		{[]string{"run_s<1", "run_s>=0"}, []string{"2", "3"}},
+	} {
+		items, err := store.List("step", c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list step %v = %v, 오류 = %v", c.conditions, keys(items), err)
+		}
+	}
+	path := newJournal(t, ddl)
+	want := "id\tcount\tmin\tmedian\tmax\ttotal\n1\t1\t2\t2\t2\t2\n"
+	if got := table(t, "-d", path, "-stat", "run_s", "count", "step", "id", "run_s>=2"); got != want {
+		t.Errorf("-stat run_s count step id run_s>=2 = %q", got)
+	}
+	want = "id\tcount\tmin\tmedian\tmax\ttotal\n2\t1\t0\t0\t0\t0\n3\t1\t0\t0\t0\t0\n"
+	if got := table(t, "-d", path, "-stat", "run_s", "count", "step", "id", "run_s<=0"); got != want {
+		t.Errorf("-stat run_s count step id run_s<=0 = %q", got)
+	}
+}
+
 // -stat에 계산 속성 이름을 주면 정의한 식을 준 것과 같다.
 func TestDurationStatMatchesExpression(t *testing.T) {
 	path := newJournal(t, journalDDL+"UPDATE runs SET settled = 'merged', settled_at = ended_at + 50*3600000 WHERE id = 2;")
