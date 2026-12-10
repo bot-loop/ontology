@@ -424,31 +424,36 @@ go-style.md	2
 
 ## 한 주에 한 번 보는 것
 
-여러 저장소를 혼자 볼 때 한 주에 한 번 아래 여덟을 차례로 붙여 넣는다. 지표마다 표 하나가 나온다. 기간은 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
+여러 저장소를 혼자 볼 때 한 주에 한 번 아래 여덟을 차례로 돌린다. 지표마다 표 하나가 나온다. 여덟은 `schema.yaml`의 `queries`에 저장된 질의이고 `bin/ontology q`가 이름, 설명, 실제로 도는 인자를 보여 준다. 기간은 매개변수 `since`이고 기본값 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
 
 ```sh
-# 1. 주마다 결과별 실행 수
-bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started_at>=4w'
-# 2. 결말이 난 검토 요청의 병합률
-bin/ontology -C ~/projects -sum -share count run settled_at:week,settled 'settled_at>=4w'
-# 3. 첫 시도 검증 통과율
-bin/ontology -C ~/projects -sum -share count step started_at:week,ok name=verify attempt=1 'started_at>=4w'
-# 4. 실행당 시도 수의 중앙값과 최대
-bin/ontology -C ~/projects -sum -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'
-# 5. 병합까지 기다린 시간
-bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled_at:week settled=merged 'settled_at>=4w'
-# 6. 지금 기다리는 검토 요청
-bin/ontology -C ~/projects list run @waiting
-# 7. 3일 넘게 기다린 것
-bin/ontology -C ~/projects list run @stale
-# 8. 이번 주에 사람에게 넘어간 것
-bin/ontology -C ~/projects list run outcome=escalated 'started_at>=0w'
+bin/ontology -C ~/projects q results       # 1. 주마다 결과별 실행 수
+bin/ontology -C ~/projects q merge-rate    # 2. 결말이 난 검토 요청의 병합률
+bin/ontology -C ~/projects q first-pass    # 3. 첫 시도 검증 통과율
+bin/ontology -C ~/projects q attempts      # 4. 실행당 시도 수의 중앙값과 최대
+bin/ontology -C ~/projects q review-wait   # 5. 병합까지 기다린 시간
+bin/ontology -C ~/projects q waiting       # 6. 지금 기다리는 검토 요청
+bin/ontology -C ~/projects q stale         # 7. 3일 넘게 기다린 것
+bin/ontology -C ~/projects q escalated     # 8. 이번 주에 사람에게 넘어간 것
 ```
 
-둘째 명령은 그 주에 결말이 난 검토 요청 가운데 병합된 비율이다.
+각 질의가 도는 명령은 아래와 같다(`-C ~/projects` 뒤에 붙는 인자).
+
+| 이름 | 인자 |
+|---|---|
+| `results` | `-sum -wide count run started_at:week,outcome 'started_at>={since}'` |
+| `merge-rate` | `-sum -share count run settled_at:week,settled 'settled_at>={since}'` |
+| `first-pass` | `-sum -share count step started_at:week,ok name=verify attempt=1 'started_at>={since}'` |
+| `attempts` | `-sum -stat attempts count run started_at:week 'outcome!=' 'started_at>={since}'` |
+| `review-wait` | `-sum -stat review_h count run settled_at:week settled=merged 'settled_at>={since}'` |
+| `waiting` | `list run @waiting` |
+| `stale` | `list run @stale` |
+| `escalated` | `list run outcome=escalated 'started_at>={since}'` (`since` 기본값 `0w`) |
+
+둘째 질의는 그 주에 결말이 난 검토 요청 가운데 병합된 비율이다.
 
 ```
-$ bin/ontology -C ~/projects -sum -share count run settled_at:week,settled 'settled_at>=4w'
+$ bin/ontology -C ~/projects q merge-rate
 settled_at:week	total	closed	merged
 2026-11-09	1	0%	100%
 2026-11-16	0		
@@ -467,9 +472,22 @@ settled_at:week	total	closed	merged
 - 6과 7은 지금 이 순간의 목록이라 주마다 묶지 않는다. `@waiting`은 `outcome=published settled_at=`, `@stale`은 거기에 `'ended_at<3d'`(올린 지 3일이 넘은 것)를 더한 조건 묶음이다.
 - 8의 `0w`는 이번 주 월요일 0시다.
 
+#### 저장된 질의
+
+```sh
+bin/ontology q                                         # 이름, 설명, 인자 (저널 없이도 된다)
+bin/ontology -C ~/projects q merge-rate since=8w       # 매개변수를 바꿔서
+bin/ontology -json -C ~/projects q waiting             # -json은 부르는 쪽이 준다
+```
+
+- `ontology <옵션> q <이름> [매개변수=값 ...]`은 명령줄의 옵션 뒤에 질의의 인자를 붙여 손으로 친 것과 같은 출력과 오류를 낸다.
+- 정의는 `schema.yaml`의 `queries`다. 원소마다 `name`, `description`, `params`(매개변수와 기본값), `args`(명령줄에서 `-d`나 `-C` 뒤에 적는 인자 그대로)다. `args` 안의 `{since}`가 매개변수의 값으로 바뀐다.
+- `-d`, `-C`, `-s`는 부르는 사람이 정하므로 정의에 넣지 않는다. `-sum`이 든 질의(`results` 등)는 `-C`로만 돈다. `-d`로 부르면 `-sum은 -C의 count에만 씁니다`로 끝난다.
+- 모르는 이름, 정의에 없는 매개변수, `이름=값` 모양이 아닌 인자는 오류로 끝난다. 정의의 이름 모양(소문자, 숫자, `-`, `_`), 겹치는 이름, 빈 설명, 선언하지 않았거나 쓰지 않는 매개변수는 스키마를 읽을 때 오류로 끝난다.
+
 ### DORA 지표에 가깝게 보기
 
-DORA 지표 가운데 변경 리드 타임, 재작업률과 LinearB식 단계별 사이클 시간을 지금 명령으로 근사한다. 팩토리에는 배포가 없어서 배포 자리에 병합 확인(`settled=merged`, `settled_at`)을 둔다.
+DORA 지표 가운데 변경 리드 타임, 재작업률과 LinearB식 단계별 사이클 시간을 지금 명령으로 근사한다. 팩토리에는 배포가 없어서 배포 자리에 병합 확인(`settled=merged`, `settled_at`)을 둔다. 리드 타임과 재작업률은 저장된 질의 `lead-time`, `rework`로도 돈다(`lead_h`는 `settled_at-started_at:h`).
 
 ```sh
 # 리드 타임: 병합된 실행이 시작한 때부터 병합을 확인한 때까지

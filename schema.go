@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -82,6 +83,67 @@ type Link struct {
 type Schema struct {
 	Objects map[string]Object `yaml:"objects"`
 	Links   []Link            `yaml:"links"`
+	Queries []Query           `yaml:"queries"`
+}
+
+// Query는 이름 붙인 명령이다. Args는 명령줄에서 -d나 -C 뒤에 적는 인자 그대로이고, 그 안의 {이름}은 매개변수의 값으로 바뀐다.
+// Params는 매개변수와 기본값이다.
+type Query struct {
+	Name        string            `yaml:"name"`
+	Description string            `yaml:"description"`
+	Params      map[string]string `yaml:"params"`
+	Args        []string          `yaml:"args"`
+}
+
+var (
+	queryName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	placeholder = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+)
+
+// validate는 질의 하나의 모양을 본다. 저널과 스키마를 고르는 -d, -C, -s는 부르는 사람이 정하므로 정의에 두지 않는다.
+func (q Query) validate() error {
+	if !queryName.MatchString(q.Name) {
+		return fmt.Errorf("이름은 소문자, 숫자, -, _로 적습니다")
+	}
+	if strings.TrimSpace(q.Description) == "" || len(q.Args) == 0 {
+		return fmt.Errorf("description과 args를 적습니다")
+	}
+	used := map[string]bool{}
+	for _, a := range q.Args {
+		flagName, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if a == "q" || (strings.HasPrefix(a, "-") && slices.Contains([]string{"d", "C", "s"}, flagName)) {
+			return fmt.Errorf("args의 %q: -d, -C, -s, q는 정의에 넣지 않습니다", a)
+		}
+		for _, m := range placeholder.FindAllStringSubmatch(a, -1) {
+			if _, declared := q.Params[m[1]]; !declared {
+				return fmt.Errorf("args의 {%s}가 params에 없습니다", m[1])
+			}
+			used[m[1]] = true
+		}
+	}
+	for p := range q.Params {
+		if !used[p] {
+			return fmt.Errorf("params의 %s를 args에서 쓰지 않습니다", p)
+		}
+	}
+	return nil
+}
+
+// expand는 "이름=값" 목록으로 매개변수를 바꾼 인자를 돌려준다. 주지 않은 매개변수는 기본값이다.
+func (q Query) expand(given []string) ([]string, error) {
+	values := maps.Clone(q.Params)
+	for _, g := range given {
+		name, value, ok := strings.Cut(g, "=")
+		if _, declared := q.Params[name]; !ok || !declared {
+			return nil, fmt.Errorf("질의 %s: %q는 매개변수(%s)의 이름=값이 아닙니다", q.Name, g, strings.Join(slices.Sorted(maps.Keys(q.Params)), ", "))
+		}
+		values[name] = value
+	}
+	out := make([]string, len(q.Args))
+	for i, a := range q.Args {
+		out[i] = placeholder.ReplaceAllStringFunc(a, func(m string) string { return values[m[1:len(m)-1]] })
+	}
+	return out, nil
 }
 
 // 스키마의 이름은 SQL에 그대로 들어가므로 이 모양만 받는다.
@@ -155,6 +217,16 @@ func (s Schema) validate() error {
 			if err := s.validateDerived(typ, i, d); err != nil {
 				return fmt.Errorf("객체 %s: 파생 속성 %s: %w", typ, d.Name, err)
 			}
+		}
+	}
+	names := map[string]bool{}
+	for _, q := range s.Queries {
+		if names[q.Name] {
+			return fmt.Errorf("질의 %s: 이름이 겹칩니다", q.Name)
+		}
+		names[q.Name] = true
+		if err := q.validate(); err != nil {
+			return fmt.Errorf("질의 %s: %w", q.Name, err)
 		}
 	}
 	// 묶음의 조건은 링크 조건, 파생 속성, 계산 속성을 쓸 수 있어 그 확인이 끝난 뒤에 읽어 본다.
