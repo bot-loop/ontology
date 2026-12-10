@@ -35,7 +35,8 @@ bin/ontology -C ~/projects count run outcome         # 프로젝트별로 나눠
 bin/ontology -C ~/projects -sum count run outcome 'started_at>=7d'  # 지난 7일의 결과별 수를 모든 프로젝트에서 합쳐서
 bin/ontology -C ~/projects count run outcome 'started_at>=2026-12-01'  # 12월 1일부터 시작한 실행을 결과별로
 bin/ontology -d <저널> count step name,ok            # 단계 이름과 성공 여부의 짝마다
-bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=28d'  # 지난 4주의 주마다 결과별 수를 모든 프로젝트에서 합쳐서
+bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=4w'  # 온 주 넷과 이번 주의 주마다 결과별 수를 모든 프로젝트에서 합쳐서
+bin/ontology -C ~/projects list run outcome=escalated 'started_at>=1w' 'started_at<0w'  # 지난주에 시작해 사람에게 넘어간 실행
 bin/ontology -C ~/projects count run started_at:day outcome=escalated 'started_at>=7d'  # 프로젝트별로 날마다 사람에게 넘어간 수
 bin/ontology -d <저널> count run settled_at:week settled=merged  # 주마다 병합이 확인된 수
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=2026-12-01' 'started_at<=2026-12-07'  # 그 주에 멈춘 실행
@@ -98,7 +99,7 @@ started_at:week	outcome	count
 - 객체가 없는 날과 주도 수 0으로 나온다. 구간은 묶은 속성에 건 시각 조건이 정한다. 시작을 정한 조건(`>=`, `>`)이 없으면 객체가 있는 첫 묶음부터, 끝을 정한 조건(`<=`, `<`)이 없으면 지금이 든 묶음까지다.
 - 다른 열과 함께 적으면 0인 줄은 결과에 나온 그 열의 값마다 채운다. 위에서 `escalated`가 한 번도 없었다면 `escalated` 줄은 나오지 않는다.
 - `-C`는 프로젝트마다 따로 채우고 `-sum`은 합친 뒤에 채운다.
-- 조건이 주의 가운데를 자르면 그 주는 잘린 만큼만 센다. 위의 `28d`는 11월 11일 수요일 이 시각부터라서 `2026-11-09` 줄은 수요일부터의 수다. 온 주를 보려면 월요일의 날짜를 적는다.
+- 조건이 주의 가운데를 자르면 그 주는 잘린 만큼만 센다. 위의 `28d`는 11월 11일 수요일 이 시각부터라서 `2026-11-09` 줄은 수요일부터의 수다. 온 주를 보려면 `'started_at>=4w'`로 적는다. 11월 9일 월요일 0시부터라서 같은 다섯 줄이 모두 온 주(마지막은 이번 주의 지금까지)다.
 - 시각이 빈 객체(끝나지 않은 실행의 `ended_at`)는 빈 칸 한 줄로 세고 어느 묶음에도 넣지 않는다. 수의 합은 묶어 세어도 같은 조건의 `list` 줄 수와 같다.
 - 묶는 열은 하나만 적는다. 단위는 `day`와 `week`뿐이고 시각 속성이 아닌 열에 적으면 오류로 끝난다.
 
@@ -108,7 +109,7 @@ started_at:week	outcome	count
 
 셸은 `>`와 `<`를 리다이렉션으로 읽는다. 따옴표 없이 `started_at>=2026-12-01`이라고 쓰면 조건은 `started_at`만 넘어가 오류로 끝나고, 표의 머리줄만 든 `=2026-12-01`이라는 파일이 생긴다. 견주는 조건은 `'started_at>=2026-12-01'`처럼 따옴표로 감싼다.
 
-시각 속성과 견줄 값은 날짜와 시각 네 가지 모양, 또는 날수로 적는다.
+시각 속성과 견줄 값은 날짜와 시각 네 가지 모양, 날수, 또는 주의 수로 적는다.
 
 | 값 | 가리키는 구간 |
 |---|---|
@@ -117,6 +118,7 @@ started_at:week	outcome	count
 | `2026-12-01T09:00:00` | 그 1초 |
 | `2026-12-01T09:00:00+09:00` | 그 1초 (시간대를 적은 것. 표에 찍히는 모양) |
 | `7d` | 지금부터 7일 전의 그 순간 |
+| `4w` | 지금부터 28일 전이 든 주의 월요일 0시. `0w`는 이번 주 월요일 0시 |
 
 - 시간대를 적지 않은 값은 이 도구를 돌리는 기계의 시간대로 읽는다. 표에 찍히는 시각도 같은 시간대다.
 - 값은 구간을 통째로 가리킨다. `<=2026-12-07`은 7일의 끝까지, `>2026-12-07`은 8일 0시부터다. 그래서 `'started_at>=2026-12-01' 'started_at<=2026-12-07'`은 1일부터 7일까지 이레다.
@@ -124,7 +126,9 @@ started_at:week	outcome	count
 - 끝나지 않은 실행의 `ended_at`처럼 빈 시각은 어느 쪽으로 견줘도 맞지 않는다. 저널이 0으로 적는 없는 시각(알린 적 없는 실행의 `reminded_at`)도 같고, 표에도 빈 칸으로 찍힌다. 이런 실행은 `reminded_at=0`으로 고른다.
 - 날수는 1 이상의 수에 `d`를 붙인다. `'started_at>=7d'`는 지난 7일에 시작한 것, `'ended_at<3d'`는 끝난 지 3일이 넘은 것이다. software-factory의 `stats -since 7d`와 같은 표기이고 같은 때를 가리킨다.
 - 날수는 달력의 날로 센다. 오늘 15시 30분에 돌리면 `7d`는 7일 전 15시 30분이고, 그날 0시부터 보려면 날짜를 적는다. "지금"은 명령을 시작한 때 하나라서 `-C`의 모든 프로젝트가 같은 때부터 센다.
-- 위 모양이 아닌 값은 오류로 끝난다. 시간(`7h`)이나 주(`1w`) 단위는 받지 않는다.
+- 주의 수는 0 이상의 수에 `w`를 붙인다. 주는 월요일에 시작하고 0시는 이 기계의 시간대다. `'started_at>=4w'`는 온 주 넷과 이번 주의 지금까지, `'started_at>=1w' 'started_at<0w'`는 지난주 하나다. 수요일에 돌리든 일요일에 돌리든 같은 월요일을 가리킨다.
+- 주의 수도 날수처럼 한 순간이다. `>=4w`는 그 월요일 0시부터, `<0w`는 이번 주 월요일 0시 앞까지다.
+- 위 모양이 아닌 값은 오류로 끝난다. 시간(`7h`) 단위는 받지 않는다.
 - `=`은 시각 속성에서도 저널에 적힌 값(밀리초 수)과 글자로 견준다. 날짜로 고르려면 `>=`와 `<=`를 함께 쓴다.
 
 숫자 속성과 견줄 값은 `3` 같은 정수다. 지금 스키마의 숫자 속성은 실행의 `attempts`와 단계의 `attempt`다. 정수가 아닌 값(`abc`, `1.5`, `3d`)은 오류로 끝난다.
@@ -198,7 +202,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 프로젝트별 수와 합친 수를 한 번에 내기, 달 단위로 묶어 세기, 값을 가로로 펼친 표(주마다 한 줄에 결과별 칸).
 - 링크를 건너는 조건, 조건의 "또는"과 "아님", 소수와 견주기, key(`id`)의 크기 비교.
-- 상대 시각의 날보다 작은 단위(`12h`)와 "이번 주 월요일부터" 같은 달력 기준.
+- 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 
 객체를 늘리는 순서는 software-factory를 실제 레포에 붙여 쓰면서 무엇을 자주 묻는지 보고 정한다.
 
@@ -212,6 +216,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 숫자 조건은 같은 저널에 돌려 보았다: `'attempts>=2'`는 두 번 시도하고 멈춘 실행 하나, `'attempts<=1'`은 한 번에 올라간 셋을 골랐고 `abc`, `1.5`, `3d`와 `'bug>=1'`은 오류로 끝났다. `attempts`를 글자 열로 바꾼 저널에서는 `check`가 그 열을 알리고 종료 코드 1로 끝났다.
 - 시각 속성의 열 선언 확인은 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋을 돌린 저널에 돌려 보았다: 셋 모두 `check`를 통과했고, 한 저널을 복사해 `steps.started_at`을 글자 열로 바꾼 파일에서는 `check`가 단계 객체의 `started_at`을 알리고 종료 코드 1로 끝났다. 고치기 전에는 같은 파일이 `check`를 통과했고 `'started_at>=2030-01-01'`이 모든 단계를 골랐다.
 - 날과 주로 묶어 세기는 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 아홉을 돌린 뒤 여섯의 시각을 저널에서 2일 전부터 23일 전까지로 옮긴 저널에 돌려 보았다: `-sum count run started_at:week,outcome 'started_at>=28d'`가 위 「날과 주로 묶어 세기」의 표를 냈고, 주별 수를 더하면 published 7, escalated 2로 같은 때 돌린 `factory stats -since 28d`의 프로젝트별 수를 더한 것과 같았다. `-C`만 주면 프로젝트마다 자기 값으로 다섯 주를 채웠고, `started_at:day`, 숫자 조건, `-json`과 함께 돌려도 같은 식이었다. `outcome:week`, `started_at:month`, 묶는 열 둘은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
+- 주의 수(`4w`)는 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 열을 돌린 뒤 일곱의 시각을 저널에서 2일 전부터 45일 전까지로 옮긴 저널에 2026-12-10 목요일에 돌려 보았다: `-sum count run started_at:week 'started_at>=4w'`가 11월 9일 주부터 다섯 줄(1, 1, 1, 2, 4)을 냈고 합 9는 같은 때 돌린 `factory stats -since 2026-11-09`의 프로젝트별 수를 더한 것과 같았다. 같은 때의 `28d`는 11월 10일 화요일의 실행이 빠져 첫 줄이 0이었다. `'started_at>=1w' 'started_at<0w'`는 지난주의 실행 둘을 골랐고 `1.5w`, `-1w`는 오류로 끝났다. 그 빌드의 `stats -since`는 `4w`를 아직 읽지 못해 같은 표기로는 견주지 못했다.
 - `settled_at`은 software-factory의 요약 알림(그쪽 PR #21)이 들어간 빌드로 확인했다: 그 전 빌드가 만든 저널에서는 `check`가 열이 없다는 오류로 끝나고, 새 빌드로 저널을 한 번 연 뒤에는 통과한다. 결말이 나지 않은 실행은 빈 칸이고 `'settled_at>=7d'`에 잡히지 않았다. 병합 결말과 시각은 저널에 직접 적어 넣고 조회했다(실제로 병합된 GitHub PR의 저널은 아니다).
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.

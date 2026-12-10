@@ -274,8 +274,9 @@ func TestListComparesTimes(t *testing.T) {
 	// 시각이 아닌 속성은 견주지 않는다. 값이 SQL로 읽히는 일도 없다.
 	for _, bad := range []string{"nope>=1", "bug>=1", "task_id<T-2", "started_at>=어제", "started_at>=2026-13-01", "started_at>=",
 		"started_at<1 OR 1=1", "started_at>=2026-12-01; DROP TABLE runs", ">=1",
-		// 날수는 1 이상의 수에 d를 붙인 것만 받는다.
-		"started_at>=0d", "started_at>=7", "started_at>=7h", "started_at>=1w", "started_at>=7D", "started_at>=d", "started_at>=-3d", "started_at>=+3d",
+		// 날수는 1 이상의 수에 d를, 주의 수는 0 이상의 수에 w를 붙인 것만 받는다.
+		"started_at>=w", "started_at>=-1w", "started_at>=+1w", "started_at>=1.5w", "started_at>=1W", "started_at>=65536w", "started_at>=1w ", "started_at>=1wd",
+		"started_at>=0d", "started_at>=7", "started_at>=7h", "started_at>=7D", "started_at>=d", "started_at>=-3d", "started_at>=+3d",
 		"started_at>=1.5d", "started_at>=7d ", "started_at>=9223372036854775807d", "started_at>=7d; DROP TABLE runs"} {
 		if _, err := store.List("run", bad); err == nil {
 			t.Errorf("조건 %q인데 오류가 없음", bad)
@@ -401,6 +402,84 @@ func TestRelativeDayIsCalendarDay(t *testing.T) {
 	from, to, err := timeRange("7d", now)
 	if err != nil || !from.Equal(time.Date(2026, 10, 28, 12, 0, 0, 0, la)) || now.Sub(from) != 169*time.Hour || to.Sub(from) != time.Millisecond {
 		t.Errorf("7d = [%s, %s), 오류 = %v", from, to, err)
+	}
+}
+
+// 주의 수는 그만큼 앞선 주의 월요일 0시다. 지금이 주의 어디든 같은 월요일이고, 0w는 이번 주 월요일이다.
+func TestRelativeWeekStartsOnMonday(t *testing.T) {
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := func(month time.Month, day, hour, minute int) time.Time {
+		return time.Date(2026, month, day, hour, minute, 0, 0, time.Local)
+	}
+	for _, c := range []struct {
+		value     string
+		now, want time.Time
+	}{
+		{"4w", testNow, local(11, 9, 0, 0)}, // 12월 9일 수요일 15시 30분
+		{"1w", testNow, local(11, 30, 0, 0)},
+		{"0w", testNow, local(12, 7, 0, 0)},
+		{"0w", local(12, 7, 0, 0), local(12, 7, 0, 0)},    // 월요일 0시
+		{"0w", local(12, 13, 23, 59), local(12, 7, 0, 0)}, // 일요일의 끝
+		{"1w", local(12, 13, 23, 59), local(11, 30, 0, 0)},
+		{"6w", local(2, 2, 9, 0), time.Date(2025, 12, 22, 0, 0, 0, 0, time.Local)}, // 해를 넘는다
+		// 서머타임이 바뀐 주에도 월요일 0시다. 11월 1일에 끝났고 3월 8일에 시작했다.
+		{"1w", time.Date(2026, 11, 4, 12, 0, 0, 0, la), time.Date(2026, 10, 26, 0, 0, 0, 0, la)},
+		{"0w", time.Date(2026, 11, 1, 1, 30, 0, 0, la), time.Date(2026, 10, 26, 0, 0, 0, 0, la)},
+		{"1w", time.Date(2026, 3, 11, 12, 0, 0, 0, la), time.Date(2026, 3, 2, 0, 0, 0, 0, la)},
+	} {
+		from, to, err := timeRange(c.value, c.now)
+		if err != nil || !from.Equal(c.want) || to.Sub(from) != time.Millisecond {
+			t.Errorf("%s(지금 %s) = [%s, %s), 오류 = %v", c.value, c.now, from, to, err)
+		}
+	}
+	// 11월 4일 정오에서 10월 26일 0시까지는 달력으로 9일 12시간이고, 그 사이 하루가 25시간이었다.
+	from, _, err := timeRange("1w", time.Date(2026, 11, 4, 12, 0, 0, 0, la))
+	if err != nil || time.Date(2026, 11, 4, 12, 0, 0, 0, la).Sub(from) != 229*time.Hour {
+		t.Errorf("1w = %s, 오류 = %v", from, err)
+	}
+}
+
+// '>=4w'로 주마다 세면 잘리지 않은 주 넷과 이번 주, 모두 다섯 줄이다. 같은 때의 28d는 첫 주를 수요일부터 센다.
+func TestCountByWeekFromRelativeWeek(t *testing.T) {
+	one := newJournal(t, weeksDDL(
+		"2026-11-08T23:59 published", // 다섯 주보다 앞
+		"2026-11-09T00:00 published", // 넷째 앞 주의 월요일 0시
+		"2026-11-10T10:00 escalated",
+		"2026-11-15T23:59 published",
+		"2026-11-18T10:00 published",
+		"2026-12-01T10:00 escalated",
+		"2026-12-09T10:00 published",
+	))
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"count", "run", "started_at:week", "started_at>=4w"},
+			"started_at:week\tcount\n2026-11-09\t3\n2026-11-16\t1\n2026-11-23\t0\n2026-11-30\t1\n2026-12-07\t1\n"},
+		{[]string{"count", "run", "started_at:week", "started_at>=28d"},
+			"started_at:week\tcount\n2026-11-09\t1\n2026-11-16\t1\n2026-11-23\t0\n2026-11-30\t1\n2026-12-07\t1\n"},
+		// 이번 주를 빼면 온 주 넷이다.
+		{[]string{"count", "run", "started_at:week", "started_at>=4w", "started_at<0w"},
+			"started_at:week\tcount\n2026-11-09\t3\n2026-11-16\t1\n2026-11-23\t0\n2026-11-30\t1\n"},
+		{[]string{"count", "run", "started_at:week,outcome", "started_at>=1w"},
+			"started_at:week\toutcome\tcount\n2026-11-30\tescalated\t1\n2026-11-30\tpublished\t0\n2026-12-07\tescalated\t0\n2026-12-07\tpublished\t1\n"},
+		{[]string{"count", "run", "outcome", "started_at<4w"}, "outcome\tcount\npublished\t1\n"},
+		{[]string{"list", "run", "started_at>=0w"}, table(t, "-d", one, "list", "run", "started_at>=2026-12-07")},
+	} {
+		if got := table(t, append([]string{"-d", one}, c.args...)...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	// 서머타임이 끝난 주(TZ=America/Los_Angeles에서 11월 1일 일요일이 25시간)를 건너도 월요일 0시부터 센다.
+	dst := newJournal(t, weeksDDL("2026-10-25T23:59 published", "2026-10-26T00:00 published", "2026-11-01T23:30 published", "2026-11-02T00:30 published"))
+	var out bytes.Buffer
+	err := run([]string{"-d", dst, "count", "run", "started_at:week", "started_at>=2w"}, &out, time.Date(2026, 11, 11, 12, 0, 0, 0, time.Local))
+	if want := "started_at:week\tcount\n2026-10-26\t2\n2026-11-02\t1\n2026-11-09\t0\n"; err != nil || out.String() != want {
+		t.Errorf("11월 11일의 2w = %q, 오류 = %v", out.String(), err)
 	}
 }
 
