@@ -508,6 +508,8 @@ func (s Schema) linkFilter(typ, other string, conditions []string, now time.Time
 }
 
 // derivedSQL은 종류 typ의 파생 속성 d를 그 객체마다 값 하나를 내는 상관 부분 질의로 바꾼다.
+// 안쪽은 링크 열이 바깥 객체를 가리키는 행을 of 종류의 key로 묶어 객체로 만든 표다. 속성마다 MAX로 selectSQL과 같은 값이다.
+// 그 표에는 property와 where가 읽는 속성만 둔다. where와 집계는 그 객체의 값에 건다. key 하나에 행이 여럿인 종류도 행 대신 객체를 모은다.
 // 안쪽 표는 별칭 d로 읽는다. task와 run처럼 바깥과 안쪽이 같은 표여도 바깥 표 이름이 바깥 행을 가리킨다.
 func (s Schema) derivedSQL(typ string, d Derived, now time.Time) (string, []any, error) {
 	o, target := s.Objects[typ], s.Objects[d.Of]
@@ -515,11 +517,27 @@ func (s Schema) derivedSQL(typ string, d Derived, now time.Time) (string, []any,
 	if err != nil {
 		return "", nil, err
 	}
-	column := "d." + target.Key
-	if d.Property != "" {
-		column = "d." + d.Property
+	read := []string{d.Property}
+	for _, c := range d.Where {
+		name := conditionName(c)
+		if expr, ok := target.Durations[name]; ok {
+			later, earlier, _, _ := span(target, expr) // 스키마 확인이 읽어 본 식
+			read = append(read, later, earlier)
+		}
+		read = append(read, name)
 	}
-	where := []string{"d." + l.Column + " = " + o.Table + "." + o.Key}
+	cols := []string{"d." + target.Key + " AS " + target.Key}
+	for _, p := range target.Properties {
+		if slices.Contains(read, p) {
+			cols = append(cols, "MAX(d."+p+") AS "+p)
+		}
+	}
+	objects := "SELECT " + strings.Join(cols, ", ") + " FROM " + target.Table + " AS d WHERE d." + l.Column + " = " + o.Table + "." + o.Key + " GROUP BY d." + target.Key
+	column := target.Key
+	if d.Property != "" {
+		column = d.Property
+	}
+	var where []string
 	var args []any
 	for _, c := range d.Where {
 		f, err := s.condition(d.Of, c, now)
@@ -529,7 +547,11 @@ func (s Schema) derivedSQL(typ string, d Derived, now time.Time) (string, []any,
 		where = append(where, f.expr)
 		args = append(args, f.args...)
 	}
-	return "(SELECT " + fmt.Sprintf(aggregates[d.Agg], column) + " FROM " + target.Table + " AS d WHERE " + strings.Join(where, " AND ") + ")", args, nil
+	clause := ""
+	if len(where) > 0 {
+		clause = " WHERE " + strings.Join(where, " AND ")
+	}
+	return "(SELECT " + fmt.Sprintf(aggregates[d.Agg], column) + " FROM (" + objects + ")" + clause + ")", args, nil
 }
 
 // List는 그 종류의 객체를 돌려준다. conditions는 "속성=값"이나 "속성>=값" 같은 비교이고, 모두 맞는 것만 고른다.

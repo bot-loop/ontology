@@ -1874,6 +1874,40 @@ func TestDerivedEmptyValueConditions(t *testing.T) {
 	}
 }
 
+// of 종류가 key 하나에 행이 여럿인 객체여도 파생 속성은 객체(속성마다 MAX)를 모은다. where도 객체의 값에 건다.
+func TestDerivedAggregatesObjects(t *testing.T) {
+	path := writeSchema(t, `objects:
+  task:
+    table: runs
+    key: task_id
+    properties: [title]
+    derived:
+      - {name: pr_count, of: pr, agg: count}
+      - {name: pr_attempts, of: pr, agg: sum, property: attempts}
+      - {name: pr_min, of: pr, agg: min, property: attempts}
+      - {name: pr_one, of: pr, agg: count, where: [attempts=1]}
+  pr:
+    table: runs
+    key: url
+    properties: [task_id, attempts]
+    numbers: [attempts]
+links:
+  - {name: task, from: pr, column: task_id, to: task}
+`)
+	// 실행 1과 2가 같은 검토 요청이다. 그 pr 객체의 attempts는 3이다.
+	db := newJournal(t, journalDDL+"UPDATE runs SET url = 'https://example.test/pull/1' WHERE id = 1;")
+	if got, want := table(t, "-s", path, "-d", db, "list", "pr"), "key\ttask_id\tattempts\n\tT-2\t0\nhttps://example.test/pull/1\tT-1\t3\n"; got != want {
+		t.Fatalf("list pr = %q", got)
+	}
+	want := "task_id\tpr_count\tpr_attempts\tpr_min\tpr_one\tcount\nT-1\t1\t3\t3\t0\t1\nT-2\t1\t0\t0\t0\t1\n"
+	if got := table(t, "-s", path, "-d", db, "count", "task", "task_id,pr_count,pr_attempts,pr_min,pr_one"); got != want {
+		t.Errorf("count task = %q", got)
+	}
+	if got := table(t, "-s", path, "-d", db, "list", "task", "pr_attempts=3"); got != "key\ttitle\nT-1\thello 추가\n" {
+		t.Errorf("list task pr_attempts=3 = %q", got)
+	}
+}
+
 func TestLoadSchemaRejectsBadDerived(t *testing.T) {
 	head := "objects:\n  task: {table: runs, key: task_id, properties: [title]}\n  run: {table: runs, key: id, properties: [task_id, outcome, attempts], numbers: [attempts], derived: [%s]}\n" +
 		"  step: {table: steps, key: id, properties: [run_id, ok, name]}\n" +
