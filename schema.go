@@ -25,6 +25,8 @@ type Object struct {
 	// Durations는 같은 객체의 두 시각의 차이에 붙인 이름이다. 값은 -stat과 같은 "settled_at-ended_at:h"다.
 	// 크기 비교 조건과 -stat에 쓴다.
 	Durations map[string]string `yaml:"durations"`
+	// Segments는 조건 목록에 붙인 이름이다. 조건 자리의 "@이름"이 그 목록으로 펼쳐진다.
+	Segments map[string][]string `yaml:"segments"`
 }
 
 // Columns는 표의 열인 이름, 곧 key와 속성이다. 이 이름만 SQL에 열 이름으로 들어간다.
@@ -155,7 +157,32 @@ func (s Schema) validate() error {
 			}
 		}
 	}
+	// 묶음의 조건은 링크 조건, 파생 속성, 계산 속성을 쓸 수 있어 그 확인이 끝난 뒤에 읽어 본다.
+	for _, typ := range s.Types() {
+		for name, conditions := range s.Objects[typ].Segments {
+			if err := s.validateSegment(typ, name, conditions); err != nil {
+				return fmt.Errorf("객체 %s: 조건 묶음 @%s: %w", typ, name, err)
+			}
+		}
+	}
 	return nil
+}
+
+func (s Schema) validateSegment(typ, name string, conditions []string) error {
+	if !ident.MatchString(name) {
+		return fmt.Errorf("이름은 소문자, 숫자, _로 적습니다")
+	}
+	if len(conditions) == 0 {
+		return fmt.Errorf("조건이 없습니다")
+	}
+	for _, c := range conditions {
+		if strings.HasPrefix(c, "@") {
+			return fmt.Errorf("%q: 묶음 안에서 다른 묶음을 쓰지 않습니다", c)
+		}
+	}
+	// 상대 시각은 질의할 때의 지금으로 센다. 여기서는 모양만 본다.
+	_, err := s.filters(typ, conditions, time.Now())
+	return err
 }
 
 func (s Schema) validateDerived(typ string, i int, d Derived) error {

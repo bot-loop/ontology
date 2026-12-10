@@ -1651,9 +1651,10 @@ func TestCheckNoticesUnreadColumns(t *testing.T) {
 
 // 이름이 _at으로 끝나는 정수 열을 속성으로 읽으면서 times에 적지 않으면 check가 알린다.
 func TestCheckNoticesTimeLikeColumn(t *testing.T) {
-	// ended_at을 쓰는 계산 속성도 함께 뺀다. times에 없는 속성으로는 계산 속성을 정의하지 못한다.
+	// ended_at을 쓰는 계산 속성과 조건 묶음도 함께 뺀다. times에 없는 속성으로는 계산 속성과 시각 조건을 적지 못한다.
 	path := schemaWith(t, "times: [settled_at, reminded_at, started_at, ended_at]", "times: [settled_at, reminded_at, started_at]",
-		"      run_m: ended_at-started_at:m\n      review_h: settled_at-ended_at:h\n", "")
+		"      run_m: ended_at-started_at:m\n      review_h: settled_at-ended_at:h\n", "",
+		"      stale: [outcome=published, settled_at=, 'ended_at<3d']    # 그 가운데 올린 지 3일이 넘은 것\n", "")
 	want := "알림: 객체 run, 속성 ended_at: 이름이 _at으로 끝나는 정수 열인데 times에 없습니다\n스키마와 저널이 맞습니다\n"
 	if got := table(t, "-s", path, "-d", newJournal(t, journalDDL), "check"); got != want {
 		t.Errorf("check = %q", got)
@@ -1956,6 +1957,65 @@ func TestLoadSchemaRejectsBadDurations(t *testing.T) {
 		"이름 모양":       "X-y: ended_at-started_at:s",
 	} {
 		if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, durations))); err == nil || !strings.Contains(err.Error(), "객체 run: durations") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+}
+
+// 조건 자리의 @이름은 그 종류의 조건 묶음으로 펼쳐지고 다른 조건과 함께 모두 맞는 것을 고른다.
+func TestSegmentsExpandInConditions(t *testing.T) {
+	path := newJournal(t, journalDDL)
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		conditions []string
+		want       []string
+	}{
+		{[]string{"@waiting"}, []string{"2"}},
+		{[]string{"@stale"}, []string{"2"}},
+		{[]string{"@waiting", "attempts>=2"}, nil},
+	} {
+		items, err := store.List("run", c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list run %v = %v, 오류 = %v", c.conditions, keys(items), err)
+		}
+	}
+	if got, want := table(t, "-d", path, "list", "run", "@waiting"), table(t, "-d", path, "list", "run", "outcome=published", "settled_at="); got != want {
+		t.Errorf("@waiting = %q, 펼친 조건 = %q", got, want)
+	}
+	if got := table(t, "-d", path, "count", "run", "outcome", "@waiting"); got != "outcome\tcount\npublished\t1\n" {
+		t.Errorf("count = %q", got)
+	}
+	// 링크 조건 안쪽의 묶음은 받지 않는다.
+	if _, err := store.List("task", "run.@waiting"); err == nil {
+		t.Error("run.@waiting에 오류가 없음")
+	}
+}
+
+func TestUnknownSegment(t *testing.T) {
+	store := open(t, journalDDL)
+	for typ, c := range map[string]string{"run": "@nope", "step": "@waiting"} {
+		_, err := store.List(typ, c)
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("조건 %q: %s의 조건 묶음이 아닙니다", c, typ)) {
+			t.Errorf("list %s %s 오류 = %v", typ, c, err)
+		}
+	}
+	if _, err := store.List("run", "@nope"); err == nil || !strings.Contains(err.Error(), "(stale, waiting)") {
+		t.Errorf("묶음 이름 목록이 없는 오류 = %v", err)
+	}
+}
+
+func TestLoadSchemaRejectsBadSegments(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome, ended_at], times: [ended_at], segments: {%s}}\n"
+	if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, "done: ['outcome!=', 'ended_at<3d']"))); err != nil {
+		t.Fatalf("맞는 정의의 오류 = %v", err)
+	}
+	for name, segments := range map[string]string{
+		"이름 모양":        "Done: ['outcome!=']",
+		"빈 목록":         "done: []",
+		"읽을 수 없는 조건":   "done: [nope=1]",
+		"다른 묶음을 쓰는 조건": "done: ['outcome!='], all: ['@done']",
+	} {
+		if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, segments))); err == nil || !strings.Contains(err.Error(), "객체 run: 조건 묶음 @") {
 			t.Errorf("%s: 오류 = %v", name, err)
 		}
 	}

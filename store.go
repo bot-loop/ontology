@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
@@ -369,11 +370,16 @@ func (s Schema) condition(typ string, c string, now time.Time) (filter, error) {
 
 // filters는 종류 typ의 조건들을 읽는다. "run.outcome=escalated"처럼 이름 앞에 종류와 .을 붙인 조건은 링크로 이어진 그 종류의 객체에 건다.
 // 같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 하므로 식 하나로 묶는다. 링크 조건은 점이 없는 조건들 뒤에 온다.
+// "@이름"은 그 종류의 조건 묶음을 펼친 조건들이다.
 func (s Schema) filters(typ string, conditions []string, now time.Time) ([]filter, error) {
 	var out []filter
 	var others []string
 	linked := map[string][]string{}
-	for _, c := range conditions {
+	expanded, err := s.Objects[typ].expand(typ, conditions)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range expanded {
 		if other, _, ok := strings.Cut(conditionName(c), "."); ok {
 			if _, seen := linked[other]; !seen {
 				others = append(others, other)
@@ -414,6 +420,24 @@ func durationFilter(o Object, c, expr, op, value string) (filter, error) {
 	}
 	diff := "(NULLIF(" + later + ", 0) / 1000 - NULLIF(" + earlier + ", 0) / 1000) / " + strconv.FormatFloat(size.Seconds(), 'f', 1, 64)
 	return filter{expr: diff + " " + op + " ?", args: []any{n}}, nil
+}
+
+// expand는 조건 목록의 "@이름"을 그 묶음의 조건들로 바꾼다. 묶음 안에는 다른 묶음이 없다.
+func (o Object) expand(typ string, conditions []string) ([]string, error) {
+	var out []string
+	for _, c := range conditions {
+		name, ok := strings.CutPrefix(c, "@")
+		if !ok {
+			out = append(out, c)
+			continue
+		}
+		segment, known := o.Segments[name]
+		if !known {
+			return nil, fmt.Errorf("조건 %q: %s의 조건 묶음이 아닙니다 (%s)", c, typ, strings.Join(slices.Sorted(maps.Keys(o.Segments)), ", "))
+		}
+		out = append(out, segment...)
+	}
+	return out, nil
 }
 
 // conditionName은 조건에서 연산자 앞의 이름이다. 값에도 .이 들 수 있어 링크는 이 이름에서만 찾는다.

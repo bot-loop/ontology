@@ -246,6 +246,25 @@ bin/ontology -d <저널> count run settled outcome=published 'settled!='  # 결�
 
 조건의 속성 이름은 그 종류의 key와 속성만 받고, 값은 SQL 문장에 넣지 않고 따로 묶어 보낸다.
 
+#### 조건 묶음
+
+`schema.yaml`의 `segments`에 조건 목록을 이름 붙여 두면 조건 자리에 `@이름`으로 쓴다. 다른 조건과 함께 주면 모두 맞는 것만 남는다.
+
+| 객체 | 묶음 | 조건 |
+|---|---|---|
+| run | `@waiting` | `outcome=published settled_at=` (올렸고 결말이 나지 않은 검토 요청) |
+| run | `@stale` | `outcome=published settled_at= 'ended_at<3d'` (그 가운데 올린 지 3일이 넘은 것) |
+
+```sh
+bin/ontology -C ~/projects list run @waiting                  # list run outcome=published settled_at=과 같다
+bin/ontology -C ~/projects -sum count run bug @stale          # 3일 넘게 기다리는 것 가운데 결함 일감 수
+```
+
+- 묶음은 종류마다 둔다. `list step @waiting`처럼 그 종류에 없는 이름은 오류로 끝나고 그 종류의 묶음 이름을 알려 준다.
+- 묶음 안의 조건은 링크 조건, 파생 속성, 계산 속성을 그대로 쓴다. 다른 묶음(`@`)은 쓰지 않는다. 링크 조건 안쪽(`run.@waiting`)에서도 쓰지 않는다.
+- 이름은 소문자, 숫자, `_`다. 속성과 이름이 같아도 `@`로 구별된다. 틀린 조건은 스키마를 읽을 때 오류로 끝난다.
+- `types`가 객체 줄 아래에 `  @waiting: outcome=published settled_at=`처럼 낸다.
+
 #### 파생 속성
 
 `schema.yaml`의 `derived`에 적은 파생 속성은 그 객체를 가리키는 객체들의 수, 합, 최소, 최대다. 저널에는 없고 질의할 때 계산한다. 정수라서 숫자 속성처럼 조건(`=`, `!=`, 크기 비교), `count`의 열, `-stat`에 쓴다.
@@ -419,9 +438,9 @@ bin/ontology -C ~/projects -sum -stat attempts count run started_at:week 'outcom
 # 5. 병합까지 기다린 시간
 bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled_at:week settled=merged 'settled_at>=4w'
 # 6. 지금 기다리는 검토 요청
-bin/ontology -C ~/projects list run outcome=published settled_at=
+bin/ontology -C ~/projects list run @waiting
 # 7. 3일 넘게 기다린 것
-bin/ontology -C ~/projects list run outcome=published settled_at= 'ended_at<3d'
+bin/ontology -C ~/projects list run @stale
 # 8. 이번 주에 사람에게 넘어간 것
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=0w'
 ```
@@ -445,7 +464,7 @@ settled_at:week	total	closed	merged
 - 첫 시도 통과율은 테스트가 약하면 부풀려진다. 검증이 통과한 것과 일감이 맞게 된 것은 다르다.
 - 시도 수는 `'outcome!='`로 아직 도는 실행을 뺀다. 중앙값과 최대를 함께 보면 한 실행이 시도를 다 쓴 주가 드러난다.
 - 기다린 시간의 `settled_at`은 `poll`이 결말을 확인한 때라서 실제로 병합된 때보다 `poll` 주기만큼 늦을 수 있다.
-- 6과 7은 지금 이 순간의 목록이라 주마다 묶지 않는다. 7의 `'ended_at<3d'`는 올린 지 3일이 넘은 것이다.
+- 6과 7은 지금 이 순간의 목록이라 주마다 묶지 않는다. `@waiting`은 `outcome=published settled_at=`, `@stale`은 거기에 `'ended_at<3d'`(올린 지 3일이 넘은 것)를 더한 조건 묶음이다.
 - 8의 `0w`는 이번 주 월요일 0시다.
 
 ### DORA 지표에 가깝게 보기
@@ -573,6 +592,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - `-stat`의 평균, 백분위수, 표준편차, 숫자 속성 둘 이상을 한 번에 요약하기, 펼친 표의 요약.
 - 파생 속성의 평균과 시각의 최소, 최대(일감의 첫 실행 시작), 두 번 건너는 집계.
 - 스키마에 이름 붙이지 않은 두 시각의 차이를 조건에 쓰기, 지금과 시각의 차이(아직 기다리는 것의 나이), 초 아래 정밀도.
+- 조건 묶음의 부정(`!@waiting`), 매개변수를 받는 묶음.
 - 링크를 두 번 건너는 조건, 조건의 "또는", 값 여럿을 한 번에 빼는 표기, 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 

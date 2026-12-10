@@ -32,6 +32,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -s
 7d처럼 날수를 적으면 지금부터 7일 전의 이 시각이다. 'started_at>=7d'는 지난 7일에 시작한 것이다.
 4w처럼 주의 수를 적으면 28일 전이 든 주의 월요일 0시다. 'started_at>=4w'는 온 주 넷과 이번 주에 시작한 것이고 0w는 이번 주 월요일 0시다.
 숫자 속성(스키마의 numbers)은 정수와 견준다.
+조건 자리의 @waiting은 스키마의 segments에 적은 그 종류의 조건 묶음으로 펼쳐진다. list run @waiting은 list run outcome=published settled_at=과 같다.
 계산 속성(스키마의 durations)은 두 시각의 차이에 붙인 이름이다. 'review_h>48'처럼 크기로 견주고 -stat review_h처럼 요약한다.
 파생 속성(스키마의 derived)은 링크로 이어진 객체의 수, 합, 최소, 최대다. 숫자 속성처럼 조건, count의 열, -stat에 쓴다. list task 'runs>=2'는 실행이 둘 이상인 일감이다.
 조건의 속성 앞에 링크로 이어진 종류와 .을 붙이면 그 종류의 객체에 건다. list task 'run.outcome=escalated'는 사람에게 넘어간 실행이 있는 일감이다.
@@ -196,6 +197,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				if text, ok := o.Descriptions[c]; ok {
 					fmt.Fprintf(out, "  %s: %s\n", c, text)
 				}
+			}
+			for _, name := range slices.Sorted(maps.Keys(o.Segments)) {
+				fmt.Fprintf(out, "  @%s: %s\n", name, strings.Join(o.Segments[name], " "))
 			}
 		}
 		for _, l := range schema.Links {
