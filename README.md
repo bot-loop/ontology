@@ -374,9 +374,67 @@ settled_at:week	total	closed	merged
 - 6과 7은 지금 이 순간의 목록이라 주마다 묶지 않는다. 7의 `'ended_at<3d'`는 올린 지 3일이 넘은 것이다.
 - 8의 `0w`는 이번 주 월요일 0시다.
 
+### DORA 지표에 가깝게 보기
+
+DORA 지표 가운데 변경 리드 타임, 재작업률과 LinearB식 단계별 사이클 시간을 지금 명령으로 근사한다. 팩토리에는 배포가 없어서 배포 자리에 병합 확인(`settled=merged`, `settled_at`)을 둔다.
+
+```sh
+# 리드 타임: 병합된 실행이 시작한 때부터 병합을 확인한 때까지
+bin/ontology -C ~/projects -sum -stat settled_at-started_at:h count run settled_at:week settled=merged 'settled_at>=4w'
+# 재작업률: 병합된 실행 가운데 결함 일감(bug=1)의 비율
+bin/ontology -C ~/projects -sum -share count run settled_at:week,bug settled=merged 'settled_at>=4w'
+# 단계별 사이클 시간: 실행 안의 단계마다 걸린 초
+bin/ontology -C ~/projects -sum -stat ended_at-started_at:s count step name 'started_at>=4w'
+# 실행 시간(분)과 올린 뒤 결말 확인까지 기다린 시간
+bin/ontology -C ~/projects -sum -stat ended_at-started_at:m count run outcome 'started_at>=4w'
+bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled 'settled_at>=4w'
+```
+
+```
+$ bin/ontology -C ~/projects -sum -stat settled_at-started_at:h count run settled_at:week settled=merged 'settled_at>=4w'
+settled_at:week	count	min	median	max	total
+2026-11-09	1	5	5	5	5
+2026-11-16	0				
+2026-11-23	1	72	72	72	72
+2026-11-30	0				
+2026-12-07	0				
+$ bin/ontology -C ~/projects -sum -share count run settled_at:week,bug settled=merged 'settled_at>=4w'
+settled_at:week	total	0	1
+2026-11-09	1	100%	0%
+2026-11-16	0		
+2026-11-23	1	0%	100%
+2026-11-30	0		
+2026-12-07	0		
+$ bin/ontology -C ~/projects -sum -stat ended_at-started_at:s count step name 'started_at>=4w'
+name	count	min	median	max	total
+agent	11	0	0	0	0
+verify	11	0	0	0	0
+accept	9	0	0	0	0
+comment	7	0	0	0	0
+open_cr	7	0	0	0	0
+push	7	0	0	1	1
+set_review	7	0	0	0	0
+$ bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled 'settled_at>=4w'
+settled	count	min	median	max	total
+merged	2	5	38.5	72	77
+closed	1	24	24	24	24
+```
+
+(2026-12-10 목요일에 돌린 것. 에이전트가 `echo` 한 줄인 시험 프로젝트라 단계 시간이 0초다. 결말, 결함 표시는 저널에 직접 적어 넣은 값이다)
+
+- 리드 타임의 DORA 정의는 커밋부터 운영 배포까지다. 여기서는 실행 시작부터 `poll`이 병합을 확인한 때까지라서 커밋 시각 대신 실행 시작을, 배포 대신 병합 확인을 쓴다. Datadog처럼 중앙값(`median`)으로 읽는다.
+- 같은 일감의 앞선 실행(사람에게 넘어갔다가 다시 돌린 것)은 리드 타임에 들지 않는다. 병합된 실행 하나의 시작부터 센다.
+- `settled_at`은 `poll`이 결말을 확인한 때라서 실제로 병합된 때보다 `poll` 주기만큼 늦다. 리드 타임과 기다린 시간이 그만큼 길게 나온다.
+- 재작업률의 DORA 정의는 배포 가운데 결함을 고치는 계획 밖의 일의 비율이다. 여기서는 병합된 실행 가운데 `bug=1`의 비율이다. `bug`는 일감 글의 결함 표시라서 그 결함이 앞서 병합된 변경 때문인지는 모른다.
+- `-share`의 칸은 결과에 나온 값만 생긴다. 기간 안에 결함 일감이 하나도 병합되지 않으면 `1` 칸이 없다. 건수(`total`)와 함께 읽는다.
+- 단계별 사이클 시간은 LinearB의 coding에 실행 안의 단계(`agent`, `verify`)와 실행 시간을, review에 올린 뒤 기다린 시간(`settled_at-ended_at`)을 맞춘다. pickup(검토를 시작한 때)과 deploy는 저널에 시각이 없다.
+- 시각은 초 단위로 빼서 1초 안에 끝난 단계는 0이다.
+
 ### 아직 볼 수 없는 것
 
 - 병합 뒤 되돌림. 병합 뒤의 일은 저널에 적히지 않아 이 도구로 볼 수 없다.
+- DORA의 배포 빈도와 복구 시간. 팩토리에는 배포와 장애 기록이 없다.
+- DORA의 변경 실패율. 결함 일감이 어느 병합된 실행을 고치는지 저널에 적히지 않는다. 재작업률과 구별하려면 그 링크가 필요하다.
 
 ## 스키마
 
