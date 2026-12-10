@@ -144,7 +144,7 @@ func (st *Store) Check() error {
 }
 
 // 조건의 연산자다. >=를 >로 읽지 않게 긴 것부터 맞춘다.
-var operators = []string{">=", "<=", "=", ">", "<"}
+var operators = []string{">=", "<=", "!=", "=", ">", "<"}
 
 // timeLayouts는 시각 열과 견줄 값의 형식과 그 값이 가리키는 구간의 길이다. 시간대를 적지 않은 값은 표에 찍히는 것과 같은 이 기계의 시간대로 읽는다.
 var timeLayouts = []struct {
@@ -199,15 +199,22 @@ type filter struct {
 
 // condition은 "속성<연산자>값" 하나를 읽는다. SQL에는 o의 열 이름과 operators의 연산자만 들어간다.
 func condition(o Object, c string, now time.Time) (filter, error) {
-	i := strings.IndexAny(c, "=<>")
-	if i < 0 || !slices.Contains(o.Columns(), c[:i]) {
+	i := strings.IndexAny(c, "!=<>")
+	j := -1
+	if i >= 0 {
+		j = slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })
+	}
+	if j < 0 || !slices.Contains(o.Columns(), c[:i]) {
 		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.Columns(), ", "), strings.Join(operators, ", "))
 	}
-	name := c[:i]
-	op := operators[slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })]
+	name, op := c[:i], operators[j]
 	value := c[i+len(op):]
-	if op == "=" {
+	switch op {
+	case "=":
 		return filter{expr: "CAST(" + name + " AS TEXT) = ?", arg: value}, nil
+	case "!=":
+		// =의 여집합이다. IS NOT은 NULL도 값과 다르다고 보아, 값이 NULL인 객체가 =와 != 어느 쪽에서도 빠지지 않는다.
+		return filter{expr: "CAST(" + name + " AS TEXT) IS NOT ?", arg: value}, nil
 	}
 	// 견주는 뜻이 스키마에 적힌 속성만 받는다. 글자 속성은 "T-10"이 "T-2"보다 앞서서 받지 않는다.
 	if slices.Contains(o.Numbers, name) {
