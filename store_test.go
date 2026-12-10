@@ -1584,3 +1584,77 @@ func TestCountStatBetweenTimes(t *testing.T) {
 		}
 	}
 }
+
+// schemaWith는 schema.yaml의 old를 new로 바꾼 사본을 만들고 그 경로를 돌려준다.
+func schemaWith(t *testing.T, old, new string) string {
+	t.Helper()
+	text, err := os.ReadFile("schema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(text), old) {
+		t.Fatalf("schema.yaml에 %q가 없음", old)
+	}
+	path := filepath.Join(t.TempDir(), "schema.yaml")
+	if err := os.WriteFile(path, []byte(strings.Replace(string(text), old, new, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// 팩토리가 더한 열을 스키마가 아직 읽지 않으면 check가 알리고 종료 코드는 그대로다.
+func TestCheckNoticesUnreadColumns(t *testing.T) {
+	added := "ALTER TABLE runs ADD COLUMN review_url TEXT NOT NULL DEFAULT ''; ALTER TABLE steps ADD COLUMN queued_at INTEGER NOT NULL DEFAULT 0;"
+	if got := table(t, "-d", newJournal(t, journalDDL), "check"); got != "스키마와 저널이 맞습니다\n" {
+		t.Errorf("열을 더하지 않은 저널 = %q", got)
+	}
+	want := "알림: 표 runs, 열 review_url: 어느 객체의 key나 속성도 아닙니다\n" +
+		"알림: 표 steps, 열 queued_at: 어느 객체의 key나 속성도 아닙니다\n" +
+		"스키마와 저널이 맞습니다\n"
+	if got := table(t, "-d", newJournal(t, journalDDL+added), "check"); got != want {
+		t.Errorf("열을 더한 저널 = %q", got)
+	}
+
+	root := newProjects(t)
+	db, err := sql.Open("sqlite", filepath.Join(root, "beta", ".factory", "journal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(added); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want = "alpha\t스키마와 저널이 맞습니다\n" +
+		"beta\t알림: 표 runs, 열 review_url: 어느 객체의 key나 속성도 아닙니다\n" +
+		"beta\t알림: 표 steps, 열 queued_at: 어느 객체의 key나 속성도 아닙니다\n" +
+		"beta\t스키마와 저널이 맞습니다\n"
+	if got := table(t, "-C", root, "check"); got != want {
+		t.Errorf("-C = %q", got)
+	}
+
+	// 오류가 있어도 알림을 먼저 찍고 종료 코드는 1이다. 읽다가 실패한 객체의 표(runs)는 알림에서 빠진다.
+	var out bytes.Buffer
+	err = run([]string{"-d", newJournal(t, journalDDL+added+"ALTER TABLE runs DROP COLUMN merged_head;"), "check"}, &out, testNow)
+	if err == nil || !strings.Contains(err.Error(), "merged_head") {
+		t.Errorf("오류 = %v", err)
+	}
+	if want := "알림: 표 steps, 열 queued_at: 어느 객체의 key나 속성도 아닙니다\n"; out.String() != want {
+		t.Errorf("오류가 있는 저널 = %q", out.String())
+	}
+}
+
+// 이름이 _at으로 끝나는 정수 열을 속성으로 읽으면서 times에 적지 않으면 check가 알린다.
+func TestCheckNoticesTimeLikeColumn(t *testing.T) {
+	path := schemaWith(t, "times: [settled_at, reminded_at, started_at, ended_at]", "times: [settled_at, reminded_at, started_at]")
+	want := "알림: 객체 run, 속성 ended_at: 이름이 _at으로 끝나는 정수 열인데 times에 없습니다\n스키마와 저널이 맞습니다\n"
+	if got := table(t, "-s", path, "-d", newJournal(t, journalDDL), "check"); got != want {
+		t.Errorf("check = %q", got)
+	}
+	// 글자 열이면 times에 적으라고 알리지 않는다. 적으면 check가 오류를 낸다.
+	text := strings.Replace(journalDDL, "ended_at INTEGER,", "ended_at TEXT,", 1)
+	if got := table(t, "-s", path, "-d", newJournal(t, text), "check"); got != "스키마와 저널이 맞습니다\n" {
+		t.Errorf("글자 열 = %q", got)
+	}
+}

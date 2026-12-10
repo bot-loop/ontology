@@ -18,6 +18,7 @@ import (
 
 const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
+                                    스키마가 읽지 않는 열과 times에 없는 _at 정수 열은 알림: 줄로 알리고 종료 코드는 그대로
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
   count <종류> <열>[,<열> ...] [조건 ...]  조건에 맞는 객체를 열의 값별로 센 수. 많은 값부터
@@ -209,7 +210,17 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	case fs.NArg() == 1 && fs.Arg(0) == "check":
 		var failed error
 		for _, j := range targets {
-			err := each(j, schema, now, func(store *Store) error { return store.Check() })
+			var notices []string
+			err := each(j, schema, now, func(store *Store) error {
+				problems := store.Check()
+				found, err := store.Notices()
+				notices = found
+				return errors.Join(problems, err)
+			})
+			// 알림은 종료 코드를 바꾸지 않는다. 오류가 있어도 먼저 찍는다.
+			for _, n := range notices {
+				fmt.Fprintln(out, prefix(j)+"알림: "+n)
+			}
 			if err != nil {
 				failed = errors.Join(failed, fmt.Errorf("%s: %w", j.path, err))
 				continue

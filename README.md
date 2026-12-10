@@ -456,6 +456,19 @@ links:
 
 software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `schema.yaml`과 `store_test.go`의 표 정의를 함께 고친다.
 
+software-factory가 열을 더하기만 하면 조회는 그대로 맞게 돌고 `check`가 `알림:` 줄로 알린다. 종료 코드는 0 그대로다.
+
+```
+$ bin/ontology -d <저널> check
+알림: 표 runs, 열 review_url: 어느 객체의 key나 속성도 아닙니다
+스키마와 저널이 맞습니다
+```
+
+- 스키마가 읽는 표에 어느 객체의 key나 속성도 아닌 열이 있으면 알린다. 같은 표를 읽는 객체가 여럿이면(`runs`를 `task`와 `run`이 읽는다) 그 객체들이 읽는 열을 모두 합쳐 본다.
+- 이름이 `_at`으로 끝나는 정수 열을 속성으로 읽으면서 `times`에 적지 않았으면 알린다. 시각인데 밀리초 수로 찍히고 시각 조건을 받지 않는 속성이다.
+- 읽다가 실패한 객체의 표는 오류로 알리고 그 표의 열 알림은 내지 않는다. 오류와 알림이 함께 있으면 알림 줄을 먼저 찍고 종료 코드는 1이다.
+- 스키마가 읽지 않는 표(팩토리가 새로 만든 표)는 알리지 않는다.
+
 ## 검사
 
 main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, golangci-lint, `go test ./...`. golangci-lint는 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 돌린다. 나머지 셋은 `.factory.yaml`의 verify와 같다. CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌린다. 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대다. Go 버전은 `go.mod`에서 읽는다.
