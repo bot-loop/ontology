@@ -308,9 +308,16 @@ func (s Schema) condition(typ string, c string, now time.Time) (filter, error) {
 	value := c[i+len(op):]
 	if d, ok := o.derived(name); ok {
 		// 파생 속성은 정수다. =와 !=는 글자로, 나머지는 정수와 견준다.
+		// 값 없이 쓴 =와 !=는 시각 속성처럼 표에 빈 칸으로 찍히는지(min, max에 이어진 객체가 없는지)를 본다.
 		expr, args, err := s.derivedSQL(typ, d, now)
 		if err != nil {
 			return filter{}, err
+		}
+		switch {
+		case value == "" && op == "=":
+			return filter{expr: expr + " IS NULL", args: args}, nil
+		case value == "" && op == "!=":
+			return filter{expr: expr + " IS NOT NULL", args: args}, nil
 		}
 		switch op {
 		case "=":

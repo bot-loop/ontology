@@ -36,6 +36,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -s
 조건 자리의 @waiting은 스키마의 segments에 적은 그 종류의 조건 묶음으로 펼쳐진다. list run @waiting은 list run outcome=published settled_at=과 같다.
 계산 속성(스키마의 durations)은 두 시각의 차이에 붙인 이름이다. 'review_h>48'처럼 크기로 견주고 -stat review_h처럼 요약한다.
 파생 속성(스키마의 derived)은 링크로 이어진 객체의 수, 합, 최소, 최대다. 숫자 속성처럼 조건, count의 열, -stat에 쓴다. list task 'runs>=2'는 실행이 둘 이상인 일감이다.
+빈 값인 파생 속성(이어진 객체가 없는 min, max)은 시각 속성처럼 verify_tries=로 고르고 'verify_tries!='는 값이 있는 것이다.
 조건의 속성 앞에 링크로 이어진 종류와 .을 붙이면 그 종류의 객체에 건다. list task 'run.outcome=escalated'는 사람에게 넘어간 실행이 있는 일감이다.
   같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 한다. list run 'step.name=verify' 'step.ok=0'은 검증 단계가 실패한 실행이다. 링크는 한 번만 건넌다.
 count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, started_at:month처럼 날, 주(월요일부터), 달로 묶는다. 이때는 날짜 순서로 나오고 객체가 없는 묶음도 0으로 나온다.

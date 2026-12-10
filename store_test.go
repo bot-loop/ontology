@@ -1848,6 +1848,32 @@ func TestDerivedInConditionsAndStat(t *testing.T) {
 	}
 }
 
+// 파생 속성에 값 없이 쓴 =와 !=는 count의 빈 값 줄과 같은 객체를 고른다. min과 max는 이어진 객체가 없으면 빈 값이다.
+func TestDerivedEmptyValueConditions(t *testing.T) {
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		{"run", []string{"verify_tries="}, []string{"1", "3"}},
+		{"run", []string{"verify_tries!="}, []string{"2"}},
+		// count와 sum은 늘 값이 있다
+		{"task", []string{"runs="}, nil},
+		{"task", []string{"runs!="}, []string{"T-1", "T-2"}},
+		{"task", []string{"run.verify_tries="}, []string{"T-1", "T-2"}},
+	} {
+		items, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(items), err)
+		}
+	}
+	path := newJournal(t, journalDDL)
+	if got, want := table(t, "-d", path, "count", "run", "verify_tries", "verify_tries="), "verify_tries\tcount\n\t2\n"; got != want {
+		t.Errorf("count run verify_tries verify_tries= = %q", got)
+	}
+}
+
 func TestLoadSchemaRejectsBadDerived(t *testing.T) {
 	head := "objects:\n  task: {table: runs, key: task_id, properties: [title]}\n  run: {table: runs, key: id, properties: [task_id, outcome, attempts], numbers: [attempts], derived: [%s]}\n" +
 		"  step: {table: steps, key: id, properties: [run_id, ok, name]}\n" +
