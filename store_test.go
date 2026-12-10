@@ -1658,3 +1658,46 @@ func TestCheckNoticesTimeLikeColumn(t *testing.T) {
 		t.Errorf("글자 열 = %q", got)
 	}
 }
+
+// writeSchema는 text를 스키마 파일로 쓰고 그 경로를 돌려준다.
+func writeSchema(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "schema.yaml")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// types는 객체 줄 아래에 설명이 있는 key와 속성마다 한 줄을 key, properties 순서로 낸다.
+func TestTypesPrintsDescriptions(t *testing.T) {
+	path := writeSchema(t, "objects:\n  a: {table: runs, key: id, properties: [x, y], descriptions: {y: 와이, id: 행 번호}}\n  b: {table: steps, key: id, properties: [x]}\n")
+	if got, want := table(t, "-s", path, "types"), "a\truns.id\tx, y\n  id: 행 번호\n  y: 와이\nb\tsteps.id\tx\n"; got != want {
+		t.Errorf("types = %q", got)
+	}
+	got := table(t, "types")
+	for _, want := range []string{
+		"\n  cost_micros: 비용. 미국 달러 × 1,000,000의 정수이고 그 실행의 단계 비용 합. 적기 전의 행은 0\n",
+		"\n  settled_at: poll이 결말을 확인한 때. 실제로 병합된 때보다 poll 주기만큼 늦을 수 있음\n",
+		"task\truns.task_id\ttitle\ncheck --task--> task\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("schema.yaml의 types에 %q가 없음:\n%s", want, got)
+		}
+	}
+	// 설명은 types에만 나온다.
+	if got := table(t, "-d", newJournal(t, journalDDL), "show", "run", "2"); strings.Contains(got, "미국 달러") {
+		t.Errorf("show에 설명이 나옴:\n%s", got)
+	}
+}
+
+func TestLoadSchemaRejectsBadDescriptions(t *testing.T) {
+	for name, text := range map[string]string{
+		"속성에 없는 이름": "objects:\n  a: {table: runs, key: id, properties: [x], descriptions: {nope: 없음}}\n",
+		"두 줄 설명":    "objects:\n  a: {table: runs, key: id, properties: [x], descriptions: {x: \"첫 줄\\n둘째 줄\"}}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, text)); err == nil || !strings.Contains(err.Error(), "descriptions") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+}

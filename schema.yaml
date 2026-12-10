@@ -12,17 +12,36 @@ objects:
     properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, cost_micros, pushed_sha, merged_head, started_at, ended_at]
     times: [settled_at, reminded_at, started_at, ended_at]
     numbers: [attempts, cost_micros]
+    descriptions:
+      outcome: published(검토 요청을 올림), escalated(사람 확인이 필요해 멈춤), 빈 값(아직 도는 실행)
+      attempts: 그 실행의 시도 수
+      bug: 결함 일감이면 1, 아니면 0
+      settled: 검토 요청의 결말. merged(병합), closed(병합 없이 닫힘), 빈 값(결말 없음)
+      settled_at: poll이 결말을 확인한 때. 실제로 병합된 때보다 poll 주기만큼 늦을 수 있음
+      reminded_at: 검토를 기다린다고 알린 때. 알린 적 없으면 빈 값
+      cost_micros: 비용. 미국 달러 × 1,000,000의 정수이고 그 실행의 단계 비용 합. 적기 전의 행은 0
+      pushed_sha: 그 실행이 올린 커밋
+      merged_head: 마지막으로 올린 커밋 그대로 병합됐으면 same, 사람 커밋이 더해진 뒤 병합됐으면 changed, 모르면 빈 값
   step:
     table: steps
     key: id
     properties: [run_id, attempt, name, ok, detail, cost_micros, turns, started_at, ended_at]
     times: [started_at, ended_at]
     numbers: [attempt, cost_micros, turns]
+    descriptions:
+      attempt: 몇 번째 시도의 단계인지
+      ok: 통과했으면 1, 실패했으면 0
+      cost_micros: 비용. 미국 달러 × 1,000,000의 정수. 적기 전의 행은 0
+      turns: 에이전트가 쓴 턴 수. 적기 전의 행은 0
   context:
     table: context_pages
     key: id
     properties: [run_id, page, dropped, started_at]
     times: [started_at]
+    descriptions:
+      page: 문맥 폴더(memory.dir) 기준 상대 경로
+      dropped: 문맥 상한(memory.max_bytes) 때문에 지시에서 뺀 페이지면 1, 넣은 페이지면 0
+      started_at: 그 실행의 시작 시각(runs.started_at)
   check:
     table: checks
     key: name

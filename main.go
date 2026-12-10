@@ -19,7 +19,7 @@ import (
 const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
                                     스키마가 읽지 않는 열과 times에 없는 _at 정수 열은 알림: 줄로 알리고 종료 코드는 그대로
-  types                             객체 종류와 링크 (저널 없이도 된다)
+  types                             객체 종류, 속성 설명, 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
   count <종류> <열>[,<열> ...] [조건 ...]  조건에 맞는 객체를 열의 값별로 센 수. 많은 값부터
   show <종류> <key>                 객체 하나의 속성과, 링크로 이어진 객체 (-d만)
@@ -187,6 +187,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		for _, typ := range schema.Types() {
 			o := schema.Objects[typ]
 			fmt.Fprintf(out, "%s\t%s.%s\t%s\n", typ, o.Table, o.Key, strings.Join(o.Properties, ", "))
+			for _, c := range o.Columns() {
+				if text, ok := o.Descriptions[c]; ok {
+					fmt.Fprintf(out, "  %s: %s\n", c, text)
+				}
+			}
 		}
 		for _, l := range schema.Links {
 			fmt.Fprintf(out, "%s --%s--> %s\n", l.From, l.Name, l.To)
