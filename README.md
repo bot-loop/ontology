@@ -298,6 +298,8 @@ software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `
 
 main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, golangci-lint, `go test ./...`. golangci-lint는 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 돌린다. 나머지 셋은 `.factory.yaml`의 verify와 같다. CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌린다. 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대다. Go 버전은 `go.mod`에서 읽는다.
 
+새 이슈의 양식은 `.github/ISSUE_TEMPLATE/agent-task.md`(구현 세션용 일감)에 있다. 이슈만 보고 구현하는 세션에게 주는 일감의 소제목 구성이다.
+
 ## 아직 없는 것
 
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
