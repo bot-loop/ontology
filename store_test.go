@@ -2124,6 +2124,32 @@ func TestLoadSchemaRejectsBadQueries(t *testing.T) {
 	}
 }
 
+// 매개변수를 바꾼 뒤의 인자도 -d, -C, -s, q를 넣지 않는다. 기본값으로 펼친 인자는 스키마를 읽을 때 본다.
+func TestQueryRejectsForbiddenExpansion(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	for name, queries := range map[string]string{
+		"기본값 q":    "  - {name: loop, description: 가, params: {cmd: q}, args: ['{cmd}', loop]}\n",
+		"기본값 -d=":  "  - {name: a, description: 가, params: {opt: -d=x.db}, args: ['{opt}', list, run]}\n",
+		"기본값 --C=": "  - {name: a, description: 가, params: {opt: --C=p}, args: ['{opt}', list, run]}\n",
+		"이어 붙인 -s": "  - {name: a, description: 가, params: {f: s}, args: ['-{f}', s.yaml, list, run]}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, head+queries)); err == nil || !strings.Contains(err.Error(), "-d, -C, -s, q는") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {opt: -json}, args: ['{opt}', list, run]}\n")
+	db := newJournal(t, journalDDL)
+	if got := table(t, "-s", path, "-d", db, "q", "pick", "opt=-json"); !strings.HasPrefix(got, "[") {
+		t.Errorf("q pick opt=-json = %q", got)
+	}
+	for _, opt := range []string{"q", "-d=" + db, "-C", "--s=" + path} {
+		err := run([]string{"-s", path, "-d", db, "q", "pick", "opt=" + opt}, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "질의 pick") || !strings.Contains(err.Error(), "-d, -C, -s, q는") {
+			t.Errorf("opt=%s 오류 = %v", opt, err)
+		}
+	}
+}
+
 // schema.yaml의 모든 저장된 질의가 기본값으로 -C에서 종료 코드 0으로 돈다.
 func TestEverySavedQueryRuns(t *testing.T) {
 	schema, err := LoadSchema("schema.yaml")
