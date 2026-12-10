@@ -274,6 +274,57 @@ $ bin/ontology -json -d <저널> show run 3
 
 저널은 읽기 전용으로 연다. software-factory가 돌고 있어도 열 수 있다.
 
+## 한 주에 한 번 보는 것
+
+여러 저장소를 혼자 볼 때 한 주에 한 번 아래 여덟을 차례로 붙여 넣는다. 지표마다 표 하나가 나온다. 기간은 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
+
+```sh
+# 1. 주마다 결과별 실행 수
+bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started_at>=4w'
+# 2. 결말이 난 검토 요청의 병합률
+bin/ontology -C ~/projects -sum -share count run settled_at:week,settled 'settled_at>=4w'
+# 3. 첫 시도 검증 통과율
+bin/ontology -C ~/projects -sum -share count step started_at:week,ok name=verify attempt=1 'started_at>=4w'
+# 4. 실행당 시도 수의 중앙값과 최대
+bin/ontology -C ~/projects -sum -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'
+# 5. 병합까지 기다린 시간
+bin/ontology -C ~/projects -sum -stat settled_at-ended_at:h count run settled_at:week settled=merged 'settled_at>=4w'
+# 6. 지금 기다리는 검토 요청
+bin/ontology -C ~/projects list run outcome=published settled_at=
+# 7. 3일 넘게 기다린 것
+bin/ontology -C ~/projects list run outcome=published settled_at= 'ended_at<3d'
+# 8. 이번 주에 사람에게 넘어간 것
+bin/ontology -C ~/projects list run outcome=escalated 'started_at>=0w'
+```
+
+둘째 명령은 그 주에 결말이 난 검토 요청 가운데 병합된 비율이다.
+
+```
+$ bin/ontology -C ~/projects -sum -share count run settled_at:week,settled 'settled_at>=4w'
+settled_at:week	total	closed	merged
+2026-11-09	1	0%	100%
+2026-11-16	0		
+2026-11-23	1	0%	100%
+2026-11-30	1	100%	0%
+2026-12-07	0		
+```
+
+(2026-12-10 목요일에 돌린 것)
+
+- 병합률과 기다린 시간은 `settled_at`으로 묶는다. 분모는 그 주에 결말이 난 것이고 `'settled_at>=4w'`가 결말이 없는 실행을 뺀다.
+- 병합률은 건수(`total`)와 함께 읽는다. 한 주에 1건이면 100%도 0%도 1건이다.
+- 첫 시도 통과율은 테스트가 약하면 부풀려진다. 검증이 통과한 것과 일감이 맞게 된 것은 다르다.
+- 시도 수는 `'outcome!='`로 아직 도는 실행을 뺀다. 중앙값과 최대를 함께 보면 한 실행이 시도를 다 쓴 주가 드러난다.
+- 기다린 시간의 `settled_at`은 `poll`이 결말을 확인한 때라서 실제로 병합된 때보다 `poll` 주기만큼 늦을 수 있다.
+- 6과 7은 지금 이 순간의 목록이라 주마다 묶지 않는다. 7의 `'ended_at<3d'`는 올린 지 3일이 넘은 것이다.
+- 8의 `0w`는 이번 주 월요일 0시다.
+
+### 아직 볼 수 없는 것
+
+- 사람 손이 닿지 않고 병합된 비율. 검토 요청에 사람 커밋이 들어갔는지를 저널이 적지 않는다.
+- 병합된 검토 요청당 비용. 실행마다 쓴 토큰과 비용을 저널이 적지 않는다.
+- 병합 뒤 되돌림. 병합 뒤의 일은 저널에 적히지 않아 이 도구로 볼 수 없다.
+
 ## 스키마
 
 ```yaml
@@ -329,3 +380,4 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - `settled_at`은 software-factory의 요약 알림(그쪽 PR #21)이 들어간 빌드로 확인했다: 그 전 빌드가 만든 저널에서는 `check`가 열이 없다는 오류로 끝나고, 새 빌드로 저널을 한 번 연 뒤에는 통과한다. 결말이 나지 않은 실행은 빈 칸이고 `'settled_at>=7d'`에 잡히지 않았다. 병합 결말과 시각은 저널에 직접 적어 넣고 조회했다(실제로 병합된 GitHub PR의 저널은 아니다).
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
+- 「한 주에 한 번 보는 것」의 여덟 명령은 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 열을 돌리고 넷에 결말을 적은 저널에 2026-12-10 목요일에 그대로 돌려 보았다(`~/projects` 대신 그 폴더). 여덟 모두 종료 코드 0이었고, 병합률은 결말이 난 셋이 든 주마다 한 줄, 기다린 시간은 5시간과 72시간, 지금 기다리는 검토 요청은 넷, 3일 넘게 기다린 것은 하나였다. 한국 시간대인 기계 한 대에서만 돌렸다.
