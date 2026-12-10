@@ -1585,18 +1585,22 @@ func TestCountStatBetweenTimes(t *testing.T) {
 	}
 }
 
-// schemaWith는 schema.yaml의 old를 new로 바꾼 사본을 만들고 그 경로를 돌려준다.
-func schemaWith(t *testing.T, old, new string) string {
+// schemaWith는 schema.yaml에서 짝마다 앞 글자를 뒤 글자로 바꾼 사본을 만들고 그 경로를 돌려준다.
+func schemaWith(t *testing.T, oldNew ...string) string {
 	t.Helper()
-	text, err := os.ReadFile("schema.yaml")
+	data, err := os.ReadFile("schema.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(text), old) {
-		t.Fatalf("schema.yaml에 %q가 없음", old)
+	text := string(data)
+	for i := 0; i+1 < len(oldNew); i += 2 {
+		if !strings.Contains(text, oldNew[i]) {
+			t.Fatalf("schema.yaml에 %q가 없음", oldNew[i])
+		}
+		text = strings.Replace(text, oldNew[i], oldNew[i+1], 1)
 	}
 	path := filepath.Join(t.TempDir(), "schema.yaml")
-	if err := os.WriteFile(path, []byte(strings.Replace(string(text), old, new, 1)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -1647,7 +1651,9 @@ func TestCheckNoticesUnreadColumns(t *testing.T) {
 
 // 이름이 _at으로 끝나는 정수 열을 속성으로 읽으면서 times에 적지 않으면 check가 알린다.
 func TestCheckNoticesTimeLikeColumn(t *testing.T) {
-	path := schemaWith(t, "times: [settled_at, reminded_at, started_at, ended_at]", "times: [settled_at, reminded_at, started_at]")
+	// ended_at을 쓰는 계산 속성도 함께 뺀다. times에 없는 속성으로는 계산 속성을 정의하지 못한다.
+	path := schemaWith(t, "times: [settled_at, reminded_at, started_at, ended_at]", "times: [settled_at, reminded_at, started_at]",
+		"      run_m: ended_at-started_at:m\n      review_h: settled_at-ended_at:h\n", "")
 	want := "알림: 객체 run, 속성 ended_at: 이름이 _at으로 끝나는 정수 열인데 times에 없습니다\n스키마와 저널이 맞습니다\n"
 	if got := table(t, "-s", path, "-d", newJournal(t, journalDDL), "check"); got != want {
 		t.Errorf("check = %q", got)
@@ -1879,5 +1885,78 @@ func TestCheckReportsDerivedOnMissingTable(t *testing.T) {
 	err := open(t, journalDDL+"DROP TABLE steps;").Check()
 	if err == nil || !strings.Contains(err.Error(), "객체 run: 파생 속성 steps: SQL logic error: no such table: steps") {
 		t.Fatalf("오류 = %v", err)
+	}
+}
+
+// 계산 속성은 같은 객체의 두 시각의 차이다. 크기 비교 조건에 쓰고, 한쪽 시각이 빈 객체는 어느 비교에도 맞지 않는다.
+func TestDurationConditions(t *testing.T) {
+	store := open(t, journalDDL+"UPDATE runs SET settled_at = ended_at + 50*3600000 WHERE id = 2;")
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		{"run", []string{"review_h>48"}, []string{"2"}},
+		{"run", []string{"review_h<=48"}, nil},
+		{"run", []string{"review_h>49.5"}, []string{"2"}},
+		{"run", []string{"review_h>50"}, nil},
+		{"run", []string{"review_h>=50"}, []string{"2"}},
+		// 시각은 초 단위로 뺀다. 1000ms에 시작해 2000ms에 끝난 실행은 1초다.
+		{"run", []string{"run_m>0", "run_m<0.02"}, []string{"1", "2"}},
+		{"step", []string{"run_s<1"}, []string{"1", "2", "3"}},
+		// 링크 조건 안쪽에서도 쓴다
+		{"task", []string{"run.review_h>48"}, []string{"T-1"}},
+	} {
+		items, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(items), err)
+		}
+	}
+	for _, c := range []struct{ condition, want string }{
+		{"review_h=50", "계산 속성은 >=, <=, >, <로만 견줍니다"},
+		{"review_h!=50", "계산 속성은 >=, <=, >, <로만 견줍니다"},
+		{"review_h>2d", `수 "2d"를 읽을 수 없습니다`},
+	} {
+		if _, err := store.List("run", c.condition); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s 오류 = %v", c.condition, err)
+		}
+	}
+	// count의 열에는 쓰지 않는다.
+	if _, err := store.Count("run", "review_h"); err == nil {
+		t.Error("count의 열에 계산 속성을 줬는데 오류가 없음")
+	}
+}
+
+// -stat에 계산 속성 이름을 주면 정의한 식을 준 것과 같다.
+func TestDurationStatMatchesExpression(t *testing.T) {
+	path := newJournal(t, journalDDL+"UPDATE runs SET settled = 'merged', settled_at = ended_at + 50*3600000 WHERE id = 2;")
+	for name, expr := range map[string]string{"review_h": "settled_at-ended_at:h", "lead_h": "settled_at-started_at:h", "run_m": "ended_at-started_at:m"} {
+		got, want := table(t, "-d", path, "-stat", name, "count", "run", "settled"), table(t, "-d", path, "-stat", expr, "count", "run", "settled")
+		if got != want {
+			t.Errorf("-stat %s = %q, -stat %s = %q", name, got, expr, want)
+		}
+	}
+	if got, want := table(t, "-d", path, "-stat", "run_s", "count", "step", "name"), table(t, "-d", path, "-stat", "ended_at-started_at:s", "count", "step", "name"); got != want {
+		t.Errorf("-stat run_s = %q, 식 = %q", got, want)
+	}
+}
+
+func TestLoadSchemaRejectsBadDurations(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome, started_at, ended_at], times: [started_at, ended_at], durations: {%s}}\n"
+	if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, "run_s: ended_at-started_at:s"))); err != nil {
+		t.Fatalf("맞는 정의의 오류 = %v", err)
+	}
+	for name, durations := range map[string]string{
+		"속성과 겹치는 이름":  "outcome: ended_at-started_at:s",
+		"key와 겹치는 이름": "id: ended_at-started_at:s",
+		"시각이 아닌 속성":   "x: ended_at-outcome:s",
+		"없는 속성":       "x: ended_at-nope:s",
+		"모르는 단위":      "x: ended_at-started_at:w",
+		"단위 없음":       "x: ended_at-started_at",
+		"이름 모양":       "X-y: ended_at-started_at:s",
+	} {
+		if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, durations))); err == nil || !strings.Contains(err.Error(), "객체 run: durations") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
 	}
 }
