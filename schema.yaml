@@ -11,8 +11,8 @@ objects:
   run:
     table: runs
     key: id
-    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, cost_micros, pushed_sha, merged_head, cause, base_sha, ci_sha, merge_sha, reverted_at, started_at, ended_at]
-    times: [settled_at, reminded_at, reverted_at, started_at, ended_at]
+    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, cost_micros, pushed_sha, merged_head, cause, base_sha, ci_sha, merge_sha, merged_at, reverted_at, started_at, ended_at]
+    times: [settled_at, reminded_at, merged_at, reverted_at, started_at, ended_at]
     numbers: [attempts, cost_micros]
     descriptions:
       outcome: published(검토 요청을 올림), escalated(사람 확인이 필요해 멈춤), 빈 값(아직 도는 실행)
@@ -28,6 +28,7 @@ objects:
       base_sha: 작업 폴더를 만든 origin/<base> 커밋
       ci_sha: CI 재작업 실행이면 그 check가 돈 head 커밋. 아니면 빈 값
       merge_sha: 병합을 확인할 때 적은 PR의 merge commit. GitHub 창구에서 revert_watch_days를 켰을 때만 적힘
+      merged_at: PR이 병합된 때(GitHub PR의 merged_at). merge_sha와 함께 적힘. 모르면 빈 값
       reverted_at: 병합 뒤 base에서 되돌림 커밋을 확인한 때. 없으면 빈 값
     derived:
       - {name: steps, of: step, agg: count}

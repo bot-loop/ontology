@@ -21,7 +21,8 @@ CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT
 	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '', reminded_at INTEGER NOT NULL DEFAULT 0,
 	settled_at INTEGER NOT NULL DEFAULT 0, cost_micros INTEGER NOT NULL DEFAULT 0, pushed_sha TEXT NOT NULL DEFAULT '',
 	merged_head TEXT NOT NULL DEFAULT '', cause TEXT NOT NULL DEFAULT '', base_sha TEXT NOT NULL DEFAULT '',
-	ci_sha TEXT NOT NULL DEFAULT '', merge_sha TEXT NOT NULL DEFAULT '', reverted_at INTEGER NOT NULL DEFAULT 0);
+	ci_sha TEXT NOT NULL DEFAULT '', merge_sha TEXT NOT NULL DEFAULT '', reverted_at INTEGER NOT NULL DEFAULT 0,
+	merged_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL,
 	cost_micros INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '',
@@ -923,22 +924,24 @@ ALTER TABLE steps DROP COLUMN cost_micros; ALTER TABLE steps DROP COLUMN turns;`
 }
 
 // software-factory v0.7이 적는 원인 코드(cause), 재현 정보(base_sha, ci_sha, merge_sha, model, prompt_sha),
-// 병합 뒤 되돌림(reverted_at)을 속성으로 읽는다. 값을 적은 행과 열을 더하기 전 행(글자는 빈 값, 시각은 0)이 섞인 저널이다.
+// 병합한 때(merged_at), 병합 뒤 되돌림(reverted_at)을 속성으로 읽는다. 값을 적은 행과 열을 더하기 전 행(글자는 빈 값, 시각은 0)이 섞인 저널이다.
 func TestFactoryV07Columns(t *testing.T) {
 	ddl := journalDDL + `UPDATE runs SET cause = 'verify_exhausted', base_sha = 'b1', ci_sha = 'c1' WHERE id = 1;
-UPDATE runs SET settled = 'merged', settled_at = 4500, base_sha = 'b2', merge_sha = 'm2', reverted_at = 4800 WHERE id = 2;
+UPDATE runs SET settled = 'merged', settled_at = 4500, base_sha = 'b2', merge_sha = 'm2', merged_at = 4400, reverted_at = 4800 WHERE id = 2;
 UPDATE steps SET model = 'claude-opus-4-1', prompt_sha = 'p1' WHERE id = 1;`
 	store := open(t, ddl)
 
 	o := store.schema.Objects["run"]
 	escalated, _, err := store.Show("run", "1")
 	if err != nil || escalated.value(o, "cause") != "verify_exhausted" || escalated.value(o, "base_sha") != "b1" ||
-		escalated.value(o, "ci_sha") != "c1" || escalated.value(o, "merge_sha") != "" || escalated.value(o, "reverted_at") != "" {
+		escalated.value(o, "ci_sha") != "c1" || escalated.value(o, "merge_sha") != "" || escalated.value(o, "reverted_at") != "" ||
+		escalated.value(o, "merged_at") != "" {
 		t.Fatalf("실행 1 = %+v, 오류 = %v", escalated, err)
 	}
 	merged, _, err := store.Show("run", "2")
 	if err != nil || merged.value(o, "cause") != "" || merged.value(o, "merge_sha") != "m2" ||
-		merged.value(o, "reverted_at") != time.UnixMilli(4800).Format(time.RFC3339) {
+		merged.value(o, "reverted_at") != time.UnixMilli(4800).Format(time.RFC3339) ||
+		merged.value(o, "merged_at") != time.UnixMilli(4400).Format(time.RFC3339) {
 		t.Fatalf("실행 2 = %+v, 오류 = %v", merged, err)
 	}
 	so := store.schema.Objects["step"]
@@ -959,6 +962,8 @@ UPDATE steps SET model = 'claude-opus-4-1', prompt_sha = 'p1' WHERE id = 1;`
 		{"run", "reverted_at=", []string{"1", "3"}},
 		{"run", "reverted_at>=1970-01-01T00:00:04Z", []string{"2"}},
 		{"run", "merge_sha=m2", []string{"2"}},
+		{"run", "merged_at!=", []string{"2"}},
+		{"run", "merged_at=", []string{"1", "3"}},
 		{"step", "model=", []string{"2", "3"}},
 	} {
 		got, err := store.List(c.typ, c.condition)
@@ -1788,7 +1793,7 @@ func TestCheckNoticesUnreadColumns(t *testing.T) {
 // 이름이 _at으로 끝나는 정수 열을 속성으로 읽으면서 times에 적지 않으면 check가 알린다.
 func TestCheckNoticesTimeLikeColumn(t *testing.T) {
 	// ended_at을 쓰는 계산 속성과 조건 묶음도 함께 뺀다. times에 없는 속성으로는 계산 속성과 시각 조건을 적지 못한다.
-	path := schemaWith(t, "times: [settled_at, reminded_at, reverted_at, started_at, ended_at]", "times: [settled_at, reminded_at, reverted_at, started_at]",
+	path := schemaWith(t, "times: [settled_at, reminded_at, merged_at, reverted_at, started_at, ended_at]", "times: [settled_at, reminded_at, merged_at, reverted_at, started_at]",
 		"      run_m: ended_at-started_at:m\n      review_h: settled_at-ended_at:h\n", "",
 		"      stale: [outcome=published, settled_at=, 'ended_at<3d']    # 그 가운데 올린 지 3일이 넘은 것\n", "")
 	want := "알림: 객체 run, 속성 ended_at: 이름이 _at으로 끝나는 정수 열인데 times에 없습니다\n스키마와 저널이 맞습니다\n"
