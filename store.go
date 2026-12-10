@@ -255,11 +255,11 @@ func sinceMonday(t time.Time) int {
 	return (int(t.Weekday()) + 6) % 7
 }
 
-// filter는 조건 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼 것이다. 묶을 값이 없는 식이면 arg가 nil이다.
+// filter는 조건 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼 것이다. args는 식의 ?에 차례로 묶는다.
 type filter struct {
 	expr string
-	arg  any
-	// 시각 속성을 >= <= > <로 견준 조건이면 time이 그 속성이고 arg가 밀리초다. after면 그때부터, 아니면 그때 앞까지를 고른다.
+	args []any
+	// 시각 속성을 >= <= > <로 견준 조건이면 time이 그 속성이고 args[0]이 밀리초다. after면 그때부터, 아니면 그때 앞까지를 고른다.
 	time  string
 	after bool
 }
@@ -285,10 +285,10 @@ func condition(o Object, c string, now time.Time) (filter, error) {
 	}
 	switch op {
 	case "=":
-		return filter{expr: "CAST(" + name + " AS TEXT) = ?", arg: value}, nil
+		return filter{expr: "CAST(" + name + " AS TEXT) = ?", args: []any{value}}, nil
 	case "!=":
 		// =의 여집합이다. IS NOT은 NULL도 값과 다르다고 보아, 값이 NULL인 객체가 =와 != 어느 쪽에서도 빠지지 않는다.
-		return filter{expr: "CAST(" + name + " AS TEXT) IS NOT ?", arg: value}, nil
+		return filter{expr: "CAST(" + name + " AS TEXT) IS NOT ?", args: []any{value}}, nil
 	}
 	// 견주는 뜻이 스키마에 적힌 속성만 받는다. 글자 속성은 "T-10"이 "T-2"보다 앞서서 받지 않는다.
 	if slices.Contains(o.Numbers, name) {
@@ -296,7 +296,7 @@ func condition(o Object, c string, now time.Time) (filter, error) {
 		if err != nil {
 			return filter{}, fmt.Errorf("조건 %q: 수 %q를 읽을 수 없습니다 (3 같은 정수)", c, value)
 		}
-		return filter{expr: name + " " + op + " ?", arg: n}, nil
+		return filter{expr: name + " " + op + " ?", args: []any{n}}, nil
 	}
 	if !slices.Contains(o.Times, name) {
 		return filter{}, fmt.Errorf("조건 %q: %s는 시각 속성과 숫자 속성(%s)에만 씁니다", c, op, strings.Join(slices.Concat(o.Times, o.Numbers), ", "))
@@ -310,14 +310,105 @@ func condition(o Object, c string, now time.Time) (filter, error) {
 	column := "NULLIF(" + name + ", 0)"
 	switch op {
 	case ">=":
-		return filter{expr: column + " >= ?", arg: from.UnixMilli(), time: name, after: true}, nil
+		return filter{expr: column + " >= ?", args: []any{from.UnixMilli()}, time: name, after: true}, nil
 	case ">":
-		return filter{expr: column + " >= ?", arg: to.UnixMilli(), time: name, after: true}, nil
+		return filter{expr: column + " >= ?", args: []any{to.UnixMilli()}, time: name, after: true}, nil
 	case "<=":
-		return filter{expr: column + " < ?", arg: to.UnixMilli(), time: name}, nil
+		return filter{expr: column + " < ?", args: []any{to.UnixMilli()}, time: name}, nil
 	default:
-		return filter{expr: column + " < ?", arg: from.UnixMilli(), time: name}, nil
+		return filter{expr: column + " < ?", args: []any{from.UnixMilli()}, time: name}, nil
 	}
+}
+
+// filters는 종류 typ의 조건들을 읽는다. "run.outcome=escalated"처럼 이름 앞에 종류와 .을 붙인 조건은 링크로 이어진 그 종류의 객체에 건다.
+// 같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 하므로 식 하나로 묶는다. 링크 조건은 점이 없는 조건들 뒤에 온다.
+func (s Schema) filters(typ string, conditions []string, now time.Time) ([]filter, error) {
+	o := s.Objects[typ]
+	var out []filter
+	var others []string
+	linked := map[string][]string{}
+	for _, c := range conditions {
+		if other, _, ok := strings.Cut(conditionName(c), "."); ok {
+			if _, seen := linked[other]; !seen {
+				others = append(others, other)
+			}
+			linked[other] = append(linked[other], c)
+			continue
+		}
+		f, err := condition(o, c, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	for _, other := range others {
+		f, err := s.linkFilter(typ, other, linked[other], now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// conditionName은 조건에서 연산자 앞의 이름이다. 값에도 .이 들 수 있어 링크는 이 이름에서만 찾는다.
+func conditionName(c string) string {
+	if i := strings.IndexAny(c, "!=<>"); i >= 0 {
+		return c[:i]
+	}
+	return c
+}
+
+// linkFilter는 종류 other에 건 조건들(앞에 "other."가 붙은 채)을, 그 조건에 모두 맞는 이어진 other 객체가 있는지 보는 식으로 바꾼다.
+// 링크는 한 번만 건넌다. 식은 상관없는 부분 질의라 안쪽 이름은 안쪽 표를 가리킨다.
+// 이어진 객체의 시각 조건은 이 종류의 시각이 아니므로 time을 두지 않는다. count가 0을 채울 구간을 바꾸지 않는다.
+func (s Schema) linkFilter(typ, other string, conditions []string, now time.Time) (filter, error) {
+	var found []Link
+	var near []string
+	for _, l := range s.Links {
+		switch {
+		case l.From == typ:
+			near = append(near, l.To)
+		case l.To == typ:
+			near = append(near, l.From)
+		default:
+			continue
+		}
+		if l.From == other || l.To == other {
+			found = append(found, l)
+		}
+	}
+	slices.Sort(near)
+	if len(found) != 1 {
+		reason := "링크로 이어진 종류가 아닙니다"
+		if len(found) > 1 {
+			reason = "링크가 둘 이상이라 어느 것인지 모릅니다"
+		}
+		return filter{}, fmt.Errorf("조건 %q: %s는 %s와 %s (%s)", conditions[0], other, typ, reason, strings.Join(slices.Compact(near), ", "))
+	}
+	target := s.Objects[other]
+	var where []string
+	var args []any
+	for _, c := range conditions {
+		inner := strings.TrimPrefix(c, other+".")
+		if strings.Contains(conditionName(inner), ".") {
+			return filter{}, fmt.Errorf("조건 %q: 링크는 한 번만 건넙니다", c)
+		}
+		f, err := condition(target, inner, now)
+		if err != nil {
+			return filter{}, fmt.Errorf("조건 %q: %s의 %w", c, other, err)
+		}
+		where = append(where, f.expr)
+		args = append(args, f.args...)
+	}
+	l, clause := found[0], strings.Join(where, " AND ")
+	if l.From == typ {
+		// 이 객체의 열이 가리키는 객체의 key다.
+		return filter{expr: l.Column + " IN (SELECT " + target.Key + " FROM " + target.Table + " WHERE " + clause + ")", args: args}, nil
+	}
+	// 이어진 객체의 열이 이 객체의 key를 가리킨다.
+	o := s.Objects[typ]
+	return filter{expr: o.Key + " IN (SELECT " + l.Column + " FROM " + target.Table + " WHERE " + clause + ")", args: args}, nil
 }
 
 // List는 그 종류의 객체를 돌려준다. conditions는 "속성=값"이나 "속성>=값" 같은 비교이고, 모두 맞는 것만 고른다.
@@ -326,25 +417,21 @@ func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, _, err := st.list(o, conditions)
+	items, _, err := st.list(typ, o, conditions)
 	return items, err
 }
 
-// list는 conditions에 맞는 객체와, 그 조건들을 읽은 것을 돌려준다.
-func (st *Store) list(o Object, conditions []string) ([]Instance, []filter, error) {
-	var filters []filter
+// list는 conditions에 맞는 객체와, 그 조건들을 읽은 것을 돌려준다. o는 종류 typ의 객체다.
+func (st *Store) list(typ string, o Object, conditions []string) ([]Instance, []filter, error) {
+	filters, err := st.schema.filters(typ, conditions, st.now)
+	if err != nil {
+		return nil, nil, err
+	}
 	var where []string
 	var args []any
-	for _, c := range conditions {
-		f, err := condition(o, c, st.now)
-		if err != nil {
-			return nil, nil, err
-		}
-		filters = append(filters, f)
+	for _, f := range filters {
 		where = append(where, f.expr)
-		if f.arg != nil {
-			args = append(args, f.arg)
-		}
+		args = append(args, f.args...)
 	}
 	clause := ""
 	if len(where) > 0 {
@@ -453,7 +540,7 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 		}
 		c.unit, c.at, c.to = unit, i, period(st.now, unit)
 	}
-	items, filters, err := st.list(o, conditions)
+	items, filters, err := st.list(typ, o, conditions)
 	if err != nil {
 		return Counted{}, err
 	}
@@ -462,7 +549,7 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 		if c.unit == "" || f.time != names[c.at] {
 			continue
 		}
-		edge := time.UnixMilli(f.arg.(int64))
+		edge := time.UnixMilli(f.args[0].(int64))
 		if f.after {
 			if p := period(edge, c.unit); p.After(c.from) {
 				c.from = p
