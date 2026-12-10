@@ -25,6 +25,8 @@ CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES r
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL,
 	cost_micros INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE context_pages (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), page TEXT NOT NULL,
+	dropped INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL DEFAULT 0);
 INSERT INTO checks (name, task_id, created_at) VALUES ('테스트', 'T-2', 6000);
 INSERT INTO runs (id, task_id, title, started_at, ended_at, outcome, attempts, url) VALUES
 	(1, 'T-1', 'hello 추가', 1000, 2000, 'escalated', 3, ''),
@@ -151,8 +153,9 @@ func TestShowFollowsLinksBothWays(t *testing.T) {
 	want := []Related{
 		{Link: "task", Out: true, Type: "task", Keys: []string{"T-1"}},
 		{Link: "run", Type: "step", Keys: []string{"1", "2"}},
+		{Link: "run", Type: "context"},
 	}
-	if len(related) != 2 || !same(related[0], want[0]) || !same(related[1], want[1]) {
+	if len(related) != 3 || !same(related[0], want[0]) || !same(related[1], want[1]) || !same(related[2], want[2]) {
 		t.Errorf("이어진 것 = %+v", related)
 	}
 
@@ -914,6 +917,62 @@ ALTER TABLE steps DROP COLUMN cost_micros; ALTER TABLE steps DROP COLUMN turns;`
 		!strings.Contains(err.Error(), "객체 step: SQL logic error: no such column: cost_micros") ||
 		strings.Contains(err.Error(), "객체 task") || strings.Contains(err.Error(), "객체 check") {
 		t.Fatalf("오류 = %v", err)
+	}
+}
+
+// 문맥 페이지 행 하나가 context 객체 하나다. 페이지별 수는 그 페이지를 문맥에 넣은(또는 뺀) 실행의 수이고,
+// started_at은 그 실행의 시작 시각이라 기간으로 거른다. 열을 더하기 전에 적힌 행의 0은 어느 기간에도 들지 않는다.
+func TestContextPagesCountByPage(t *testing.T) {
+	recent := testNow.AddDate(0, 0, -1).UnixMilli()
+	ddl := journalDDL + fmt.Sprintf(`UPDATE runs SET started_at = %[1]d WHERE id = 2;
+INSERT INTO context_pages (id, run_id, page, dropped, started_at) VALUES
+	(1, 1, 'norms/go.md', 0, 1000),
+	(2, 2, 'norms/go.md', 0, %[1]d),
+	(3, 2, 'norms/test.md', 0, %[1]d),
+	(4, 2, 'norms/big.md', 1, %[1]d),
+	(5, 3, 'norms/go.md', 0, 0);`, recent)
+	path := newJournal(t, ddl)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"count", "context", "page"}, "page\tcount\nnorms/go.md\t3\nnorms/big.md\t1\nnorms/test.md\t1\n"},
+		{[]string{"count", "context", "page", "dropped=0", "started_at>=90d"}, "page\tcount\nnorms/go.md\t1\nnorms/test.md\t1\n"},
+		{[]string{"count", "context", "page", "dropped=1"}, "page\tcount\nnorms/big.md\t1\n"},
+	} {
+		if got := table(t, append([]string{"-d", path}, c.args...)...); got != c.want {
+			t.Errorf("%v = %q, 기대 %q", c.args, got, c.want)
+		}
+	}
+
+	store := open(t, ddl)
+	_, related, err := store.Show("run", "2")
+	if err != nil || len(related) != 3 || !same(related[2], Related{Link: "run", Type: "context", Keys: []string{"2", "3", "4"}}) {
+		t.Errorf("실행에서 이어진 것 = %+v, 오류 = %v", related, err)
+	}
+	_, related, err = store.Show("context", "4")
+	if err != nil || len(related) != 1 || !same(related[0], Related{Link: "run", Out: true, Type: "run", Keys: []string{"2"}}) {
+		t.Errorf("문맥 페이지에서 이어진 것 = %+v, 오류 = %v", related, err)
+	}
+	// dropped는 숫자 속성이 아니라서 크기로 견주지 않는다.
+	if _, err := store.List("context", "dropped>=1"); err == nil {
+		t.Error("dropped>=1에 오류가 없음")
+	}
+}
+
+// software-factory가 context_pages를 적기 전에 만든 저널이면 context만 어긋나고, 실행을 보이는 show도 그 표를 찾다 끝난다.
+func TestCheckReportsJournalWithoutContextPages(t *testing.T) {
+	store := open(t, journalDDL+"DROP TABLE context_pages;")
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 context: SQL logic error: no such table: context_pages") ||
+		strings.Contains(err.Error(), "객체 run") || strings.Contains(err.Error(), "객체 step") {
+		t.Fatalf("오류 = %v", err)
+	}
+	if _, err := store.List("run"); err != nil {
+		t.Errorf("list run 오류 = %v", err)
+	}
+	if _, _, err := store.Show("run", "2"); err == nil || !strings.Contains(err.Error(), "no such table: context_pages") {
+		t.Errorf("show run 오류 = %v", err)
 	}
 }
 
