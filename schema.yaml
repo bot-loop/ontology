@@ -9,15 +9,15 @@ objects:
   run:
     table: runs
     key: id
-    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, started_at, ended_at]
+    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, cost_micros, pushed_sha, merged_head, started_at, ended_at]
     times: [settled_at, reminded_at, started_at, ended_at]
-    numbers: [attempts]
+    numbers: [attempts, cost_micros]
   step:
     table: steps
     key: id
-    properties: [run_id, attempt, name, ok, detail, started_at, ended_at]
+    properties: [run_id, attempt, name, ok, detail, cost_micros, turns, started_at, ended_at]
     times: [started_at, ended_at]
-    numbers: [attempt]
+    numbers: [attempt, cost_micros, turns]
   check:
     table: checks
     key: name

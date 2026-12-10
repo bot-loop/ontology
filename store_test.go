@@ -19,9 +19,11 @@ const journalDDL = `
 CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, started_at INTEGER NOT NULL,
 	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
 	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '', reminded_at INTEGER NOT NULL DEFAULT 0,
-	settled_at INTEGER NOT NULL DEFAULT 0);
+	settled_at INTEGER NOT NULL DEFAULT 0, cost_micros INTEGER NOT NULL DEFAULT 0, pushed_sha TEXT NOT NULL DEFAULT '',
+	merged_head TEXT NOT NULL DEFAULT '');
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
-	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
+	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL,
+	cost_micros INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
 INSERT INTO checks (name, task_id, created_at) VALUES ('테스트', 'T-2', 6000);
 INSERT INTO runs (id, task_id, title, started_at, ended_at, outcome, attempts, url) VALUES
@@ -844,6 +846,77 @@ func TestSettledAtIsEmptyUntilSettled(t *testing.T) {
 	}
 }
 
+// software-factory가 적는 비용(cost_micros), 턴 수(turns), 사람 손 병합(merged_head)을 속성으로 읽는다.
+// 값을 적은 행과 열을 더하기 전 행(수는 0, 글자는 빈 값)이 섞인 저널이다.
+func TestFactoryCostColumns(t *testing.T) {
+	ddl := journalDDL + `UPDATE runs SET settled = 'merged', cost_micros = 1500000, pushed_sha = 'abc123', merged_head = 'same' WHERE id = 2;
+UPDATE steps SET cost_micros = 1200000, turns = 7 WHERE id = 1;
+UPDATE steps SET cost_micros = 300000, turns = 2 WHERE id = 2;`
+	store := open(t, ddl)
+
+	merged, _, err := store.Show("run", "2")
+	o := store.schema.Objects["run"]
+	if err != nil || merged.value(o, "cost_micros") != "1500000" || merged.value(o, "pushed_sha") != "abc123" || merged.value(o, "merged_head") != "same" {
+		t.Fatalf("실행 = %+v, 오류 = %v", merged, err)
+	}
+	for _, c := range []struct {
+		typ       string
+		condition string
+		want      []string
+	}{
+		{"run", "merged_head=same", []string{"2"}},
+		{"run", "merged_head=", []string{"1", "3"}},
+		{"run", "cost_micros>0", []string{"2"}},
+		{"run", "cost_micros=0", []string{"1", "3"}},
+		{"step", "cost_micros>=1000000", []string{"1"}},
+		{"step", "turns>=2", []string{"1", "2"}},
+		{"step", "turns=0", []string{"3"}},
+	} {
+		got, err := store.List(c.typ, c.condition)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list %s %s = %v, 오류 = %v", c.typ, c.condition, keys(got), err)
+		}
+	}
+
+	path := newJournal(t, ddl)
+	head := "\tcount\tmin\tmedian\tmax\ttotal\n"
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", path, "count", "run", "merged_head", "settled=merged"}, "merged_head\tcount\nsame\t1\n"},
+		{[]string{"-d", path, "count", "run", "merged_head"}, "merged_head\tcount\n\t2\nsame\t1\n"},
+		{[]string{"-d", path, "-stat", "cost_micros", "count", "step", "name"}, "name" + head + "agent\t2\t0\t600000\t1200000\t1200000\nverify\t1\t300000\t300000\t300000\t300000\n"},
+		{[]string{"-d", path, "-stat", "turns", "count", "step", "name"}, "name" + head + "agent\t2\t0\t3.5\t7\t7\nverify\t1\t2\t2\t2\t2\n"},
+		{[]string{"-d", path, "-stat", "cost_micros", "count", "run", "settled"}, "settled" + head + "\t2\t0\t0\t0\t0\nmerged\t1\t1500000\t1500000\t1500000\t1500000\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args[2:], got)
+		}
+	}
+	// merged_head는 글자 열이라 크기로 견주거나 요약하지 않는다.
+	for _, bad := range [][]string{
+		{"-d", path, "list", "run", "merged_head>same"},
+		{"-d", path, "-stat", "merged_head", "count", "run", "settled"},
+	} {
+		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+			t.Errorf("%v에 오류가 없음", bad[2:])
+		}
+	}
+}
+
+// software-factory가 비용, 턴 수, 사람 손 병합을 적기 전에 만든 저널이면 run과 step이 없는 열과 함께 어긋난다.
+func TestCheckReportsJournalWithoutCostColumns(t *testing.T) {
+	store := open(t, journalDDL+`ALTER TABLE runs DROP COLUMN cost_micros; ALTER TABLE runs DROP COLUMN pushed_sha; ALTER TABLE runs DROP COLUMN merged_head;
+ALTER TABLE steps DROP COLUMN cost_micros; ALTER TABLE steps DROP COLUMN turns;`)
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 run: SQL logic error: no such column: cost_micros") ||
+		!strings.Contains(err.Error(), "객체 step: SQL logic error: no such column: cost_micros") ||
+		strings.Contains(err.Error(), "객체 task") || strings.Contains(err.Error(), "객체 check") {
+		t.Fatalf("오류 = %v", err)
+	}
+}
+
 // 시각 속성에 값 없이 쓴 =는 표에 빈 칸으로 찍히는 객체(저널 값이 NULL이거나 0)를, !=는 시각이 있는 객체를 고른다.
 func TestListSelectsEmptyTimes(t *testing.T) {
 	store := open(t, journalDDL)
@@ -1398,7 +1471,7 @@ func TestCountStat(t *testing.T) {
 		}
 	}
 	err := run([]string{"-d", one, "-stat", "bug", "count", "run", "outcome"}, new(bytes.Buffer), testNow)
-	if err == nil || !strings.Contains(err.Error(), "-stat은 숫자 속성(attempts)에만 씁니다") {
+	if err == nil || !strings.Contains(err.Error(), "-stat은 숫자 속성(attempts, cost_micros)에만 씁니다") {
 		t.Errorf("숫자 속성이 아닌 -stat의 오류 = %v", err)
 	}
 }
