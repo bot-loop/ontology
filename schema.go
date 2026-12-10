@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -20,11 +21,48 @@ type Object struct {
 	Numbers    []string `yaml:"numbers"` // 정수로 견줄 속성. 저장소에서 정수로 선언된 열이어야 한다
 	// Descriptions는 key와 속성의 뜻을 적은 한 줄 글이다. 단위가 있는 속성은 단위를 이 글에 적는다.
 	Descriptions map[string]string `yaml:"descriptions"`
+	Derived      []Derived         `yaml:"derived"`
 }
 
-// Columns는 조건과 집계에 쓸 수 있는 열, 곧 key와 속성이다. 이 이름만 SQL에 들어간다.
+// Columns는 표의 열인 이름, 곧 key와 속성이다. 이 이름만 SQL에 열 이름으로 들어간다.
 func (o Object) Columns() []string {
 	return append([]string{o.Key}, o.Properties...)
+}
+
+// Derived는 이 객체를 가리키는 링크로 이어진 객체들을 센 수나 그 숫자 속성의 합, 최소, 최대다.
+// 저널에는 없고 질의할 때 계산한다. 정수라서 조건, count의 열, -stat에 숫자 속성처럼 쓴다.
+type Derived struct {
+	Name     string   `yaml:"name"`
+	Of       string   `yaml:"of"`       // 이 객체를 가리키는 링크의 출발 종류
+	Agg      string   `yaml:"agg"`      // count, sum, min, max
+	Property string   `yaml:"property"` // sum, min, max가 모을 Of의 숫자 속성
+	Where    []string `yaml:"where"`    // Of의 조건. 모두 맞는 객체만 모은다
+}
+
+// aggregates는 파생 속성의 집계와 그 SQL이다. %s는 모을 열이다. 이어진 객체가 없으면 count와 sum은 0, min과 max는 빈 값이다.
+var aggregates = map[string]string{"count": "COUNT(DISTINCT %s)", "sum": "COALESCE(SUM(%s), 0)", "min": "MIN(%s)", "max": "MAX(%s)"}
+
+// fields는 조건과 count의 열에 쓸 수 있는 이름, 곧 key, 속성, 파생 속성이다.
+func (o Object) fields() []string {
+	names := o.Columns()
+	for _, d := range o.Derived {
+		names = append(names, d.Name)
+	}
+	return names
+}
+
+// derived는 이름이 name인 파생 속성이다.
+func (o Object) derived(name string) (Derived, bool) {
+	i := slices.IndexFunc(o.Derived, func(d Derived) bool { return d.Name == name })
+	if i < 0 {
+		return Derived{}, false
+	}
+	return o.Derived[i], true
+}
+
+// numeric은 크기로 견주고 -stat으로 요약할 수 있는 이름, 곧 숫자 속성과 파생 속성이다.
+func (o Object) numeric() []string {
+	return slices.Concat(o.Numbers, o.fields()[len(o.Columns()):])
 }
 
 // Link는 From 객체의 Column 값이 To 객체의 key라는 뜻이다.
@@ -81,7 +119,7 @@ func (s Schema) validate() error {
 			}
 		}
 		for d, text := range o.Descriptions {
-			if !slices.Contains(o.Columns(), d) {
+			if !slices.Contains(o.fields(), d) {
 				return fmt.Errorf("객체 %s: descriptions의 %q가 key나 properties에 없습니다", name, d)
 			}
 			// types는 한 줄에 이름 하나를 찍는다.
@@ -99,7 +137,62 @@ func (s Schema) validate() error {
 			return fmt.Errorf("링크 %s: 열 %q가 객체 %s의 key나 properties에 없습니다", l.Name, l.Column, l.From)
 		}
 	}
+	for _, typ := range s.Types() {
+		for i, d := range s.Objects[typ].Derived {
+			if err := s.validateDerived(typ, i, d); err != nil {
+				return fmt.Errorf("객체 %s: 파생 속성 %s: %w", typ, d.Name, err)
+			}
+		}
+	}
 	return nil
+}
+
+func (s Schema) validateDerived(typ string, i int, d Derived) error {
+	o := s.Objects[typ]
+	if !ident.MatchString(d.Name) {
+		return fmt.Errorf("이름은 소문자, 숫자, _로 적습니다")
+	}
+	if slices.Contains(o.fields()[:len(o.Columns())+i], d.Name) {
+		return fmt.Errorf("이름이 key나 속성이나 다른 파생 속성과 겹칩니다")
+	}
+	if _, err := s.inward(typ, d.Of); err != nil {
+		return err
+	}
+	target := s.Objects[d.Of]
+	if _, known := aggregates[d.Agg]; !known {
+		return fmt.Errorf("agg %q를 모릅니다 (count, sum, min, max)", d.Agg)
+	}
+	if (d.Agg == "count") != (d.Property == "") {
+		return fmt.Errorf("property는 sum, min, max에만 적습니다")
+	}
+	if d.Property != "" && !slices.Contains(target.Numbers, d.Property) {
+		return fmt.Errorf("property %q가 %s의 숫자 속성(%s)이 아닙니다", d.Property, d.Of, strings.Join(target.Numbers, ", "))
+	}
+	for _, c := range d.Where {
+		name := conditionName(c)
+		if _, ok := target.derived(name); ok || strings.Contains(name, ".") {
+			return fmt.Errorf("where의 %q: 다른 파생 속성과 링크를 건너는 조건은 쓰지 않습니다", c)
+		}
+		// 상대 시각은 질의할 때의 지금으로 센다. 여기서는 모양만 본다.
+		if _, err := s.condition(d.Of, c, time.Now()); err != nil {
+			return fmt.Errorf("where: %w", err)
+		}
+	}
+	return nil
+}
+
+// inward는 종류 from에서 종류 to를 가리키는 링크다. 하나여야 한다.
+func (s Schema) inward(to, from string) (Link, error) {
+	var found []Link
+	for _, l := range s.Links {
+		if l.From == from && l.To == to {
+			found = append(found, l)
+		}
+	}
+	if len(found) != 1 {
+		return Link{}, fmt.Errorf("of %q: %s를 가리키는 링크가 하나인 종류가 아닙니다", from, to)
+	}
+	return found[0], nil
 }
 
 // Types는 객체 종류 이름을 순서대로 돌려준다.

@@ -37,15 +37,20 @@ func OpenStore(path string, s Schema, now time.Time) (*Store, error) {
 func (st *Store) Close() error { return st.db.Close() }
 
 // Instance는 객체 하나다. Values는 스키마의 properties 순서다.
+// Derived는 list와 count가 읽었을 때 스키마의 derived 순서로 든 파생 속성의 값이다. 표와 -json에는 찍지 않는다.
 type Instance struct {
-	Key    string
-	Values []string
+	Key     string
+	Values  []string
+	Derived []string
 }
 
-// value는 열 하나의 값이다. column은 o의 key나 속성이어야 한다.
+// value는 이름 하나의 값이다. column은 o의 key, 속성, 파생 속성이어야 한다.
 func (in Instance) value(o Object, column string) string {
 	if i := slices.Index(o.Properties, column); i >= 0 {
 		return in.Values[i]
+	}
+	if i := slices.IndexFunc(o.Derived, func(d Derived) bool { return d.Name == column }); i >= 0 {
+		return in.Derived[i]
 	}
 	return in.Key
 }
@@ -59,8 +64,14 @@ func selectSQL(o Object, where string) string {
 	return "SELECT " + strings.Join(cols, ", ") + " FROM " + o.Table + where + " GROUP BY " + o.Key + " ORDER BY " + o.Key
 }
 
-func (st *Store) query(o Object, where string, args ...any) ([]Instance, error) {
-	rows, err := st.db.Query(selectSQL(o, where), args...)
+// query는 where에 맞는 객체를 읽는다. extra는 속성 뒤에 더 읽을 식(파생 속성)이고 Instance.Derived에 든다.
+// args는 extra의 ?와 where의 ?에 차례로 묶는다.
+func (st *Store) query(o Object, extra []string, where string, args ...any) ([]Instance, error) {
+	q := selectSQL(o, where)
+	if len(extra) > 0 {
+		q = strings.Replace(q, " FROM ", ", "+strings.Join(extra, ", ")+" FROM ", 1)
+	}
+	rows, err := st.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +79,7 @@ func (st *Store) query(o Object, where string, args ...any) ([]Instance, error) 
 	var out []Instance
 	for rows.Next() {
 		in := Instance{Values: make([]string, len(o.Properties))}
-		raw := make([]any, len(o.Properties))
+		raw := make([]any, len(o.Properties)+len(extra))
 		dest := []any{&in.Key}
 		for i := range raw {
 			dest = append(dest, &raw[i])
@@ -76,8 +87,11 @@ func (st *Store) query(o Object, where string, args ...any) ([]Instance, error) 
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
-		for i, v := range raw {
+		for i, v := range raw[:len(o.Properties)] {
 			in.Values[i] = format(v, slices.Contains(o.Times, o.Properties[i]))
+		}
+		for _, v := range raw[len(o.Properties):] {
+			in.Derived = append(in.Derived, format(v, false))
 		}
 		out = append(out, in)
 	}
@@ -117,9 +131,18 @@ func (st *Store) Check() error {
 	var problems []error
 	for _, typ := range st.schema.Types() {
 		o := st.schema.Objects[typ]
-		if _, err := st.query(o, " WHERE 0"); err != nil {
+		if _, err := st.query(o, nil, " WHERE 0"); err != nil {
 			problems = append(problems, fmt.Errorf("객체 %s: %w", typ, err))
 			continue
+		}
+		for _, d := range o.Derived {
+			expr, args, err := st.schema.derivedSQL(typ, d, st.now)
+			if err == nil {
+				_, err = st.query(o, []string{expr}, " WHERE 0", args...)
+			}
+			if err != nil {
+				problems = append(problems, fmt.Errorf("객체 %s: 파생 속성 %s: %w", typ, d.Name, err))
+			}
 		}
 		for _, list := range []struct {
 			name, use string
@@ -153,7 +176,7 @@ func (st *Store) Notices() ([]string, error) {
 	failed := map[string]bool{}
 	for _, typ := range st.schema.Types() {
 		o := st.schema.Objects[typ]
-		if _, err := st.query(o, " WHERE 0"); err != nil {
+		if _, err := st.query(o, nil, " WHERE 0"); err != nil {
 			failed[o.Table] = true
 			continue
 		}
@@ -264,18 +287,37 @@ type filter struct {
 	after bool
 }
 
-// condition은 "속성<연산자>값" 하나를 읽는다. SQL에는 o의 열 이름과 operators의 연산자만 들어간다.
-func condition(o Object, c string, now time.Time) (filter, error) {
+// condition은 종류 typ의 "속성<연산자>값" 하나를 읽는다. SQL에는 스키마의 열 이름, 파생 속성의 식, operators의 연산자만 들어간다.
+func (s Schema) condition(typ string, c string, now time.Time) (filter, error) {
+	o := s.Objects[typ]
 	i := strings.IndexAny(c, "!=<>")
 	j := -1
 	if i >= 0 {
 		j = slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })
 	}
-	if j < 0 || !slices.Contains(o.Columns(), c[:i]) {
-		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.Columns(), ", "), strings.Join(operators, ", "))
+	if j < 0 || !slices.Contains(o.fields(), c[:i]) {
+		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.fields(), ", "), strings.Join(operators, ", "))
 	}
 	name, op := c[:i], operators[j]
 	value := c[i+len(op):]
+	if d, ok := o.derived(name); ok {
+		// 파생 속성은 정수다. =와 !=는 글자로, 나머지는 정수와 견준다.
+		expr, args, err := s.derivedSQL(typ, d, now)
+		if err != nil {
+			return filter{}, err
+		}
+		switch op {
+		case "=":
+			return filter{expr: "CAST(" + expr + " AS TEXT) = ?", args: append(args, value)}, nil
+		case "!=":
+			return filter{expr: "CAST(" + expr + " AS TEXT) IS NOT ?", args: append(args, value)}, nil
+		}
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return filter{}, fmt.Errorf("조건 %q: 수 %q를 읽을 수 없습니다 (3 같은 정수)", c, value)
+		}
+		return filter{expr: expr + " " + op + " ?", args: append(args, n)}, nil
+	}
 	// 시각 속성에 값 없이 쓴 =와 !=는 표에 빈 칸으로 찍히는지를 본다. 저널은 없는 시각을 NULL로도 0으로도 적는다.
 	if value == "" && (op == "=" || op == "!=") && slices.Contains(o.Times, name) {
 		if op == "=" {
@@ -323,7 +365,6 @@ func condition(o Object, c string, now time.Time) (filter, error) {
 // filters는 종류 typ의 조건들을 읽는다. "run.outcome=escalated"처럼 이름 앞에 종류와 .을 붙인 조건은 링크로 이어진 그 종류의 객체에 건다.
 // 같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 하므로 식 하나로 묶는다. 링크 조건은 점이 없는 조건들 뒤에 온다.
 func (s Schema) filters(typ string, conditions []string, now time.Time) ([]filter, error) {
-	o := s.Objects[typ]
 	var out []filter
 	var others []string
 	linked := map[string][]string{}
@@ -335,7 +376,7 @@ func (s Schema) filters(typ string, conditions []string, now time.Time) ([]filte
 			linked[other] = append(linked[other], c)
 			continue
 		}
-		f, err := condition(o, c, now)
+		f, err := s.condition(typ, c, now)
 		if err != nil {
 			return nil, err
 		}
@@ -394,7 +435,7 @@ func (s Schema) linkFilter(typ, other string, conditions []string, now time.Time
 		if strings.Contains(conditionName(inner), ".") {
 			return filter{}, fmt.Errorf("조건 %q: 링크는 한 번만 건넙니다", c)
 		}
-		f, err := condition(target, inner, now)
+		f, err := s.condition(other, inner, now)
 		if err != nil {
 			return filter{}, fmt.Errorf("조건 %q: %s의 %w", c, other, err)
 		}
@@ -409,6 +450,31 @@ func (s Schema) linkFilter(typ, other string, conditions []string, now time.Time
 	// 이어진 객체의 열이 이 객체의 key를 가리킨다.
 	o := s.Objects[typ]
 	return filter{expr: o.Key + " IN (SELECT " + l.Column + " FROM " + target.Table + " WHERE " + clause + ")", args: args}, nil
+}
+
+// derivedSQL은 종류 typ의 파생 속성 d를 그 객체마다 값 하나를 내는 상관 부분 질의로 바꾼다.
+// 안쪽 표는 별칭 d로 읽는다. task와 run처럼 바깥과 안쪽이 같은 표여도 바깥 표 이름이 바깥 행을 가리킨다.
+func (s Schema) derivedSQL(typ string, d Derived, now time.Time) (string, []any, error) {
+	o, target := s.Objects[typ], s.Objects[d.Of]
+	l, err := s.inward(typ, d.Of)
+	if err != nil {
+		return "", nil, err
+	}
+	column := "d." + target.Key
+	if d.Property != "" {
+		column = "d." + d.Property
+	}
+	where := []string{"d." + l.Column + " = " + o.Table + "." + o.Key}
+	var args []any
+	for _, c := range d.Where {
+		f, err := s.condition(d.Of, c, now)
+		if err != nil {
+			return "", nil, err
+		}
+		where = append(where, f.expr)
+		args = append(args, f.args...)
+	}
+	return "(SELECT " + fmt.Sprintf(aggregates[d.Agg], column) + " FROM " + target.Table + " AS d WHERE " + strings.Join(where, " AND ") + ")", args, nil
 }
 
 // List는 그 종류의 객체를 돌려준다. conditions는 "속성=값"이나 "속성>=값" 같은 비교이고, 모두 맞는 것만 고른다.
@@ -427,8 +493,17 @@ func (st *Store) list(typ string, o Object, conditions []string) ([]Instance, []
 	if err != nil {
 		return nil, nil, err
 	}
-	var where []string
+	// 파생 속성은 count의 열과 -stat이 읽는다. 식의 ?가 where의 ?보다 앞이다.
+	var extra, where []string
 	var args []any
+	for _, d := range o.Derived {
+		expr, dargs, err := st.schema.derivedSQL(typ, d, st.now)
+		if err != nil {
+			return nil, nil, err
+		}
+		extra = append(extra, expr)
+		args = append(args, dargs...)
+	}
 	for _, f := range filters {
 		where = append(where, f.expr)
 		args = append(args, f.args...)
@@ -437,7 +512,7 @@ func (st *Store) list(typ string, o Object, conditions []string) ([]Instance, []
 	if len(where) > 0 {
 		clause = " WHERE " + strings.Join(where, " AND ")
 	}
-	items, err := st.query(o, clause, args...)
+	items, err := st.query(o, extra, clause, args...)
 	return items, filters, err
 }
 
@@ -525,8 +600,8 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 	names := make([]string, len(c.Columns))
 	for i, column := range c.Columns {
 		name, unit, grouped := strings.Cut(column, ":")
-		if !slices.Contains(o.Columns(), name) {
-			return Counted{}, fmt.Errorf("%s에 열 %q가 없습니다 (%s)", typ, name, strings.Join(o.Columns(), ", "))
+		if !slices.Contains(o.fields(), name) {
+			return Counted{}, fmt.Errorf("%s에 열 %q가 없습니다 (%s)", typ, name, strings.Join(o.fields(), ", "))
 		}
 		names[i] = name
 		if !grouped {
@@ -597,7 +672,7 @@ var durations = map[string]time.Duration{"s": time.Second, "m": time.Minute, "h"
 
 // measure는 -stat의 값을 객체에서 요약할 수를 읽는 함수로 바꾼다. 읽는 함수는 값이 빈 객체에 ok 거짓을 돌려준다.
 func measure(o Object, stat string) (func(Instance) (float64, bool, error), error) {
-	if slices.Contains(o.Numbers, stat) {
+	if slices.Contains(o.numeric(), stat) {
 		// 숫자 속성은 check가 정수 열임을 확인한 열이다.
 		return func(in Instance) (float64, bool, error) {
 			v := in.value(o, stat)
@@ -768,7 +843,7 @@ func (st *Store) Show(typ, key string) (Instance, []Related, error) {
 	if err != nil {
 		return Instance{}, nil, err
 	}
-	found, err := st.query(o, " WHERE "+o.Key+" = ?", key)
+	found, err := st.query(o, nil, " WHERE "+o.Key+" = ?", key)
 	if err != nil {
 		return Instance{}, nil, err
 	}
@@ -782,7 +857,7 @@ func (st *Store) Show(typ, key string) (Instance, []Related, error) {
 		}
 		if l.To == typ {
 			from := st.schema.Objects[l.From]
-			pointing, err := st.query(from, " WHERE "+l.Column+" = ?", key)
+			pointing, err := st.query(from, nil, " WHERE "+l.Column+" = ?", key)
 			if err != nil {
 				return Instance{}, nil, err
 			}
