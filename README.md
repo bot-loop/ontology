@@ -37,6 +37,8 @@ bin/ontology -C ~/projects count run outcome 'started_at>=2026-12-01'  # 12월 1
 bin/ontology -d <저널> count step name,ok            # 단계 이름과 성공 여부의 짝마다
 bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=4w'  # 온 주 넷과 이번 주의 주마다 결과별 수를 모든 프로젝트에서 합쳐서
 bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started_at>=4w'  # 같은 수를 주마다 한 줄에 결과별 칸으로
+bin/ontology -C ~/projects -sum -share count run started_at:week,settled outcome=published 'settled!='  # 주마다 결말이 난 검토 요청 가운데 병합된 비율
+bin/ontology -C ~/projects -sum -share count step started_at:week,ok name=verify attempt=1 'started_at>=4w'  # 주마다 첫 시도 검증의 통과율
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=1w' 'started_at<0w'  # 지난주에 시작해 사람에게 넘어간 실행
 bin/ontology -C ~/projects count run started_at:day outcome=escalated 'started_at>=7d'  # 프로젝트별로 날마다 사람에게 넘어간 수
 bin/ontology -d <저널> count run settled_at:week settled=merged  # 주마다 병합이 확인된 수
@@ -127,6 +129,30 @@ started_at:week	escalated	published
 - 줄은 나머지 열의 값의 순서다. 묶지 않은 열에서도 많은 값부터가 되지 않는다.
 - `-C`는 프로젝트마다 줄을 내고 칸은 모든 프로젝트에 나온 값이다. 칸을 정하려면 저널을 모두 읽어야 해서 머리줄도 그 뒤에 찍는다. 저널 하나라도 읽지 못하면 표준 출력에 아무것도 쓰지 않는다.
 - 열 하나인 `count`, 다른 명령, `-json`에 주면 오류로 끝난다. 다른 도구는 `-json`의 `values`를 받아 쓴다.
+
+### 줄의 합에 대한 비율
+
+`-wide` 대신 `-share`를 주면 같은 줄마다 나머지 열 뒤에 그 줄의 합(`total`)을, 그 뒤에 마지막 열의 값마다 합에 대한 백분율을 낸다. 아래는 주마다 첫 시도 검증 가운데 실패(`0`)와 통과(`1`)의 비율이다.
+
+```
+$ bin/ontology -C ~/projects -sum -share count step started_at:week,ok name=verify attempt=1 'started_at>=4w'
+started_at:week	total	0	1
+2026-11-09	1	0%	100%
+2026-11-16	1	100%	0%
+2026-11-23	1	0%	100%
+2026-11-30	2	0%	100%
+2026-12-07	4	25%	75%
+```
+
+(2026-12-10 목요일에 돌린 것)
+
+- 분모는 조건이 정한다. 위는 `name=verify attempt=1`이라 첫 시도의 검증 단계다. 병합률은 `count run started_at:week,settled outcome=published 'settled!='`로, 결말이 난 검토 요청 가운데 `merged`의 비율이다. `'settled!='`를 빼면 결말이 나지 않은 것도 분모에 들고 빈 칸 하나가 더 생긴다.
+- `total`을 함께 읽는다. 한 주에 몇 건뿐이면 1건 가운데 1건도 100%다.
+- `total`은 나머지 열 바로 뒤, 값의 칸보다 앞에 온다. 값이 `total`이라는 글자여도 자리로 구별된다.
+- 백분율은 정수로 반올림하고 `%`를 붙인다. 그래서 한 줄의 백분율을 더하면 100이 아닐 수 있다(`50%`, `13%`, `38%`).
+- 합이 0인 줄은 `total`이 0이고 백분율 칸은 빈 칸이다. 줄은 빠지지 않아서 객체가 없던 주도 남는다.
+- 줄과 칸의 순서, `-C`에서 칸을 모든 프로젝트의 값으로 맞추는 것, 저널을 다 읽은 뒤에 찍는 것은 `-wide`와 같다. `-C -sum`은 합친 수의 비율이다.
+- 열 하나인 `count`, 다른 명령, `-json`, `-wide`와 함께 주면 오류로 끝나고 표준 출력에 아무것도 쓰지 않는다. 다른 도구는 `-json`의 `values`와 `count`로 계산한다.
 
 ### 조건
 
@@ -233,7 +259,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
-- 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, 펼친 표의 줄마다 합계와 비율.
+- 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, `-wide`의 합계 칸, 전체 합이나 칸의 합에 대한 비율, 소수 자리 백분율.
 - 링크를 건너는 조건, 조건의 "또는", 값 여럿을 한 번에 빼는 표기, 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 

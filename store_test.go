@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1210,6 +1211,112 @@ func TestCountWide(t *testing.T) {
 		{"-d", steps, "-wide", "check"},
 		{"-wide", "types"},
 		{"-d", steps, "-wide", "count", "step", "name,nope"},
+	} {
+		var out bytes.Buffer
+		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
+			t.Errorf("%v = %q, 오류 = %v", bad, out.String(), err)
+		}
+	}
+}
+
+// -share는 펼친 표의 칸을 그 줄의 합에 대한 백분율로 낸다. 합은 total 칸이고 나머지 열 바로 뒤에 온다.
+func TestCountShare(t *testing.T) {
+	root := newProjects(t)
+	for name, ddl := range map[string]string{
+		"alpha": weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 published", "2026-12-09T09:00 published"),
+		"beta":  weeksDDL("2026-11-17T10:00 escalated", "2026-12-08T10:00 published", "2026-12-09T10:00 escalated", "2026-12-09T11:00 "),
+	} {
+		if err := os.Rename(newJournal(t, ddl), filepath.Join(root, name, ".factory", "journal.db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	steps := newJournal(t, journalDDL)
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 published"))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", steps, "-share", "count", "step", "name,ok"}, "name\ttotal\t0\t1\nagent\t2\t50%\t50%\nverify\t1\t0%\t100%\n"},
+		// 합이 0인 줄은 total이 0이고 백분율 칸은 빈 칸이다. 줄은 빠지지 않는다.
+		{[]string{"-d", weeks, "-share", "count", "run", "started_at:week,outcome", "started_at>=2w"},
+			"started_at:week\ttotal\tescalated\tpublished\n2026-11-23\t1\t0%\t100%\n2026-11-30\t0\t\t\n2026-12-07\t2\t50%\t50%\n"},
+		// 백분율은 정수로 반올림한다. 한 줄의 합이 100이 아닐 수 있다.
+		{[]string{"-d", filepath.Join(root, "beta", ".factory", "journal.db"), "-share", "count", "run", "task_id,outcome"},
+			"task_id\ttotal\t\tescalated\tpublished\nT-1\t1\t0%\t100%\t0%\nT-2\t1\t0%\t0%\t100%\nT-3\t1\t0%\t100%\t0%\nT-4\t1\t100%\t0%\t0%\n"},
+		{[]string{"-C", root, "-sum", "-share", "count", "run", "started_at:week,outcome", "started_at>=0w"},
+			"started_at:week\ttotal\t\tescalated\tpublished\n2026-12-07\t5\t20%\t20%\t60%\n"},
+		{[]string{"-C", root, "-share", "count", "run", "started_at:week,outcome", "started_at>=0w"},
+			"project\tstarted_at:week\ttotal\t\tescalated\tpublished\nalpha\t2026-12-07\t2\t0%\t0%\t100%\nbeta\t2026-12-07\t3\t33%\t33%\t33%\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	// 칸마다 total × 백분율은 같은 명령의 -wide 칸과 반올림 범위 안에서 같다.
+	for _, args := range [][]string{
+		{"-C", root, "count", "run", "started_at:week,outcome"},
+		{"-C", root, "-sum", "count", "run", "started_at:week,outcome"},
+		{"-C", root, "-sum", "count", "run", "outcome,started_at:week"},
+	} {
+		lead := 1
+		if args[2] != "-sum" {
+			lead = 2
+		}
+		wide := strings.Split(strings.TrimSuffix(table(t, append([]string{"-wide"}, args...)...), "\n"), "\n")
+		share := strings.Split(strings.TrimSuffix(table(t, append([]string{"-share"}, args...)...), "\n"), "\n")
+		if len(wide) != len(share) || len(wide) < 3 {
+			t.Fatalf("%v: -wide %d줄, -share %d줄", args, len(wide), len(share))
+		}
+		for i := range wide {
+			w, s := strings.Split(wide[i], "\t"), strings.Split(share[i], "\t")
+			if !slices.Equal(w[:lead], s[:lead]) || len(s) != len(w)+1 {
+				t.Fatalf("%v의 %d줄: -wide %q, -share %q", args, i, wide[i], share[i])
+			}
+			if i == 0 {
+				if s[lead] != "total" || !slices.Equal(w[lead:], s[lead+1:]) {
+					t.Errorf("%v의 머리줄: -wide %q, -share %q", args, wide[i], share[i])
+				}
+				continue
+			}
+			total, err := strconv.Atoi(s[lead])
+			if err != nil {
+				t.Fatalf("%v의 %d줄: %v", args, i, err)
+			}
+			sum := 0
+			for j, cell := range w[lead:] {
+				n, err := strconv.Atoi(cell)
+				if err != nil {
+					t.Fatalf("%v의 %d줄: %v", args, i, err)
+				}
+				sum += n
+				if total == 0 {
+					if s[lead+1+j] != "" {
+						t.Errorf("%v의 %d줄: 합이 0인데 칸 %q", args, i, s[lead+1+j])
+					}
+					continue
+				}
+				pct, err := strconv.Atoi(strings.TrimSuffix(s[lead+1+j], "%"))
+				if err != nil || !strings.HasSuffix(s[lead+1+j], "%") || 200*n < total*(2*pct-1) || 200*n > total*(2*pct+1) {
+					t.Errorf("%v의 %d줄: 수 %d, 합 %d, 칸 %q", args, i, n, total, s[lead+1+j])
+				}
+			}
+			if sum != total {
+				t.Errorf("%v의 %d줄: -wide 칸의 합 %d, total %d", args, i, sum, total)
+			}
+		}
+	}
+
+	for _, bad := range [][]string{
+		{"-d", steps, "-share", "count", "step", "name"},
+		{"-json", "-d", steps, "-share", "count", "step", "name,ok"},
+		{"-d", steps, "-share", "-wide", "count", "step", "name,ok"},
+		{"-d", steps, "-share", "list", "step"},
+		{"-d", steps, "-share", "show", "run", "1"},
+		{"-d", steps, "-share", "check"},
+		{"-share", "types"},
+		{"-d", steps, "-share", "count", "step", "name,nope"},
 	} {
 		var out bytes.Buffer
 		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
