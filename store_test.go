@@ -20,10 +20,12 @@ CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT
 	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
 	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '', reminded_at INTEGER NOT NULL DEFAULT 0,
 	settled_at INTEGER NOT NULL DEFAULT 0, cost_micros INTEGER NOT NULL DEFAULT 0, pushed_sha TEXT NOT NULL DEFAULT '',
-	merged_head TEXT NOT NULL DEFAULT '');
+	merged_head TEXT NOT NULL DEFAULT '', cause TEXT NOT NULL DEFAULT '', base_sha TEXT NOT NULL DEFAULT '',
+	ci_sha TEXT NOT NULL DEFAULT '', merge_sha TEXT NOT NULL DEFAULT '', reverted_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL,
-	cost_micros INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0);
+	cost_micros INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '',
+	prompt_sha TEXT NOT NULL DEFAULT '');
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE context_pages (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), page TEXT NOT NULL,
 	dropped INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL DEFAULT 0);
@@ -920,6 +922,140 @@ ALTER TABLE steps DROP COLUMN cost_micros; ALTER TABLE steps DROP COLUMN turns;`
 	}
 }
 
+// software-factory v0.7이 적는 원인 코드(cause), 재현 정보(base_sha, ci_sha, merge_sha, model, prompt_sha),
+// 병합 뒤 되돌림(reverted_at)을 속성으로 읽는다. 값을 적은 행과 열을 더하기 전 행(글자는 빈 값, 시각은 0)이 섞인 저널이다.
+func TestFactoryV07Columns(t *testing.T) {
+	ddl := journalDDL + `UPDATE runs SET cause = 'verify_exhausted', base_sha = 'b1', ci_sha = 'c1' WHERE id = 1;
+UPDATE runs SET settled = 'merged', settled_at = 4500, base_sha = 'b2', merge_sha = 'm2', reverted_at = 4800 WHERE id = 2;
+UPDATE steps SET model = 'claude-opus-4-1', prompt_sha = 'p1' WHERE id = 1;`
+	store := open(t, ddl)
+
+	o := store.schema.Objects["run"]
+	escalated, _, err := store.Show("run", "1")
+	if err != nil || escalated.value(o, "cause") != "verify_exhausted" || escalated.value(o, "base_sha") != "b1" ||
+		escalated.value(o, "ci_sha") != "c1" || escalated.value(o, "merge_sha") != "" || escalated.value(o, "reverted_at") != "" {
+		t.Fatalf("실행 1 = %+v, 오류 = %v", escalated, err)
+	}
+	merged, _, err := store.Show("run", "2")
+	if err != nil || merged.value(o, "cause") != "" || merged.value(o, "merge_sha") != "m2" ||
+		merged.value(o, "reverted_at") != time.UnixMilli(4800).Format(time.RFC3339) {
+		t.Fatalf("실행 2 = %+v, 오류 = %v", merged, err)
+	}
+	so := store.schema.Objects["step"]
+	agent, _, err := store.Show("step", "1")
+	if err != nil || agent.value(so, "model") != "claude-opus-4-1" || agent.value(so, "prompt_sha") != "p1" {
+		t.Fatalf("단계 1 = %+v, 오류 = %v", agent, err)
+	}
+
+	for _, c := range []struct {
+		typ       string
+		condition string
+		want      []string
+	}{
+		{"run", "cause=verify_exhausted", []string{"1"}},
+		{"run", "cause=", []string{"2", "3"}},
+		{"run", "cause!=", []string{"1"}},
+		{"run", "reverted_at!=", []string{"2"}},
+		{"run", "reverted_at=", []string{"1", "3"}},
+		{"run", "reverted_at>=1970-01-01T00:00:04Z", []string{"2"}},
+		{"run", "merge_sha=m2", []string{"2"}},
+		{"step", "model=", []string{"2", "3"}},
+	} {
+		got, err := store.List(c.typ, c.condition)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list %s %s = %v, 오류 = %v", c.typ, c.condition, keys(got), err)
+		}
+	}
+
+	path := newJournal(t, ddl)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", path, "count", "run", "cause"}, "cause\tcount\n\t2\nverify_exhausted\t1\n"},
+		{[]string{"-d", path, "count", "run", "cause", "cause!="}, "cause\tcount\nverify_exhausted\t1\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args[2:], got)
+		}
+	}
+	// cause는 글자 열이라 크기로 견주거나 요약하지 않는다.
+	for _, bad := range [][]string{
+		{"-d", path, "list", "run", "cause>blocked"},
+		{"-d", path, "-stat", "cause", "count", "run", "outcome"},
+	} {
+		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+			t.Errorf("%v에 오류가 없음", bad[2:])
+		}
+	}
+}
+
+// 저장된 질의 causes는 원인이 적힌 실행을, reverts는 주마다 되돌림이 확인된 실행을 프로젝트를 합쳐 센다.
+func TestCauseAndRevertQueries(t *testing.T) {
+	root := newProjects(t)
+	recent := testNow.AddDate(0, 0, -1).UnixMilli()
+	old := time.Date(2026, 10, 1, 12, 0, 0, 0, time.Local).UnixMilli()
+	for name, update := range map[string]string{
+		"alpha": fmt.Sprintf(`UPDATE runs SET started_at = %[1]d;
+UPDATE runs SET cause = 'verify_exhausted' WHERE id = 1;
+UPDATE runs SET outcome = 'no_change', ended_at = %[1]d, cause = 'no_change' WHERE id = 3;
+UPDATE runs SET settled = 'merged', merge_sha = 'm2', reverted_at = %[1]d WHERE id = 2;`, recent),
+		"beta": fmt.Sprintf(`UPDATE runs SET started_at = %[1]d;
+UPDATE runs SET cause = 'verify_exhausted' WHERE id = 1;
+UPDATE runs SET settled = 'merged', merge_sha = 'm2', reverted_at = %[2]d WHERE id = 2;`, recent, old),
+	} {
+		db, err := sql.Open("sqlite", filepath.Join(root, name, ".factory", "journal.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(update); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := table(t, "-C", root, "q", "causes"), "cause\tcount\nverify_exhausted\t2\nno_change\t1\n"; got != want {
+		t.Errorf("q causes = %q", got)
+	}
+	// beta의 되돌림은 기간(4w) 앞이라 빠진다.
+	want := "reverted_at:week\tcount\n2026-11-09\t0\n2026-11-16\t0\n2026-11-23\t0\n2026-11-30\t0\n2026-12-07\t1\n"
+	if got := table(t, "-C", root, "q", "reverts"); got != want {
+		t.Errorf("q reverts = %q", got)
+	}
+}
+
+// software-factory v0.7 전에 만든 저널이면 run과 step이 없는 열과 함께 어긋난다.
+// 팩토리가 저널을 열 때(addColumn)와 같은 선언으로 열을 더하면 알림 없이 통과한다.
+func TestCheckReportsJournalWithoutV07Columns(t *testing.T) {
+	path := newJournal(t, journalDDL+`ALTER TABLE runs DROP COLUMN cause; ALTER TABLE runs DROP COLUMN base_sha;
+ALTER TABLE runs DROP COLUMN ci_sha; ALTER TABLE runs DROP COLUMN merge_sha; ALTER TABLE runs DROP COLUMN reverted_at;
+ALTER TABLE steps DROP COLUMN model; ALTER TABLE steps DROP COLUMN prompt_sha;`)
+	err := run([]string{"-d", path, "check"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "객체 run: SQL logic error: no such column: cause") ||
+		!strings.Contains(err.Error(), "객체 step: SQL logic error: no such column: model") ||
+		strings.Contains(err.Error(), "객체 task") || strings.Contains(err.Error(), "객체 check") {
+		t.Fatalf("오류 = %v", err)
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE runs ADD COLUMN cause TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN base_sha TEXT NOT NULL DEFAULT ''; ALTER TABLE runs ADD COLUMN ci_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN merge_sha TEXT NOT NULL DEFAULT ''; ALTER TABLE runs ADD COLUMN reverted_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE steps ADD COLUMN model TEXT NOT NULL DEFAULT ''; ALTER TABLE steps ADD COLUMN prompt_sha TEXT NOT NULL DEFAULT '';`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := table(t, "-d", path, "check"); got != "스키마와 저널이 맞습니다\n" {
+		t.Errorf("열을 더한 뒤 check = %q", got)
+	}
+}
+
 // 문맥 페이지 행 하나가 context 객체 하나다. 페이지별 수는 그 페이지를 문맥에 넣은(또는 뺀) 실행의 수이고,
 // started_at은 그 실행의 시작 시각이라 기간으로 거른다. 열을 더하기 전에 적힌 행의 0은 어느 기간에도 들지 않는다.
 func TestContextPagesCountByPage(t *testing.T) {
@@ -1652,7 +1788,7 @@ func TestCheckNoticesUnreadColumns(t *testing.T) {
 // 이름이 _at으로 끝나는 정수 열을 속성으로 읽으면서 times에 적지 않으면 check가 알린다.
 func TestCheckNoticesTimeLikeColumn(t *testing.T) {
 	// ended_at을 쓰는 계산 속성과 조건 묶음도 함께 뺀다. times에 없는 속성으로는 계산 속성과 시각 조건을 적지 못한다.
-	path := schemaWith(t, "times: [settled_at, reminded_at, started_at, ended_at]", "times: [settled_at, reminded_at, started_at]",
+	path := schemaWith(t, "times: [settled_at, reminded_at, reverted_at, started_at, ended_at]", "times: [settled_at, reminded_at, reverted_at, started_at]",
 		"      run_m: ended_at-started_at:m\n      review_h: settled_at-ended_at:h\n", "",
 		"      stale: [outcome=published, settled_at=, 'ended_at<3d']    # 그 가운데 올린 지 3일이 넘은 것\n", "")
 	want := "알림: 객체 run, 속성 ended_at: 이름이 _at으로 끝나는 정수 열인데 times에 없습니다\n스키마와 저널이 맞습니다\n"
