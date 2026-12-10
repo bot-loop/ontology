@@ -38,20 +38,20 @@ func OpenStore(path string, s Schema, now time.Time) (*Store, error) {
 func (st *Store) Close() error { return st.db.Close() }
 
 // Instance는 객체 하나다. Values는 스키마의 properties 순서다.
-// Derived는 list와 count가 읽었을 때 스키마의 derived 순서로 든 파생 속성의 값이다. 표와 -json에는 찍지 않는다.
+// Derived는 이름별 파생 속성의 값이다. count가 열과 -stat에 쓰는 파생 속성만 계산해 든다. 표와 -json에는 찍지 않는다.
 type Instance struct {
 	Key     string
 	Values  []string
-	Derived []string
+	Derived map[string]string
 }
 
-// value는 이름 하나의 값이다. column은 o의 key, 속성, 파생 속성이어야 한다.
+// value는 이름 하나의 값이다. column은 o의 key, 속성, 읽어 둔 파생 속성이어야 한다.
 func (in Instance) value(o Object, column string) string {
 	if i := slices.Index(o.Properties, column); i >= 0 {
 		return in.Values[i]
 	}
-	if i := slices.IndexFunc(o.Derived, func(d Derived) bool { return d.Name == column }); i >= 0 {
-		return in.Derived[i]
+	if _, ok := o.derived(column); ok {
+		return in.Derived[column]
 	}
 	return in.Key
 }
@@ -65,9 +65,9 @@ func selectSQL(o Object, where string) string {
 	return "SELECT " + strings.Join(cols, ", ") + " FROM " + o.Table + where + " GROUP BY " + o.Key + " ORDER BY " + o.Key
 }
 
-// query는 where에 맞는 객체를 읽는다. extra는 속성 뒤에 더 읽을 식(파생 속성)이고 Instance.Derived에 든다.
+// query는 where에 맞는 객체를 읽는다. extra는 속성 뒤에 더 읽을 식(파생 속성)이고 그 값이 Instance.Derived에 names의 같은 자리 이름으로 든다.
 // args는 extra의 ?와 where의 ?에 차례로 묶는다.
-func (st *Store) query(o Object, extra []string, where string, args ...any) ([]Instance, error) {
+func (st *Store) query(o Object, names, extra []string, where string, args ...any) ([]Instance, error) {
 	q := selectSQL(o, where)
 	if len(extra) > 0 {
 		q = strings.Replace(q, " FROM ", ", "+strings.Join(extra, ", ")+" FROM ", 1)
@@ -91,8 +91,11 @@ func (st *Store) query(o Object, extra []string, where string, args ...any) ([]I
 		for i, v := range raw[:len(o.Properties)] {
 			in.Values[i] = format(v, slices.Contains(o.Times, o.Properties[i]))
 		}
-		for _, v := range raw[len(o.Properties):] {
-			in.Derived = append(in.Derived, format(v, false))
+		if len(extra) > 0 {
+			in.Derived = make(map[string]string, len(extra))
+		}
+		for i, v := range raw[len(o.Properties):] {
+			in.Derived[names[i]] = format(v, false)
 		}
 		out = append(out, in)
 	}
@@ -132,14 +135,14 @@ func (st *Store) Check() error {
 	var problems []error
 	for _, typ := range st.schema.Types() {
 		o := st.schema.Objects[typ]
-		if _, err := st.query(o, nil, " WHERE 0"); err != nil {
+		if _, err := st.query(o, nil, nil, " WHERE 0"); err != nil {
 			problems = append(problems, fmt.Errorf("객체 %s: %w", typ, err))
 			continue
 		}
 		for _, d := range o.Derived {
 			expr, args, err := st.schema.derivedSQL(typ, d, st.now)
 			if err == nil {
-				_, err = st.query(o, []string{expr}, " WHERE 0", args...)
+				_, err = st.query(o, []string{d.Name}, []string{expr}, " WHERE 0", args...)
 			}
 			if err != nil {
 				problems = append(problems, fmt.Errorf("객체 %s: 파생 속성 %s: %w", typ, d.Name, err))
@@ -177,7 +180,7 @@ func (st *Store) Notices() ([]string, error) {
 	failed := map[string]bool{}
 	for _, typ := range st.schema.Types() {
 		o := st.schema.Objects[typ]
-		if _, err := st.query(o, nil, " WHERE 0"); err != nil {
+		if _, err := st.query(o, nil, nil, " WHERE 0"); err != nil {
 			failed[o.Table] = true
 			continue
 		}
@@ -560,20 +563,22 @@ func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, _, err := st.list(typ, o, conditions)
+	items, _, err := st.list(typ, o, conditions, nil)
 	return items, err
 }
 
 // list는 conditions에 맞는 객체와, 그 조건들을 읽은 것을 돌려준다. o는 종류 typ의 객체다.
-func (st *Store) list(typ string, o Object, conditions []string) ([]Instance, []filter, error) {
+// derived는 객체마다 계산해 Instance.Derived에 넣을 파생 속성의 이름이다. 조건의 파생 속성은 WHERE의 식이 따로 계산한다.
+func (st *Store) list(typ string, o Object, conditions, derived []string) ([]Instance, []filter, error) {
 	filters, err := st.schema.filters(typ, conditions, st.now)
 	if err != nil {
 		return nil, nil, err
 	}
-	// 파생 속성은 count의 열과 -stat이 읽는다. 식의 ?가 where의 ?보다 앞이다.
+	// 식의 ?가 where의 ?보다 앞이다.
 	var extra, where []string
 	var args []any
-	for _, d := range o.Derived {
+	for _, name := range derived {
+		d, _ := o.derived(name) // 부르는 쪽이 o의 파생 속성 이름만 넘긴다
 		expr, dargs, err := st.schema.derivedSQL(typ, d, st.now)
 		if err != nil {
 			return nil, nil, err
@@ -589,7 +594,7 @@ func (st *Store) list(typ string, o Object, conditions []string) ([]Instance, []
 	if len(where) > 0 {
 		clause = " WHERE " + strings.Join(where, " AND ")
 	}
-	items, err := st.query(o, extra, clause, args...)
+	items, err := st.query(o, derived, extra, clause, args...)
 	return items, filters, err
 }
 
@@ -692,7 +697,14 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 		}
 		c.unit, c.at, c.to = unit, i, period(st.now, unit)
 	}
-	items, filters, err := st.list(typ, o, conditions)
+	// 열과 -stat에 쓴 파생 속성만 계산한다.
+	var derived []string
+	for _, d := range o.Derived {
+		if slices.Contains(names, d.Name) || d.Name == stat {
+			derived = append(derived, d.Name)
+		}
+	}
+	items, filters, err := st.list(typ, o, conditions, derived)
 	if err != nil {
 		return Counted{}, err
 	}
@@ -932,7 +944,7 @@ func (st *Store) Show(typ, key string) (Instance, []Related, error) {
 	if err != nil {
 		return Instance{}, nil, err
 	}
-	found, err := st.query(o, nil, " WHERE "+o.Key+" = ?", key)
+	found, err := st.query(o, nil, nil, " WHERE "+o.Key+" = ?", key)
 	if err != nil {
 		return Instance{}, nil, err
 	}
@@ -946,7 +958,7 @@ func (st *Store) Show(typ, key string) (Instance, []Related, error) {
 		}
 		if l.To == typ {
 			from := st.schema.Objects[l.From]
-			pointing, err := st.query(from, nil, " WHERE "+l.Column+" = ?", key)
+			pointing, err := st.query(from, nil, nil, " WHERE "+l.Column+" = ?", key)
 			if err != nil {
 				return Instance{}, nil, err
 			}

@@ -285,6 +285,7 @@ bin/ontology -d <저널> count run id,failed_steps       # 실행마다의 값
 ```
 
 - `list`, `show`, `-json`에는 나오지 않는다. 실행마다의 값은 `count run id,<파생 속성>`으로 본다.
+- 질의할 때 계산하는 것은 조건, `count`의 열, `-stat`에 쓴 파생 속성뿐이다. 파생 속성이 읽는 표(`steps`)가 없는 저널에서도 그 파생 속성을 쓰지 않는 `list`와 `count`는 된다.
 - `count`는 이어진 객체가 없으면 0이다. `sum`도 0이고 `min`, `max`는 빈 값이다. 빈 값은 시각 속성처럼 값 없이 쓴 `verify_tries=`로 고르고 `'verify_tries!='`는 값이 있는 것이다.
 - `types`가 링크 줄 뒤에 `run.failed_steps = count(step) where ok=0`처럼 정의를 낸다. `check`는 파생 속성의 질의도 저널에 돌려 본다.
 

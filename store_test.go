@@ -1941,6 +1941,33 @@ func TestLoadSchemaRejectsBadDerived(t *testing.T) {
 	}
 }
 
+// list는 파생 속성을 찍지 않아 계산하지 않고, count는 열과 -stat에 쓴 파생 속성만 계산한다.
+// 파생 속성이 읽는 표(steps)가 없는 저널에서도 그 파생 속성을 쓰지 않는 명령은 된다.
+func TestUnusedDerivedIsNotComputed(t *testing.T) {
+	path := newJournal(t, journalDDL+"DROP TABLE steps;")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list", "task"}, "key\ttitle\nT-1\thello 추가\nT-2\t다른 일감\n"},
+		{[]string{"list", "run", "outcome=escalated"}, "key\ttask_id\toutcome"},
+		{[]string{"count", "run", "outcome"}, "outcome\tcount\n\t1\nescalated\t1\npublished\t1\n"},
+		{[]string{"count", "task", "runs"}, "runs\tcount\n1\t1\n2\t1\n"},
+		{[]string{"-stat", "runs", "count", "task", "title", "runs>=2"}, "title\tcount\tmin\tmedian\tmax\ttotal\nhello 추가\t1\t2\t2\t2\t2\n"},
+	} {
+		if got := table(t, append([]string{"-d", path}, c.args...)...); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+	// steps를 읽는 파생 속성을 쓰면 그 오류다.
+	for _, args := range [][]string{{"count", "run", "steps"}, {"-stat", "verify_tries", "count", "run", "outcome"}, {"list", "run", "failed_steps>=1"}} {
+		err := run(append([]string{"-d", path}, args...), new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "no such table: steps") {
+			t.Errorf("%v 오류 = %v", args, err)
+		}
+	}
+}
+
 // check는 파생 속성의 질의도 저널에 돌려 본다.
 func TestCheckReportsDerivedOnMissingTable(t *testing.T) {
 	err := open(t, journalDDL+"DROP TABLE steps;").Check()
