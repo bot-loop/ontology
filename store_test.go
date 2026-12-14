@@ -2418,6 +2418,7 @@ func TestEverySavedQueryRuns(t *testing.T) {
 func TestCountRatio(t *testing.T) {
 	one := newJournal(t, journalDDL)
 	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 published"))
+	failedVerify := newJournal(t, journalDDL+"INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) VALUES (4, 2, 2, 'verify', 0, '', 3300, 3400);")
 	root := newProjects(t)
 	head := "\tcount\tmatch\tratio\n"
 
@@ -2440,6 +2441,11 @@ func TestCountRatio(t *testing.T) {
 		{[]string{"-C", root, "-ratio", "outcome=published", "count", "run", "task_id", "task_id=T-1"},
 			"project\ttask_id" + head + "alpha\tT-1\t2\t1\t50%\nbeta\tT-1\t2\t1\t50%\n"},
 		{[]string{"-d", one, "-ratio", "ok=1", "count", "step", "run_id,name"}, "run_id\tname" + head + "2\tagent\t1\t1\t100%\n2\tverify\t1\t1\t100%\n3\tagent\t1\t0\t0%\n"},
+		// 2/3은 반올림해 67%다.
+		{[]string{"-d", one, "-ratio", "outcome!=", "count", "run", "bug"}, "bug" + head + "0\t3\t2\t67%\n"},
+		// 분자는 분모의 조건에 -ratio의 조건을 더한 한 질의다. 같은 종류에 건 링크 조건은 이어진 객체 하나가 둘 다 맞아야 한다.
+		// 실행 2는 agent 단계가 통과했고 실패한 것은 verify 단계라서 분자에 들지 않는다.
+		{[]string{"-d", failedVerify, "-ratio", "step.ok=0", "count", "run", "task_id", "step.name=agent"}, "task_id" + head + "T-1\t1\t0\t0%\nT-2\t1\t1\t100%\n"},
 	} {
 		if got := table(t, c.args...); got != c.want {
 			t.Errorf("%v = %q", c.args, got)
@@ -2600,6 +2606,8 @@ func TestFailWhenFound(t *testing.T) {
 		{[]string{"-d", weeks, "-fail", "count", "run", "started_at:week", "started_at>=0w"}, false},
 		{[]string{"-d", weeks, "-fail", "-delta", "count", "run", "started_at:week", "started_at>=4w"}, true},
 		{[]string{"-d", one, "-fail", "-json", "list", "run", "outcome=published"}, true},
+		{[]string{"-d", one, "-fail", "-json", "count", "run", "outcome"}, true},
+		{[]string{"-d", one, "-fail", "-json", "count", "run", "outcome", "outcome=nope"}, false},
 		{[]string{"-d", one, "-fail", "-wide", "count", "run", "task_id,outcome"}, true},
 		{[]string{"-d", one, "-fail", "-share", "count", "run", "task_id,outcome", "task_id=nope"}, false},
 		{[]string{"-d", one, "-fail", "-stat", "attempts", "count", "run", "outcome"}, true},
@@ -3112,6 +3120,23 @@ func TestRatioRejectsEmptyCondition(t *testing.T) {
 		err := run(args, &out, testNow)
 		if err == nil || !strings.Contains(err.Error(), "-ratio") || exitCode(err) != 1 || out.Len() != 0 {
 			t.Errorf("%v 오류 = %v, 출력 = %q", args, err, out.String())
+		}
+	}
+}
+
+// shellQuote는 셸에서 뜻이 있는 글자가 하나만 든 값도 작은따옴표로 감싼다. sh가 받은 낱말은 값 그대로다.
+func TestShellQuoteSingleCharacters(t *testing.T) {
+	for v, want := range map[string]string{
+		"a;b": "'a;b'", "a$b": "'a$b'", "a(b": "'a(b'", "a)b": "'a)b'", "a'b": `'a'\''b'`, "~x": "'~x'",
+		"a`b": "'a`b'", "a|b": "'a|b'", "a&b": "'a&b'", "a*b": "'a*b'", "a\\b": `'a\b'`, "a b": "'a b'", "": "''",
+		"T-1": "T-1", "a.b/c:d@e%f+g=h,i_j": "a.b/c:d@e%f+g=h,i_j",
+	} {
+		if got := shellQuote(v); got != want {
+			t.Errorf("shellQuote(%q) = %s, 원하는 것 %s", v, got, want)
+		}
+		out, err := exec.Command("sh", "-c", "printf '%s' "+shellQuote(v)).Output()
+		if err != nil || string(out) != v {
+			t.Errorf("sh가 받은 %s = %q, %v", shellQuote(v), out, err)
 		}
 	}
 }

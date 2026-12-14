@@ -357,19 +357,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다.
 	row := func(raw, cells []string) {
 		if csvOut != nil {
-			// 쓰기 오류는 csvOut.Error로 본다.
+			// out은 bytes.Buffer라 쓰기 오류가 나지 않는다(Write의 err는 늘 nil). 남은 줄은 위의 defer가 쓴다.
 			_ = csvOut.Write(slices.Concat(raw, cells))
 			return
 		}
 		fmt.Fprintln(out, strings.Join(slices.Concat(raw, oneLine(cells)), "\t"))
-	}
-	// flushed는 -csv의 남은 줄을 쓰고 쓰기 오류를 돌려준다.
-	flushed := func() error {
-		if csvOut == nil {
-			return nil
-		}
-		csvOut.Flush()
-		return csvOut.Error()
 	}
 
 	switch {
@@ -427,9 +419,6 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			if err := writeJSON(out, rows); err != nil {
 				return err
 			}
-		}
-		if err := flushed(); err != nil {
-			return err
 		}
 		return foundOrNil(*fail, found)
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
@@ -559,9 +548,6 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 					row(lead(c.j), slices.Concat(sheet(o, names[:last], line[:last]), line[last:]))
 				}
 			}
-		}
-		if err := flushed(); err != nil {
-			return err
 		}
 		return foundOrNil(*fail, found)
 	case fs.NArg() == 3 && fs.Arg(0) == "show":
