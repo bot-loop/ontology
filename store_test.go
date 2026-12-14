@@ -2909,3 +2909,54 @@ func TestLoadSchemaRejectsQuotedPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+// captureNotices는 표준 오류로 갈 알림 줄을 테스트 동안 buf에 모은다.
+func captureNotices(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	saved := notices
+	notices = &buf
+	t.Cleanup(func() { notices = saved })
+	return &buf
+}
+
+// act는 key, project, 채울 값에 제어 문자가 든 객체를 건너뛰고 표준 오류에 한 줄로 알린다.
+// key 칸의 탭이 command 칸을 밀어내 cut -f로 고른 칸이 값 안의 명령이 되기 때문이다.
+func TestActSkipsControlCharacters(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "mark")
+	path := writeSchema(t, "objects:\n  task: {table: runs, key: task_id, properties: [title, outcome]}\nactions:\n"+
+		"  - {name: a, description: 가, on: task, when: ['outcome!=zzz'], command: 'echo {title}'}\n")
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = 'K'||char(9)||'touch "+mark+";#' WHERE id = 1;"+
+		"UPDATE runs SET task_id = 'L'||char(10)||'touch "+mark+";#' WHERE id = 2;"+
+		"UPDATE runs SET title = 'x'||char(13)||'y' WHERE id = 3;")
+	got := captureNotices(t)
+	out := table(t, "-s", path, "-d", db, "act", "a")
+	if out != "key\tcommand\n" {
+		t.Errorf("act = %q", out)
+	}
+	for _, s := range []string{"\"K\\ttouch ", "\"L\\ntouch ", "\"T-2\"", "key에 제어 문자", "{title}의 값에 제어 문자"} {
+		if !strings.Contains(got.String(), s) {
+			t.Errorf("알림에 %q가 없음: %q", s, got.String())
+		}
+	}
+	if n := strings.Count(got.String(), "\n"); n != 3 || !strings.HasPrefix(got.String(), "알림: 액션 a: ") {
+		t.Errorf("알림 = %q", got.String())
+	}
+	if runSh(t, dir, mark, "tail -n +2 | cut -f2 | sh", out) {
+		t.Error("cut -f2 | sh가 key 안의 명령을 실행함")
+	}
+
+	// 폴더 이름(project)에 탭이 들면 그 프로젝트의 객체를 모두 건너뛴다. 다른 프로젝트는 그대로다.
+	root := newProjects(t)
+	if err := os.Rename(filepath.Join(root, "beta"), filepath.Join(root, "b\tx")); err != nil {
+		t.Fatal(err)
+	}
+	got.Reset()
+	if out, want := table(t, "-s", path, "-C", root, "act", "a", "task_id=T-2"), "project\tkey\tcommand\nalpha\tT-2\techo '다른 일감'\n"; out != want {
+		t.Errorf("-C act = %q", out)
+	}
+	if !strings.Contains(got.String(), "\"b\\tx\"") || !strings.Contains(got.String(), "project에 제어 문자") {
+		t.Errorf("project 알림 = %q", got.String())
+	}
+}

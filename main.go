@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
@@ -78,6 +79,9 @@ func exitCode(err error) int {
 	}
 	return 1
 }
+
+// notices는 act가 건너뛴 객체를 알리는 곳이다. 표준 출력의 표와 섞이지 않게 표준 오류로 보낸다. 테스트가 바꿔 끼운다.
+var notices io.Writer = os.Stderr
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
 type objectJSON struct {
@@ -633,6 +637,14 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 		err := each(j, schema, now, func(store *Store) error {
 			items, err := store.List(a.On, slices.Concat(a.When, fs.Args()[2:])...)
 			for _, in := range items {
+				if why := skipped(a, o, j.project, in); why != "" {
+					where := ""
+					if j.project != "" {
+						where = fmt.Sprintf("프로젝트 %q, ", j.project)
+					}
+					fmt.Fprintf(notices, "알림: 액션 %s: %s%s %q: %s 건너뜁니다\n", a.Name, where, a.On, in.Key, why)
+					continue
+				}
 				lead := ""
 				if j.project != "" {
 					lead = j.project + "\t"
@@ -646,6 +658,24 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 		}
 	}
 	return nil
+}
+
+// skipped는 act가 이 객체의 명령 줄을 내지 않는 까닭이다. 없으면 빈 글자다.
+// key, project, 채울 값에 제어 문자(탭, 줄바꿈 등)가 들면 표의 칸이 밀리거나 줄이 나뉘어 cut이나 awk로 고른 칸이 값 안의 글자가 된다.
+func skipped(a Action, o Object, project string, in Instance) string {
+	control := func(v string) bool { return strings.ContainsFunc(v, unicode.IsControl) }
+	switch {
+	case control(project):
+		return "project에 제어 문자가 있어"
+	case control(in.Key):
+		return "key에 제어 문자가 있어"
+	}
+	for _, m := range placeholder.FindAllStringSubmatch(a.Command, -1) {
+		if control(in.value(o, m[1])) {
+			return m[0] + "의 값에 제어 문자가 있어"
+		}
+	}
+	return ""
 }
 
 // runReport는 저장된 질의마다 "# 이름: 설명" 줄을 찍고 기본 매개변수로 q <이름>처럼 돌린다. 질의 사이에 빈 줄 하나를 둔다.
