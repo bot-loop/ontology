@@ -326,22 +326,22 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		return []string{j.project}
 	}
-	// row는 list와 count의 표 한 줄을 쓴다. 탭 표는 값마다 oneLine을 거치고 -csv는 값을 그대로 CSV로 쓴다.
-	// 두 형식이 같은 칸 목록을 받는다.
+	// row는 list와 count의 표 한 줄을 쓴다. 두 형식이 같은 칸 목록을 받는다. -csv는 값을 그대로 CSV로 쓴다.
+	// 탭 표는 raw(머리줄, key, project)를 그대로, cells만 oneLine을 거쳐 쓴다. v0.6의 탭 표와 같은 바이트다.
+	// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다.
 	var csvOut *csv.Writer
 	if *asCSV {
 		csvOut = csv.NewWriter(out)
 		// 오류로 끝나도 그때까지 쓴 줄을 남긴다. 탭 표와 같다.
 		defer csvOut.Flush()
 	}
-	row := func(cells ...[]string) {
-		line := slices.Concat(cells...)
+	row := func(raw, cells []string) {
 		if csvOut != nil {
 			// 쓰기 오류는 csvOut.Error로 본다.
-			_ = csvOut.Write(line)
+			_ = csvOut.Write(slices.Concat(raw, cells))
 			return
 		}
-		fmt.Fprintln(out, strings.Join(oneLine(line), "\t"))
+		fmt.Fprintln(out, strings.Join(slices.Concat(raw, oneLine(cells)), "\t"))
 	}
 	// flushed는 -csv의 남은 줄을 쓰고 쓰기 오류를 돌려준다.
 	flushed := func() error {
@@ -381,7 +381,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			header = append([]string{"project"}, header...)
 		}
 		if !*asJSON {
-			row(header)
+			row(header, nil)
 		}
 		rows := []objectJSON{}
 		found := 0
@@ -394,7 +394,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 						rows = append(rows, newObjectJSON(j, o, in))
 						continue
 					}
-					row(lead(j), []string{in.Key}, in.Values)
+					row(append(lead(j), in.Key), in.Values)
 				}
 				return err
 			})
@@ -429,7 +429,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			if *delta {
 				line = append(line, "delta")
 			}
-			row(line)
+			row(line, nil)
 		}
 		rows := []any{}
 		// 펼친 표는 칸이 될 값을 모든 저널에서 모은 뒤에 찍는다.
@@ -520,7 +520,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				// 합은 나머지 열 바로 뒤, 값의 칸보다 앞이라서 값이 total이라는 글자여도 자리로 구별된다.
 				lay, total = shares, []string{"total"}
 			}
-			row(head, columns[:len(columns)-1], total, heads)
+			row(slices.Concat(head, columns[:len(columns)-1], total), heads)
 			for _, c := range spreading {
 				for _, line := range lay(c.tallies, heads) {
 					row(lead(c.j), line)

@@ -2976,3 +2976,31 @@ func TestActSkipsDashValues(t *testing.T) {
 		t.Errorf("알림 = %q", got.String())
 	}
 }
+
+// 탭 표는 key와 project 칸을 저널과 폴더 이름 그대로 쓰고 나머지 칸만 oneLine을 거친다. v0.6(-csv 전)의 출력과 같다.
+// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다. 값 안의 줄바꿈과 탭은 공백 하나가 되어 줄이 나뉘지 않는다.
+func TestTabTableKeepsKeyAndProject(t *testing.T) {
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = '  sp  ace ', title = 'a'||char(10)||'b'||char(9)||' c', detail = 'a'||char(10)||'b'||char(9)||' c' WHERE task_id = 'T-1';")
+	if got, want := table(t, "-d", db, "list", "task", "task_id=  sp  ace "), "key\ttitle\n  sp  ace \ta b c\n"; got != want {
+		t.Errorf("list task = %q", got)
+	}
+	if got, want := table(t, "-d", db, "count", "run", "detail,task_id", "outcome!="), "detail\ttask_id\tcount\na b c\tsp ace\t2\n"; got != want {
+		t.Errorf("count = %q", got)
+	}
+	root := newProjects(t)
+	if err := os.Rename(filepath.Join(root, "beta"), filepath.Join(root, "b  x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-C", root, "count", "run", "task_id", "task_id=T-2"}, "project\ttask_id\tcount\nalpha\tT-2\t1\nb  x\tT-2\t1\n"},
+		{[]string{"-C", root, "list", "task", "task_id=T-2"}, "project\tkey\ttitle\nalpha\tT-2\t다른 일감\nb  x\tT-2\t다른 일감\n"},
+		{[]string{"-C", root, "-wide", "count", "run", "task_id,outcome", "task_id=T-2"}, "project\ttask_id\t\nalpha\tT-2\t1\nb  x\tT-2\t1\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+}
