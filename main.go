@@ -62,7 +62,7 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
 -csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 두고, =, +, -, @, 탭, CR로 시작하는 글자 값 앞에는 '를 붙인다.
--fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. 오류는 1이다.
+-fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. -ratio와 함께면 match가 하나라도 있을 때다. 오류는 1이다.
   -fail q waiting  기다리는 검토 요청이 있으면 3`
 
 // errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 3으로 바꾼다.
@@ -509,8 +509,13 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				if err != nil {
 					return err
 				}
+				// -ratio와 함께면 결과는 분자(match)다. 분모만 있는 줄은 "있음"이 아니다.
 				for _, t := range counted.tallies {
-					found += t.Count
+					if *ratio != "" {
+						found += t.Matches
+					} else {
+						found += t.Count
+					}
 				}
 				if *sum {
 					summed.Add(counted)

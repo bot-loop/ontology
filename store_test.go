@@ -2604,6 +2604,9 @@ func TestFailWhenFound(t *testing.T) {
 		{[]string{"-d", one, "-fail", "-share", "count", "run", "task_id,outcome", "task_id=nope"}, false},
 		{[]string{"-d", one, "-fail", "-stat", "attempts", "count", "run", "outcome"}, true},
 		{[]string{"-d", one, "-fail", "-ratio", "outcome=published", "count", "run", "outcome"}, true},
+		// -ratio와 함께면 결과는 match(분자)다. 분모만 있고 분자가 0이면 결과가 없다.
+		{[]string{"-d", one, "-fail", "-ratio", "outcome=zzz", "count", "run", "outcome"}, false},
+		{[]string{"-C", root, "-fail", "-sum", "-ratio", "outcome=zzz", "count", "run", "outcome"}, false},
 		{[]string{"-C", root, "-fail", "-sum", "count", "run", "outcome"}, true},
 		{[]string{"-C", root, "-fail", "list", "run", "outcome=nope"}, false},
 		{[]string{"-C", root, "-fail", "q", "waiting"}, true},
