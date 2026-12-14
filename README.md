@@ -387,16 +387,16 @@ bin/ontology -d <저널> count context page 'run.settled=merged'     # 병합된
 - 링크는 한 번만 건넌다(`'run.step.ok=0'`은 오류). 링크로 이어지지 않은 종류, 모르는 종류, 그 종류에 없는 속성도 오류로 끝난다.
 - `count`의 열 자리와 `-stat`에는 쓰지 않는다. 이어진 객체가 하나도 없는 것은 파생 속성(`'runs=0'`)으로 고른다.
 
-### 결과가 있으면 종료 코드 2
+### 결과가 있으면 종료 코드 3
 
-`-fail`을 주면 `list`와 `count`가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 2로 끝난다. 없으면 0이다. cron이나 스크립트가 "있으면 알림"을 종료 코드로 고른다.
+`-fail`을 주면 `list`와 `count`가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. 없으면 0이다. cron이나 스크립트가 "있으면 알림"을 종료 코드로 고른다.
 
 ```sh
-bin/ontology -C ~/projects -fail q waiting; echo $?     # 기다리는 검토 요청이 있으면 표를 찍고 2
-bin/ontology -C ~/projects -fail q stale > stale.txt; [ $? -eq 2 ] && mail -s stale me < stale.txt  # 3일 넘게 기다린 것이 있을 때만 보냄
+bin/ontology -C ~/projects -fail q waiting; echo $?     # 기다리는 검토 요청이 있으면 표를 찍고 3
+bin/ontology -C ~/projects -fail q stale > stale.txt; [ $? -eq 3 ] && mail -s stale me < stale.txt  # 3일 넘게 기다린 것이 있을 때만 보냄
 ```
 
-- 오류는 지금처럼 종료 코드 1이고 표준 오류에 `오류:` 줄을 쓴다. 결과가 있음(2)은 표준 오류에 아무것도 쓰지 않는다.
+- 오류는 지금처럼 종료 코드 1이고 표준 오류에 `오류:` 줄을 쓴다. 결과가 있음(3)은 표준 오류에 아무것도 쓰지 않는다. 2는 쓰지 않는다. Go 런타임이 panic이나 치명 오류로 끝낼 때의 종료 코드라 "도구가 죽음"과 섞이지 않게 3을 쓴다.
 - `list`는 객체가 하나 이상, `count`는 모든 줄의 `count` 합이 1 이상이면 결과가 있다. 0을 채운 줄만 있으면 없다.
 - `-C`는 모든 프로젝트를 합쳐 본다. `-json`, `-sum`, `-wide`, `-share`, `-stat`, `-ratio`, `-delta`와 함께 쓴다. 저장된 질의에는 옵션이 그대로 넘어간다.
 - 문턱(몇 건 넘으면)은 없다. 조건으로 고른 객체가 있는지만 본다.

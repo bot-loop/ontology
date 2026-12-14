@@ -62,20 +62,21 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
 -csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 두고, =, +, -, @, 탭, CR로 시작하는 글자 값 앞에는 '를 붙인다.
--fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 2로 끝난다. 오류는 1이다.
-  -fail q waiting  기다리는 검토 요청이 있으면 2`
+-fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. 오류는 1이다.
+  -fail q waiting  기다리는 검토 요청이 있으면 3`
 
-// errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 2로 바꾼다.
+// errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 3으로 바꾼다.
 var errFound = errors.New("결과가 있습니다 (-fail)")
 
-// exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 2, 그 밖의 오류는 1이다.
+// exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 3, 그 밖의 오류는 1이다.
+// 3은 Go 런타임이 panic과 치명 오류(stack overflow)로 끝낼 때의 2와 겹치지 않는 수다. cron이 "결과 있음"과 "도구가 죽음"을 가른다.
 // errFound가 쓰기 오류와 묶이면 1이다. 표를 다 쓰지 못했기 때문이다.
 func exitCode(err error) int {
 	switch err {
 	case nil:
 		return 0
 	case errFound:
-		return 2
+		return 3
 	}
 	return 1
 }
@@ -211,7 +212,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	ratio := fs.String("ratio", "", "count에서 줄마다 이 조건에도 맞는 객체의 수와 count에 대한 백분율을 낸다")
 	delta := fs.Bool("delta", false, "날, 주, 달로 묶은 count에서 줄마다 앞 묶음의 수를 뺀 값을 낸다")
 	asCSV := fs.Bool("csv", false, "list와 count의 표를 CSV로")
-	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 2로 끝난다")
+	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 3으로 끝난다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {

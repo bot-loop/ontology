@@ -2582,7 +2582,7 @@ func TestCountDelta(t *testing.T) {
 	}
 }
 
-// -fail은 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 errFound를 돌려준다. main은 이것을 종료 코드 2로 바꾼다.
+// -fail은 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 errFound를 돌려준다. main은 이것을 종료 코드 3으로 바꾼다. Go 런타임의 치명 오류(2)와 프로그램 오류(1)와 다른 수다.
 func TestFailWhenFound(t *testing.T) {
 	one := newJournal(t, journalDDL)
 	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published"))
@@ -2616,7 +2616,7 @@ func TestFailWhenFound(t *testing.T) {
 		if got := table(t, want...); out.String() != got {
 			t.Errorf("%v 출력 = %q, -fail 없이 = %q", c.args, out.String(), got)
 		}
-		if c.found && (!errors.Is(err, errFound) || exitCode(err) != 2) {
+		if c.found && (!errors.Is(err, errFound) || exitCode(err) != 3) {
 			t.Errorf("%v 오류 = %v, 종료 코드 = %d", c.args, err, exitCode(err))
 		}
 		if !c.found && err != nil {
