@@ -61,7 +61,7 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
 -delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
--csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 둔다.
+-csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 두고, =, +, -, @, 탭, CR로 시작하는 글자 값 앞에는 '를 붙인다.
 -fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 2로 끝난다. 오류는 1이다.
   -fail q waiting  기다리는 검토 요청이 있으면 2`
 
@@ -319,22 +319,35 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		return j.project + "\t"
 	}
-	// lead는 list와 count의 줄 앞에 붙는 프로젝트 칸이다.
-	lead := func(j journal) []string {
-		if j.project == "" {
-			return nil
-		}
-		return []string{j.project}
-	}
-	// row는 list와 count의 표 한 줄을 쓴다. 두 형식이 같은 칸 목록을 받는다. -csv는 값을 그대로 CSV로 쓴다.
-	// 탭 표는 raw(머리줄, key, project)를 그대로, cells만 oneLine을 거쳐 쓴다. v0.6의 탭 표와 같은 바이트다.
-	// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다.
 	var csvOut *csv.Writer
 	if *asCSV {
 		csvOut = csv.NewWriter(out)
 		// 오류로 끝나도 그때까지 쓴 줄을 남긴다. 탭 표와 같다.
 		defer csvOut.Flush()
 	}
+	// sheet는 o의 열 names에 든 values다. -csv에서는 글자 칸(시각 속성, 숫자 속성, 파생 속성이 아닌 칸)을 csvText로 바꾼다.
+	// 탭 표에서는 값 그대로다. 늘 새 슬라이스를 돌려준다.
+	sheet := func(o Object, names, values []string) []string {
+		if csvOut == nil {
+			return slices.Clone(values)
+		}
+		return csvText(values, func(i int) bool {
+			return !slices.Contains(o.Times, names[i]) && !slices.Contains(o.numeric(), names[i])
+		})
+	}
+	// lead는 list와 count의 줄 앞에 붙는 프로젝트 칸이다. 폴더 이름이라 글자 칸이다.
+	lead := func(j journal) []string {
+		if j.project == "" {
+			return nil
+		}
+		if csvOut != nil {
+			return csvText([]string{j.project}, func(int) bool { return true })
+		}
+		return []string{j.project}
+	}
+	// row는 list와 count의 표 한 줄을 쓴다. 두 형식이 같은 칸 목록을 받는다. -csv는 값을 CSV로 쓴다.
+	// 탭 표는 raw(머리줄, key, project)를 그대로, cells만 oneLine을 거쳐 쓴다. v0.6의 탭 표와 같은 바이트다.
+	// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다.
 	row := func(raw, cells []string) {
 		if csvOut != nil {
 			// 쓰기 오류는 csvOut.Error로 본다.
@@ -394,7 +407,8 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 						rows = append(rows, newObjectJSON(j, o, in))
 						continue
 					}
-					row(append(lead(j), in.Key), in.Values)
+					cells := sheet(o, o.Columns(), append([]string{in.Key}, in.Values...))
+					row(append(lead(j), cells[0]), cells[1:])
 				}
 				return err
 			})
@@ -413,6 +427,12 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		return foundOrNil(*fail, found)
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
 		columns := strings.Split(fs.Arg(2), ",")
+		o := schema.Objects[fs.Arg(1)]
+		// names는 열의 이름이다. started_at:week의 묶음 단위를 뗀다.
+		names := make([]string, len(columns))
+		for i, c := range columns {
+			names[i], _, _ = strings.Cut(c, ":")
+		}
 		var head []string
 		if *all != "" && !*sum {
 			head = []string{"project"}
@@ -448,7 +468,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			for i, t := range tallies {
 				switch {
 				case !*asJSON:
-					line := append(slices.Clone(t.Values), strconv.Itoa(t.Count))
+					line := append(sheet(o, names, t.Values), strconv.Itoa(t.Count))
 					if *stat != "" {
 						line = append(line, statCells(t)...)
 					}
@@ -520,10 +540,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				// 합은 나머지 열 바로 뒤, 값의 칸보다 앞이라서 값이 total이라는 글자여도 자리로 구별된다.
 				lay, total = shares, []string{"total"}
 			}
-			row(slices.Concat(head, columns[:len(columns)-1], total), heads)
+			last := len(columns) - 1
+			row(slices.Concat(head, columns[:last], total), sheet(o, slices.Repeat(names[last:], len(heads)), heads))
 			for _, c := range spreading {
 				for _, line := range lay(c.tallies, heads) {
-					row(lead(c.j), line)
+					row(lead(c.j), slices.Concat(sheet(o, names[:last], line[:last]), line[last:]))
 				}
 			}
 		}
@@ -710,6 +731,18 @@ func each(j journal, schema Schema, now time.Time, fn func(*Store) error) (err e
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 	return fn(store)
+}
+
+// csvText는 -csv의 글자 칸 values에서 =, +, -, @, 탭, CR로 시작하는 값 앞에 '를 붙인 사본이다. isText(i)가 거짓인 칸은 그대로다.
+// 스프레드시트가 그런 칸을 수식으로 읽어 저널에 적힌 글자(=HYPERLINK(...))가 실행되기 때문이다. OWASP CSV Injection의 권고다.
+func csvText(values []string, isText func(i int) bool) []string {
+	out := slices.Clone(values)
+	for i, v := range out {
+		if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) && isText(i) {
+			out[i] = "'" + v
+		}
+	}
+	return out
 }
 
 // oneLine은 표로 찍을 때 줄이 깨지지 않게 줄바꿈과 탭을 공백으로 바꾼다.

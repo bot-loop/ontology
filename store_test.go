@@ -3004,3 +3004,61 @@ func TestTabTableKeepsKeyAndProject(t *testing.T) {
 		}
 	}
 }
+
+// -csv는 글자 칸의 값이 =, +, -, @, 탭, CR로 시작하면 앞에 '를 붙여 스프레드시트가 수식으로 읽지 않게 한다.
+// 숫자 속성, 시각, count와 그 뒤의 칸(-stat, -ratio, -delta)은 그대로다. 탭 표는 바뀌지 않는다.
+func TestCSVEscapesFormulas(t *testing.T) {
+	db := newJournal(t, journalDDL+`UPDATE runs SET task_id = '=HYPERLINK("http://evil","x")', cause = '@SUM(1)', detail = '+cmd',
+		url = char(9)||'u', settled = char(13)||'s', merge_sha = '-m', attempts = -1 WHERE id = 1;`)
+	read := func(args ...string) [][]string {
+		t.Helper()
+		r := csv.NewReader(strings.NewReader(table(t, args...)))
+		r.FieldsPerRecord = -1
+		records, err := r.ReadAll()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return records
+	}
+	o := open(t, journalDDL).schema.Objects["run"]
+	cell := func(record []string, name string) string { return record[1+slices.Index(o.Properties, name)] }
+	got := read("-d", db, "-csv", "list", "run", "outcome=escalated")
+	for name, want := range map[string]string{
+		"task_id": `'=HYPERLINK("http://evil","x")`, "cause": "'@SUM(1)", "detail": "'+cmd", "url": "'\tu", "settled": "'\rs", "merge_sha": "'-m",
+		"attempts": "-1",
+	} {
+		if v := cell(got[1], name); v != want {
+			t.Errorf("list %s = %q, 원하는 것 %q", name, v, want)
+		}
+	}
+	if v := cell(got[1], "started_at"); v == "" || strings.HasPrefix(v, "'") {
+		t.Errorf("list started_at = %q", v)
+	}
+	if got := read("-d", db, "-csv", "list", "task", "title=hello 추가"); got[1][0] != `'=HYPERLINK("http://evil","x")` {
+		t.Errorf("list task의 key = %q", got[1])
+	}
+	for _, c := range []struct {
+		args []string
+		want [][]string
+	}{
+		{[]string{"count", "run", "cause"}, [][]string{{"cause", "count"}, {"", "2"}, {"'@SUM(1)", "1"}}},
+		{[]string{"count", "run", "attempts", "outcome=escalated"}, [][]string{{"attempts", "count"}, {"-1", "1"}}},
+		{[]string{"-wide", "count", "run", "outcome,cause", "outcome=escalated"}, [][]string{{"outcome", "'@SUM(1)"}, {"escalated", "1"}}},
+		{[]string{"-stat", "attempts", "count", "run", "cause", "outcome=escalated"}, [][]string{{"cause", "count", "min", "median", "max", "total"}, {"'@SUM(1)", "1", "-1", "-1", "-1", "-1"}}},
+	} {
+		if got := read(append([]string{"-d", db, "-csv"}, c.args...)...); !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("-csv %v = %q", c.args, got)
+		}
+	}
+	if got := table(t, "-d", db, "count", "run", "cause"); got != "cause\tcount\n\t2\n@SUM(1)\t1\n" {
+		t.Errorf("탭 표 = %q", got)
+	}
+
+	root := newProjects(t)
+	if err := os.Rename(filepath.Join(root, "beta"), filepath.Join(root, "=p")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("-C", root, "-csv", "count", "run", "task_id", "task_id=T-2"); !slices.EqualFunc(got, [][]string{{"project", "task_id", "count"}, {"'=p", "T-2", "1"}, {"alpha", "T-2", "1"}}, slices.Equal) {
+		t.Errorf("-C -csv = %q", got)
+	}
+}
