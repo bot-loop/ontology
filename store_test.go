@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -2828,6 +2829,83 @@ func TestLoadSchemaRejectsBadActions(t *testing.T) {
 	} {
 		if _, err := LoadSchema(writeSchema(t, head+actions)); err == nil || !strings.Contains(err.Error(), "액션 ") {
 			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+}
+
+// actLines는 act 출력에서 머리줄을 뺀 줄마다 command 칸(마지막 칸)을 돌려준다.
+func actLines(out string) []string {
+	_, after, _ := strings.Cut(out, "\n")
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSuffix(after, "\n"), "\n") {
+		if line != "" {
+			lines = append(lines, line[strings.LastIndex(line, "\t")+1:])
+		}
+	}
+	return lines
+}
+
+// runSh는 script를 dir에서 sh로 돌리고 표시 파일 mark가 생겼는지 돌려준다. sh가 문법 오류로 끝나도 표시 파일만 본다.
+func runSh(t *testing.T, dir, mark, script string, stdin string) bool {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	_ = cmd.Run()
+	_, err := os.Stat(mark)
+	_ = os.Remove(mark)
+	return err == nil
+}
+
+// 자리표시자는 따옴표 밖의 자리에만 둔다. shellQuote가 붙인 작은따옴표가 틀의 따옴표와 짝을 이뤄 값이 따옴표 밖으로 나오기 때문이다.
+// 틀이 거부되지 않으면 실제 sh로 돌려 값 안의 명령이 실행되는지(표시 파일이 생기는지)도 본다.
+func TestLoadSchemaRejectsQuotedPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "mark")
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = 'a b''$(touch "+mark+")''' WHERE id = 1;"+
+		"UPDATE runs SET task_id = 'x;touch "+mark+"' WHERE id = 2;")
+	head := "objects:\n  run: {table: runs, key: id, properties: [task_id, outcome]}\nactions:\n" +
+		"  - {name: a, description: 가, on: run, when: ['outcome!=zzz'], command: %s}\n"
+	for _, command := range []string{
+		`'echo "{task_id}"'`,
+		`"echo '{task_id}'"`,
+		`'echo "x {task_id} y"'`,
+		"'echo `{task_id}`'",
+		`'echo $({task_id})'`,
+		`'echo $(echo "a)" {task_id})'`,
+		`'echo ${task_id}'`,
+		`'echo \{task_id}'`,
+	} {
+		path := writeSchema(t, fmt.Sprintf(head, command))
+		_, err := LoadSchema(path)
+		if err != nil && strings.Contains(err.Error(), "액션 a: ") && strings.Contains(err.Error(), "{task_id}") {
+			continue
+		}
+		t.Errorf("%s: 오류 = %v", command, err)
+		if err != nil {
+			continue
+		}
+		var out bytes.Buffer
+		if err := run([]string{"-s", path, "-d", db, "act", "a"}, &out, testNow); err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range actLines(out.String()) {
+			if runSh(t, dir, mark, line, "") {
+				t.Errorf("%s: sh가 값 안의 명령을 실행함: %s", command, line)
+			}
+		}
+	}
+
+	// 따옴표 밖의 자리, = 뒤, 따옴표를 닫은 뒤, 이스케이프한 따옴표 뒤, 닫힌 $(...) 뒤는 받는다.
+	for _, command := range []string{
+		`'echo {task_id}'`,
+		`'echo --id={task_id} "다음" {outcome}'`,
+		`"echo 'a)' {task_id}"`,
+		`'echo \"{task_id}'`,
+		`'echo $(date) {task_id}'`,
+	} {
+		if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, command))); err != nil {
+			t.Errorf("%s: 오류 = %v", command, err)
 		}
 	}
 }

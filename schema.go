@@ -125,7 +125,51 @@ func (a Action) validate(s Schema) error {
 			return fmt.Errorf("command의 %s: 자리표시자는 %s의 key나 속성(%s)입니다", b, a.On, strings.Join(o.Columns(), ", "))
 		}
 	}
+	if p := quotedPlaceholder(a.Command); p != "" {
+		return fmt.Errorf("command의 %s: 자리표시자를 따옴표, 백틱, $( 안이나 $, \\ 바로 뒤에 두지 않습니다. 값을 감싸는 따옴표는 act가 붙입니다", p)
+	}
 	return nil
+}
+
+// quotedPlaceholder는 command에서 따옴표 밖의 한 낱말 자리에 있지 않은 첫 자리표시자다. 없으면 빈 글자다.
+// shellQuote는 값을 작은따옴표로 감싸므로 틀의 따옴표 안에 들어가면 두 따옴표가 짝을 이뤄 값이 따옴표 밖으로 나온다.
+// 백틱과 $( 안은 값이 명령으로 실행되고, $ 뒤는 변수 이름, \ 뒤는 shellQuote의 여는 따옴표가 글자가 된다.
+func quotedPlaceholder(command string) string {
+	var quote byte // 열린 ', ", ` 하나. 없으면 0
+	depth := 0     // 닫히지 않은 $(의 수
+	for i := 0; i < len(command); i++ {
+		if m := placeholder.FindStringIndex(command[i:]); m != nil && m[0] == 0 {
+			if quote != 0 || depth > 0 || (i > 0 && strings.ContainsRune(`$\`, rune(command[i-1]))) {
+				return command[i : i+m[1]]
+			}
+			i += m[1] - 1
+			continue
+		}
+		c := command[i]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\':
+			// 다음 글자는 이스케이프된다. 다음이 자리표시자이면 위에서 거부하도록 건너뛰지 않는다.
+			if i+1 < len(command) && command[i+1] != '{' {
+				i++
+			}
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"' || c == '`':
+			quote = c
+		case c == '$' && i+1 < len(command) && command[i+1] == '(':
+			depth++
+			i++
+		case c == ')' && depth > 0:
+			depth--
+		}
+	}
+	return ""
 }
 
 // Fill은 객체 하나로 채운 명령 줄이다. 값은 shellQuote로 감싼다.
