@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-fail] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
                                     스키마가 읽지 않는 열과 times에 없는 _at 정수 열은 알림: 줄로 알리고 종료 코드는 그대로
   types                             객체 종류, 속성 설명, 링크 (저널 없이도 된다)
@@ -55,7 +55,24 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!='  주마다 병합된 실행 가운데 되돌림이 확인된 비율
 -delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
--json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
+-json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
+-fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 2로 끝난다. 오류는 1이다.
+  -fail q waiting  기다리는 검토 요청이 있으면 2`
+
+// errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 2로 바꾼다.
+var errFound = errors.New("결과가 있습니다 (-fail)")
+
+// exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 2, 그 밖의 오류는 1이다.
+// errFound가 쓰기 오류와 묶이면 1이다. 표를 다 쓰지 못했기 때문이다.
+func exitCode(err error) int {
+	switch err {
+	case nil:
+		return 0
+	case errFound:
+		return 2
+	}
+	return 1
+}
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
 type objectJSON struct {
@@ -184,6 +201,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
 	ratio := fs.String("ratio", "", "count에서 줄마다 이 조건에도 맞는 객체의 수와 count에 대한 백분율을 낸다")
 	delta := fs.Bool("delta", false, "날, 주, 달로 묶은 count에서 줄마다 앞 묶음의 수를 뺀 값을 낸다")
+	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 2로 끝난다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
@@ -216,6 +234,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *delta && (fs.Arg(0) != "count" || !strings.Contains(fs.Arg(2), ":") || *asJSON || *wide || *share || *stat != "" || *ratio != "") {
 		return errors.New("-delta는 날, 주, 달로 묶은 열이 있는 count의 표에만 씁니다 (-json, -wide, -share, -stat, -ratio와 함께 쓰지 않습니다)")
+	}
+	if *fail && fs.Arg(0) != "list" && fs.Arg(0) != "count" {
+		return errors.New("-fail은 list와 count에만 씁니다")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -298,9 +319,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			fmt.Fprintln(out, header)
 		}
 		rows := []objectJSON{}
+		found := 0
 		for _, j := range targets {
 			err := each(j, schema, now, func(store *Store) error {
 				items, err := store.List(fs.Arg(1), fs.Args()[2:]...)
+				found += len(items)
 				for _, in := range items {
 					if *asJSON {
 						rows = append(rows, newObjectJSON(j, o, in))
@@ -315,9 +338,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			}
 		}
 		if *asJSON {
-			return writeJSON(out, rows)
+			if err := writeJSON(out, rows); err != nil {
+				return err
+			}
 		}
-		return nil
+		return foundOrNil(*fail, found)
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
 		columns := strings.Split(fs.Arg(2), ",")
 		lead := ""
@@ -378,6 +403,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			}
 		}
 		var summed Counted
+		found := 0
 		for _, j := range targets {
 			err := each(j, schema, now, func(store *Store) error {
 				measure := func() (Counted, error) { return store.Measure(fs.Arg(1), fs.Arg(2), *stat, fs.Args()[3:]...) }
@@ -387,6 +413,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				counted, err := measure()
 				if err != nil {
 					return err
+				}
+				for _, t := range counted.tallies {
+					found += t.Count
 				}
 				if *sum {
 					summed.Add(counted)
@@ -404,7 +433,10 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			emit(journal{}, summed)
 		}
 		if *asJSON {
-			return writeJSON(out, rows)
+			if err := writeJSON(out, rows); err != nil {
+				return err
+			}
+			return foundOrNil(*fail, found)
 		}
 		if spreads {
 			var heads []string
@@ -427,7 +459,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				}
 			}
 		}
-		return nil
+		return foundOrNil(*fail, found)
 	case fs.NArg() == 3 && fs.Arg(0) == "show":
 		if *all != "" {
 			return errors.New("show는 -d로 저널 하나를 정해서 씁니다")
@@ -459,6 +491,14 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		fs.Usage()
 		return fmt.Errorf("명령 %q를 모릅니다", strings.Join(fs.Args(), " "))
 	}
+}
+
+// foundOrNil은 -fail을 주었고 객체가 하나라도 있으면 errFound다.
+func foundOrNil(fail bool, found int) error {
+	if fail && found > 0 {
+		return errFound
+	}
+	return nil
 }
 
 // runQuery는 저장된 질의를 다룬다. 이름이 없으면 질의마다 이름, 설명, 인자를 한 줄로 찍는다.
@@ -510,8 +550,9 @@ func main() {
 	if _, werr := os.Stdout.Write(out.Bytes()); werr != nil {
 		err = errors.Join(err, werr)
 	}
-	if err != nil {
+	code := exitCode(err)
+	if code == 1 {
 		fmt.Fprintln(os.Stderr, "오류:", err)
-		os.Exit(1)
 	}
+	os.Exit(code)
 }
