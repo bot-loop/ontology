@@ -520,6 +520,24 @@ bin/ontology -C ~/projects q escalated     # 8. 이번 주에 사람에게 넘�
 bin/ontology -C ~/projects q causes        # 9. 실행이 멈춘 원인별 수
 ```
 
+`report`는 `schema.yaml`의 저장된 질의 모두를 이 순서로 한 번에 돌린다. 질의마다 `# 이름: 설명` 한 줄 뒤에 `q <이름>`과 같은 표가 나오고 질의 사이는 빈 줄 하나다.
+
+```
+$ bin/ontology -C ~/projects report
+# results: 주마다 결과별 실행 수
+started_at:week	escalated	published
+2026-11-16	0	1
+...
+
+# merge-rate: 결말이 난 검토 요청의 병합률
+settled_at:week	total	closed	merged
+...
+```
+
+- 매개변수는 모두 기본값이다. 기간을 바꾸려면 그 질의를 `q <이름> since=8w`로 따로 돌린다.
+- 질의 하나가 오류로 끝나면 거기서 멈추고 `질의 <이름>: `이 붙은 오류와 종료 코드 1로 끝난다. 그때까지의 표는 남는다.
+- `-C`로만 쓴다. 저장된 질의 대부분이 `-sum`이라 `-d`로는 첫 질의에서 끝난다. `-s`와 `-C` 밖의 옵션은 오류로 끝난다.
+
 각 질의가 도는 명령은 아래와 같다(`-C ~/projects` 뒤에 붙는 인자).
 
 | 이름 | 인자 |
