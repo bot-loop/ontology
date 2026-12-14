@@ -6,7 +6,8 @@
 -- 만든 방법:
 --   git -C ~/Desktop/software-factory worktree add --detach ~/.cache/wt-sf112 <커밋>
 --   아래 프로그램을 ~/.cache/wt-sf112/zz-dumpddl/main.go로 두고 (팩토리의 internal 패키지라 그 모듈 안에서만 빌드된다)
---   cd ~/.cache/wt-sf112 && go run ./zz-dumpddl /tmp/x.db > <이 저장소>/testdata/factory-journal.sql
+--   cd ~/.cache/wt-sf112 && go run ./zz-dumpddl "$(mktemp -d)/journal.db" > <이 저장소>/testdata/factory-journal.sql
+--   (매번 새 파일이어야 한다. 있던 파일이면 빈 파일에 만든 정의 대신 그 파일의 정의가 찍힌다)
 --   이 머리 주석을 다시 붙이고 git -C ~/Desktop/software-factory worktree remove --force ~/.cache/wt-sf112
 -- 갱신: 팩토리를 올릴 때 새 커밋으로 다시 뽑는다. go test가 실패하면 schema.yaml(또는 store_test.go의 journalDDL)을 고친다.
 --

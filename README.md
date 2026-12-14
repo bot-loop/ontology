@@ -524,31 +524,41 @@ go-style.md	2
 
 #### llm-wiki 규범 점검의 입력
 
-llm-wiki의 `python3 tools/lint.py --unused-norms <파일>`(승인했는데 지시에 들어가지 않은 규범)과 `--norm-effect <파일>`(규범이 들어간 실행과 빠진 실행의 결과 비교)은 저널에 있는 기록을 입력으로 받는다. 저널이 있는 호스트에서 아래로 두 파일을 만들어 위키 작업 폴더로 옮긴다. llm-wiki처럼 `norms`를 문맥 폴더(`memory.dir`)로 두면 `page`가 곧 규범 파일 이름이다.
+llm-wiki의 `python3 tools/lint.py --unused-norms <파일>`(승인했는데 지시에 들어가지 않은 규범)과 `--norm-effect <파일>`(규범이 들어간 실행과 빠진 실행의 결과 비교)은 저널에 있는 기록을 입력으로 받는다. 저널이 있는 호스트의 ontology 저장소에서(`schema.yaml`을 상대 경로로 읽는다) 아래로 두 파일을 만든다. llm-wiki처럼 `norms`를 문맥 폴더(`memory.dir`)로 두면 `page`가 곧 규범 파일 이름이다.
 
 ```sh
-# --unused-norms: 한 줄에 규범 파일 이름 하나. since와 --since-days는 같은 기간
-bin/ontology -C ~/projects q used-pages since=90d | tail -n +2 | cut -f1 > used.txt
-python3 tools/lint.py --unused-norms used.txt --since-days 90
+# --unused-norms: 한 줄에 규범 파일 이름 하나. since와 아래 --since-days는 같은 기간
+bin/ontology -C ~/projects q used-pages since=90d > used.tsv && tail -n +2 used.tsv | cut -f1 > used.txt
 
 # --norm-effect: 실행마다 문맥에 오른 페이지 한 줄씩의 TSV(project, run_id, page, dropped, outcome, attempts)
 bin/ontology -C ~/projects list run 'outcome!=' 'attempts>=1' 'started_at>=90d' > runs.txt
 bin/ontology -C ~/projects list context 'started_at>=90d' > pages.txt
 awk -F'\t' -v OFS='\t' '
-FNR == 1 { split("", c); for (i = 1; i <= NF; i++) c[$i] = i; if (NR != FNR) print "project", "run_id", "page", "dropped", "outcome", "attempts"; next }
+FNR == 1 {
+  split("", c); for (i = 1; i <= NF; i++) c[$i] = i
+  n = split(NR == FNR ? "project key outcome attempts" : "project run_id page dropped", need, " ")
+  for (i = 1; i <= n; i++) if (!(need[i] in c)) { print FILENAME ": 머리줄에 " need[i] " 열이 없습니다" | "cat 1>&2"; exit 1 }
+  if (NR != FNR) print "project", "run_id", "page", "dropped", "outcome", "attempts"; next
+}
 NR == FNR { run[$c["project"] FS $c["key"]] = $c["outcome"] OFS $c["attempts"]; next }
 ($c["project"] FS $c["run_id"]) in run { print $c["project"], $c["run_id"], $c["page"], $c["dropped"], run[$c["project"] FS $c["run_id"]] }
 ' runs.txt pages.txt > effect.tsv
+```
+
+`used.txt`와 `effect.tsv`를 위키 작업 폴더로 옮긴 뒤 그 폴더에서 돌린다.
+
+```sh
+python3 tools/lint.py --unused-norms used.txt --since-days 90
 python3 tools/lint.py --norm-effect effect.tsv
 ```
 
-- `used-pages`는 저장된 질의다(`-sum count context page dropped=0 'started_at>={since}'`, 기본 90일). `count`의 첫 칸이 이름 목록이라 머리줄과 수 칸만 잘라 낸다.
-- `--norm-effect`의 TSV는 문맥 페이지의 `page`, `dropped`와 그 실행의 `outcome`, `attempts`를 한 줄에 둔다. `list`는 한 종류의 속성만 내므로 두 목록을 `project`와 실행 key로 잇는다. llm-wiki가 다른 열을 허용해서 `project`, `run_id`는 그대로 둔다. 열 이름으로 칸을 찾으므로 스키마에 속성이 늘어도 그대로 돈다.
+- `used-pages`는 저장된 질의다(`-sum count context page dropped=0 'started_at>={since}'`, 기본 90일). `count`의 첫 칸이 이름 목록이라 머리줄과 수 칸만 잘라 낸다. `used.tsv`를 거치는 것은 ontology가 실패하면(`-C` 경로 오타 등) 0이 아닌 종료 코드로 멈추게 하려는 것이다. 파이프로 바로 이으면 종료 코드가 `cut`의 것이라 빈 `used.txt`가 생기고, lint가 승인한 규범을 모두 "사용 기록에 없음"으로 적는다.
+- `--norm-effect`의 TSV는 문맥 페이지의 `page`, `dropped`와 그 실행의 `outcome`, `attempts`를 한 줄에 둔다. `list`는 한 종류의 속성만 내므로 두 목록을 `project`와 실행 key로 잇는다. llm-wiki가 다른 열을 허용해서 `project`, `run_id`는 그대로 둔다. 열 이름으로 칸을 찾으므로 스키마에 속성이 늘어도 그대로 돈다. 찾는 열 이름이 머리줄에 없으면(속성 이름이 바뀜, 앞 명령이 실패해 파일이 빔) 표준 오류에 적고 1로 끝난다. 이 확인이 없으면 macOS awk는 멈추지만 gawk, mawk, busybox awk는 머리줄만 있는 TSV를 내고 lint가 0으로 끝난다.
 - 끝나지 않은 실행(빈 `outcome`, 시도 0)은 `'outcome!='`, `'attempts>=1'`로 뺀다. llm-wiki가 그런 행을 읽지 못한 행으로 보고 1로 끝나기 때문이다.
-- 탭 표는 값 안의 탭과 줄바꿈을 공백으로 바꾸므로 TSV의 칸이 밀리지 않는다. `-C`로만 쓴다. `-d`의 표에는 `project` 칸이 없다.
+- 탭 표는 값 안의 탭과 줄바꿈을 공백으로 바꾸므로 TSV의 칸이 밀리지 않는다. 그 대신 탭이나 줄바꿈이 든 `page`(`리뷰<탭>규칙.md`)는 공백으로 바뀐 이름(`리뷰 규칙.md`)과 구별되지 않아 사용 기록과 효과 비교에 섞이고, `used-pages`에는 같은 이름 줄이 둘 찍힌다. `-C`로만 쓴다. `-d`의 표에는 `project` 칸이 없다.
 - `--norm-effect` 쪽을 저장된 질의로 두지 않은 것은 `report`가 모든 저장된 질의를 돌려 90일치 목록이 주간 보고에 섞이기 때문이다.
 
-(2026-12-14에 `testdata/factory-journal.sql`로 만든 프로젝트 둘의 저널과 llm-wiki `origin/99-orphan-links`의 `tools/lint.py`로 돌려 보았다: `--unused-norms`가 기록에 없는 규범 하나를 적고 1, `--norm-effect`가 규범마다 「판단 불가」 한 줄을 적고 0으로 끝났다. 실제로 팩토리를 돌린 저널로는 아직 해 보지 않았다)
+(2026-12-14에 `testdata/factory-journal.sql`로 만든 프로젝트 둘의 저널과 llm-wiki `origin/99-orphan-links`의 `tools/lint.py`로 돌려 보았다: `--unused-norms`가 기록에 없는 규범 하나를 적고 1, `--norm-effect`가 규범마다 「판단 불가」 한 줄을 적고 0으로 끝났다. 실제로 팩토리를 돌린 저널로는 아직 해 보지 않았다. 같은 날 #106의 명령으로 llm-wiki `origin/101-raw-secrets` 사본에서 다시 돌려 같은 결과를 얻었다. `-C` 경로가 틀리면 1로 끝나고 `used.txt`가 생기지 않았고, awk는 macOS awk, GNU Awk 5.3.2, mawk, busybox awk에서 열 이름이 없을 때 1로 끝났다)
 
 ## 액션 제안
 
