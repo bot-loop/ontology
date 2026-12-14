@@ -661,7 +661,10 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 					if j.project != "" {
 						where = fmt.Sprintf("프로젝트 %q, ", j.project)
 					}
-					fmt.Fprintf(notices, "알림: 액션 %s: %s%s %q: %s 건너뜁니다\n", a.Name, where, a.On, in.Key, why)
+					// 알림을 쓰지 못하면 건너뛴 사실이 사라지므로 오류로 끝낸다.
+					if _, werr := fmt.Fprintf(notices, "알림: 액션 %s: %s%s %q: %s 건너뜁니다\n", a.Name, where, a.On, in.Key, why); werr != nil {
+						return errors.Join(err, werr)
+					}
 					continue
 				}
 				lead := ""

@@ -3140,3 +3140,26 @@ func TestShellQuoteSingleCharacters(t *testing.T) {
 		}
 	}
 }
+
+// failWriter는 쓰기마다 오류를 내는 표준 오류 자리다.
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("쓰기 실패") }
+
+// act가 건너뛴 객체의 알림을 쓰지 못하면 그 사실이 사라지므로 오류(종료 코드 1)로 끝난다.
+func TestActFailsWhenNoticeIsLost(t *testing.T) {
+	saved := notices
+	notices = failWriter{}
+	t.Cleanup(func() { notices = saved })
+	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [task_id, outcome]}\nactions:\n"+
+		"  - {name: a, description: 가, on: run, when: ['outcome!=zzz'], command: 'factory run {task_id}'}\n")
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = '--help' WHERE id = 1;")
+	err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "쓰기 실패") || exitCode(err) != 1 {
+		t.Errorf("오류 = %v", err)
+	}
+	captureNotices(t)
+	if err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), testNow); err != nil {
+		t.Errorf("알림을 쓸 수 있을 때의 오류 = %v", err)
+	}
+}
