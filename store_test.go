@@ -2960,3 +2960,19 @@ func TestActSkipsControlCharacters(t *testing.T) {
 		t.Errorf("project 알림 = %q", got.String())
 	}
 }
+
+// 채울 값이 -로 시작하면 따옴표로 감싸도 명령이 옵션으로 읽으므로 act가 그 객체를 건너뛰고 알린다.
+// key는 명령 틀에 쓰지 않으면 -로 시작해도 그대로 낸다. 값 가운데의 -는 그대로다.
+func TestActSkipsDashValues(t *testing.T) {
+	path := writeSchema(t, "objects:\n  task: {table: runs, key: task_id, properties: [title, outcome]}\nactions:\n"+
+		"  - {name: a, description: 가, on: task, when: ['outcome!=zzz'], command: 'factory note {title}'}\n")
+	db := newJournal(t, journalDDL+"UPDATE runs SET title = '--help' WHERE task_id = 'T-1';"+
+		"UPDATE runs SET task_id = '-k', title = 'a-b' WHERE id = 3;")
+	got := captureNotices(t)
+	if out, want := table(t, "-s", path, "-d", db, "act", "a"), "key\tcommand\n-k\tfactory note a-b\n"; out != want {
+		t.Errorf("act = %q", out)
+	}
+	if want := "알림: 액션 a: task \"T-1\": {title}의 값이 -로 시작해 건너뜁니다\n"; got.String() != want {
+		t.Errorf("알림 = %q", got.String())
+	}
+}

@@ -662,6 +662,7 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 
 // skipped는 act가 이 객체의 명령 줄을 내지 않는 까닭이다. 없으면 빈 글자다.
 // key, project, 채울 값에 제어 문자(탭, 줄바꿈 등)가 들면 표의 칸이 밀리거나 줄이 나뉘어 cut이나 awk로 고른 칸이 값 안의 글자가 된다.
+// 채울 값이 -로 시작하면 shellQuote로 감싸도 명령이 옵션으로 읽는다.
 func skipped(a Action, o Object, project string, in Instance) string {
 	control := func(v string) bool { return strings.ContainsFunc(v, unicode.IsControl) }
 	switch {
@@ -671,8 +672,12 @@ func skipped(a Action, o Object, project string, in Instance) string {
 		return "key에 제어 문자가 있어"
 	}
 	for _, m := range placeholder.FindAllStringSubmatch(a.Command, -1) {
-		if control(in.value(o, m[1])) {
+		v := in.value(o, m[1])
+		if control(v) {
 			return m[0] + "의 값에 제어 문자가 있어"
+		}
+		if strings.HasPrefix(v, "-") {
+			return m[0] + "의 값이 -로 시작해"
 		}
 	}
 	return ""
