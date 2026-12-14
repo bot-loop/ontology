@@ -218,6 +218,12 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	// 빈 -ratio는 주지 않은 것과 구별한다. 셸 변수가 빈 채로 넘어가면 비율 없는 count가 성공으로 끝나기 때문이다.
+	emptyRatio := false
+	fs.Visit(func(f *flag.Flag) { emptyRatio = emptyRatio || (f.Name == "ratio" && strings.TrimSpace(*ratio) == "") })
+	if emptyRatio {
+		return errors.New("-ratio에 조건을 적습니다 (예: -ratio 'reverted_at!=')")
+	}
 	schema, err := LoadSchema(*schemaPath)
 	if err != nil {
 		return err

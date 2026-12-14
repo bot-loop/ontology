@@ -3097,3 +3097,18 @@ func TestQueryRejectsFail(t *testing.T) {
 		t.Errorf("opt=-fail 오류 = %v", err)
 	}
 }
+
+// -ratio에 빈 조건을 주면 사용법 오류다. 셸 변수가 빈 채로 넘어간 스크립트가 비율 없는 count를 받고 성공으로 끝나지 않게 한다.
+func TestRatioRejectsEmptyCondition(t *testing.T) {
+	db := newJournal(t, journalDDL)
+	for _, args := range [][]string{
+		{"-d", db, "-ratio", "", "count", "run", "outcome"},
+		{"-d", db, "-ratio=", "count", "run", "outcome"},
+	} {
+		var out bytes.Buffer
+		err := run(args, &out, testNow)
+		if err == nil || !strings.Contains(err.Error(), "-ratio") || exitCode(err) != 1 || out.Len() != 0 {
+			t.Errorf("%v 오류 = %v, 출력 = %q", args, err, out.String())
+		}
+	}
+}

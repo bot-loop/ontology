@@ -224,6 +224,7 @@ settled_at:week	count	match	ratio
 - 조건은 하나다. 둘 이상을 함께 걸려면 `schema.yaml`의 조건 묶음(`-ratio @stale`)을 쓴다. 링크 조건, 파생 속성, 계산 속성도 된다.
 - `-ratio`의 시각 조건은 0을 채울 구간을 바꾸지 않는다. 구간은 명령의 조건이 정한다.
 - 백분율은 `-share`처럼 정수로 반올림하고 `%`를 붙인다. `count`가 0인 줄은 `match`가 0이고 `ratio`는 빈 칸이다.
+- 빈 조건(`-ratio ''`, 셸 변수가 빈 채로 넘어간 경우)은 오류로 끝나고 종료 코드는 1이다.
 - `-C -sum`은 프로젝트마다 센 `count`와 `match`를 더한 뒤 비율을 낸다.
 - `count`가 아닌 명령, `-json`, `-wide`, `-share`, `-stat`과 함께 주면 오류로 끝난다. 다른 도구는 `-json`의 `count`와 조건을 더한 `-json`의 `count`로 나눈다.
 
