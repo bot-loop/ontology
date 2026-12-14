@@ -3062,3 +3062,22 @@ func TestCSVEscapesFormulas(t *testing.T) {
 		t.Errorf("-C -csv = %q", got)
 	}
 }
+
+// 저장된 질의의 인자에 report를 넣지 않는다. report가 그 질의를 다시 돌려 끝없이 되부르다 스택이 넘쳐 종료 코드 2로 죽기 때문이다.
+// 매개변수로 펼친 인자도 같다.
+func TestQueryRejectsReport(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	for name, queries := range map[string]string{
+		"report":     "  - {name: loop, description: 가, args: [report]}\n",
+		"기본값 report": "  - {name: loop, description: 가, params: {cmd: report}, args: ['{cmd}']}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, head+queries)); err == nil || !strings.Contains(err.Error(), "질의 loop: ") || !strings.Contains(err.Error(), "report") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {cmd: list}, args: ['{cmd}', run]}\n")
+	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "cmd=report"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "질의 pick") || !strings.Contains(err.Error(), "report") {
+		t.Errorf("cmd=report 오류 = %v", err)
+	}
+}

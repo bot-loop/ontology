@@ -240,11 +240,15 @@ func (q Query) validate() error {
 	return nil
 }
 
-// allowedArg는 질의의 인자 하나가 저널과 스키마를 고르는 옵션(-d, -C, -s)이나 q가 아닌지 본다. q는 질의가 질의를 부르는 재귀가 된다.
+// allowedArg는 질의의 인자 하나가 저널과 스키마를 고르는 옵션(-d, -C, -s)이나 q, report가 아닌지 본다.
+// q와 report는 질의가 질의를 부르는 재귀가 된다. report는 그 질의를 다시 돌려 스택이 넘칠 때까지 되부른다.
 func allowedArg(a string) error {
 	flagName, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
 	if a == "q" || (strings.HasPrefix(a, "-") && slices.Contains([]string{"d", "C", "s"}, flagName)) {
 		return fmt.Errorf("%q: -d, -C, -s, q는 질의의 인자에 넣지 않습니다", a)
+	}
+	if a == "report" {
+		return fmt.Errorf("%q: report는 저장된 질의를 모두 돌리므로 질의의 인자에 넣지 않습니다", a)
 	}
 	return nil
 }
