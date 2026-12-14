@@ -2520,3 +2520,61 @@ UPDATE runs SET settled = 'merged', merge_sha = 'm2', merged_at = %d, reverted_a
 		t.Errorf("q revert-rate = %q, 손으로 친 명령 = %q", got, typed)
 	}
 }
+
+// -delta는 날, 주, 달로 묶은 count의 줄마다 앞 묶음의 count를 뺀 값을 낸다. 다른 열이 있으면 그 값마다 따로 뺀다.
+func TestCountDelta(t *testing.T) {
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 published"))
+	one := newJournal(t, journalDDL)
+	running := newJournal(t, weeksDDL("2026-12-08T10:00 published", "2026-12-09T09:00 "))
+	root := newProjects(t)
+	for name, ddl := range map[string]string{
+		"alpha": weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 published"),
+		"beta":  weeksDDL("2026-11-25T10:00 escalated"),
+	} {
+		if err := os.Rename(newJournal(t, ddl), filepath.Join(root, name, ".factory", "journal.db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		// 첫 묶음은 빈 칸이다. 0을 채운 묶음은 0과의 차이다.
+		{[]string{"-d", weeks, "-delta", "count", "run", "started_at:week", "started_at>=2w"},
+			"started_at:week\tcount\tdelta\n2026-11-23\t1\t\n2026-11-30\t0\t-1\n2026-12-07\t2\t2\n"},
+		{[]string{"-d", weeks, "-delta", "count", "run", "started_at:week,outcome", "started_at>=2w"},
+			"started_at:week\toutcome\tcount\tdelta\n2026-11-23\tescalated\t0\t\n2026-11-23\tpublished\t1\t\n" +
+				"2026-11-30\tescalated\t0\t0\n2026-11-30\tpublished\t0\t-1\n2026-12-07\tescalated\t1\t1\n2026-12-07\tpublished\t1\t1\n"},
+		{[]string{"-d", weeks, "-delta", "count", "run", "outcome,started_at:week", "started_at>=2w"},
+			"outcome\tstarted_at:week\tcount\tdelta\nescalated\t2026-11-23\t0\t\nescalated\t2026-11-30\t0\t0\nescalated\t2026-12-07\t1\t1\n" +
+				"published\t2026-11-23\t1\t\npublished\t2026-11-30\t0\t-1\npublished\t2026-12-07\t1\t1\n"},
+		// 묶은 칸이 빈 줄(끝나지 않은 실행)은 빈 칸이다.
+		{[]string{"-d", running, "-delta", "count", "run", "ended_at:day"},
+			"ended_at:day\tcount\tdelta\n\t1\t\n2026-12-08\t1\t\n2026-12-09\t0\t-1\n"},
+		{[]string{"-C", root, "-delta", "count", "run", "started_at:week", "started_at>=2w"},
+			"project\tstarted_at:week\tcount\tdelta\nalpha\t2026-11-23\t1\t\nalpha\t2026-11-30\t0\t-1\nalpha\t2026-12-07\t1\t1\n" +
+				"beta\t2026-11-23\t1\t\nbeta\t2026-11-30\t0\t-1\nbeta\t2026-12-07\t0\t0\n"},
+		{[]string{"-C", root, "-sum", "-delta", "count", "run", "started_at:week", "started_at>=2w"},
+			"started_at:week\tcount\tdelta\n2026-11-23\t2\t\n2026-11-30\t0\t-2\n2026-12-07\t1\t1\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	for _, bad := range [][]string{
+		{"-d", one, "-delta", "count", "run", "outcome"},
+		{"-d", one, "-delta", "list", "run"},
+		{"-d", one, "-delta", "-json", "count", "run", "started_at:week"},
+		{"-d", one, "-delta", "-wide", "count", "run", "started_at:week,outcome"},
+		{"-d", one, "-delta", "-share", "count", "run", "started_at:week,outcome"},
+		{"-d", one, "-delta", "-stat", "attempts", "count", "run", "started_at:week"},
+		{"-d", one, "-delta", "-ratio", "outcome=published", "count", "run", "started_at:week"},
+	} {
+		err := run(bad, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "-delta는 날, 주, 달로 묶은 열이 있는 count의 표에만 씁니다") {
+			t.Errorf("%v 오류 = %v", bad[2:], err)
+		}
+	}
+}

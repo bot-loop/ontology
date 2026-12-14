@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
                                     스키마가 읽지 않는 열과 times에 없는 _at 정수 열은 알림: 줄로 알리고 종료 코드는 그대로
   types                             객체 종류, 속성 설명, 링크 (저널 없이도 된다)
@@ -53,6 +53,8 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -stat settled_at-ended_at:h count run settled_at:week settled=merged  주마다 병합된 검토 요청이 올린 뒤 기다린 시간
 -ratio <조건>을 주면 count가 줄마다 count 뒤에 그 조건에도 맞는 객체의 수(match)와 count에 대한 백분율(ratio)을 낸다. 분자와 분모의 조건이 다른 비율이다.
   -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!='  주마다 병합된 실행 가운데 되돌림이 확인된 비율
+-delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
+  -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -181,6 +183,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
 	ratio := fs.String("ratio", "", "count에서 줄마다 이 조건에도 맞는 객체의 수와 count에 대한 백분율을 낸다")
+	delta := fs.Bool("delta", false, "날, 주, 달로 묶은 count에서 줄마다 앞 묶음의 수를 뺀 값을 낸다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
@@ -210,6 +213,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *ratio != "" && (fs.Arg(0) != "count" || *asJSON || *wide || *share || *stat != "") {
 		return errors.New("-ratio는 count의 표에만 씁니다 (-json, -wide, -share, -stat과 함께 쓰지 않습니다)")
+	}
+	if *delta && (fs.Arg(0) != "count" || !strings.Contains(fs.Arg(2), ":") || *asJSON || *wide || *share || *stat != "" || *ratio != "") {
+		return errors.New("-delta는 날, 주, 달로 묶은 열이 있는 count의 표에만 씁니다 (-json, -wide, -share, -stat, -ratio와 함께 쓰지 않습니다)")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -327,6 +333,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			if *ratio != "" {
 				head += "\tmatch\tratio"
 			}
+			if *delta {
+				head += "\tdelta"
+			}
 			fmt.Fprintln(out, head)
 		}
 		rows := []any{}
@@ -341,7 +350,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				spreading = append(spreading, counts{j, counted.Tallies()})
 				return
 			}
-			for _, t := range counted.Tallies() {
+			tallies := counted.Tallies()
+			deltas := counted.Deltas(tallies)
+			for i, t := range tallies {
 				switch {
 				case !*asJSON:
 					line := append(slices.Clone(t.Values), strconv.Itoa(t.Count))
@@ -350,6 +361,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 					}
 					if *ratio != "" {
 						line = append(line, ratioCells(t)...)
+					}
+					if *delta {
+						line = append(line, deltas[i])
 					}
 					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine(line), "\t"))
 				case len(t.Values) == 1 && *stat != "":
