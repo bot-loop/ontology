@@ -3081,3 +3081,19 @@ func TestQueryRejectsReport(t *testing.T) {
 		t.Errorf("cmd=report 오류 = %v", err)
 	}
 }
+
+// -fail은 명령줄에서만 준다. 질의의 인자에 들면 report가 결과 있는 그 질의에서 멈추고 오류(1)로 끝나기 때문이다.
+func TestQueryRejectsFail(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	for _, arg := range []string{"-fail", "--fail", "-fail=true", "-fail=false"} {
+		_, err := LoadSchema(writeSchema(t, head+"  - {name: zfail, description: 가, args: ['"+arg+"', list, run]}\n"))
+		if err == nil || !strings.Contains(err.Error(), "질의 zfail: ") || !strings.Contains(err.Error(), "-fail") {
+			t.Errorf("%s: 오류 = %v", arg, err)
+		}
+	}
+	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {opt: -json}, args: ['{opt}', list, run]}\n")
+	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "opt=-fail"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "질의 pick") || exitCode(err) != 1 {
+		t.Errorf("opt=-fail 오류 = %v", err)
+	}
+}

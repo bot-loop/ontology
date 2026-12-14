@@ -250,6 +250,10 @@ func allowedArg(a string) error {
 	if a == "report" {
 		return fmt.Errorf("%q: report는 저장된 질의를 모두 돌리므로 질의의 인자에 넣지 않습니다", a)
 	}
+	// -fail은 부르는 사람이 정한다. 질의에 들면 report가 결과 있는 그 질의에서 멈춘다.
+	if strings.HasPrefix(a, "-") && flagName == "fail" {
+		return fmt.Errorf("%q: -fail은 명령줄에서만 주고 질의의 인자에 넣지 않습니다", a)
+	}
 	return nil
 }
 
