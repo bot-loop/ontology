@@ -2410,3 +2410,72 @@ func TestEverySavedQueryRuns(t *testing.T) {
 		}
 	}
 }
+
+// -ratio <조건>은 count의 줄마다 그 조건에도 맞는 객체의 수(match)와 count에 대한 백분율(ratio)을 낸다.
+func TestCountRatio(t *testing.T) {
+	one := newJournal(t, journalDDL)
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 published"))
+	root := newProjects(t)
+	head := "\tcount\tmatch\tratio\n"
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", one, "-ratio", "outcome=published", "count", "run", "task_id"}, "task_id" + head + "T-1\t2\t1\t50%\nT-2\t1\t0\t0%\n"},
+		// 객체가 없는 묶음은 count와 match가 0이고 ratio는 빈 칸이다.
+		{[]string{"-d", weeks, "-ratio", "outcome=published", "count", "run", "started_at:week", "started_at>=2w"},
+			"started_at:week" + head + "2026-11-23\t1\t1\t100%\n2026-11-30\t0\t0\t\n2026-12-07\t2\t1\t50%\n"},
+		// -ratio의 시각 조건은 0을 채울 구간을 바꾸지 않는다.
+		{[]string{"-d", weeks, "-ratio", "started_at>=0w", "count", "run", "started_at:week", "started_at>=2w"},
+			"started_at:week" + head + "2026-11-23\t1\t0\t0%\n2026-11-30\t0\t0\t\n2026-12-07\t2\t2\t100%\n"},
+		// 조건 묶음과 링크 조건도 받는다.
+		{[]string{"-d", one, "-ratio", "@waiting", "count", "run", "task_id"}, "task_id" + head + "T-1\t2\t1\t50%\nT-2\t1\t0\t0%\n"},
+		{[]string{"-d", one, "-ratio", "step.ok=0", "count", "run", "outcome"}, "outcome" + head + "\t1\t1\t100%\nescalated\t1\t0\t0%\npublished\t1\t0\t0%\n"},
+		// -sum은 match도 더한 뒤 비율을 낸다.
+		{[]string{"-C", root, "-sum", "-ratio", "outcome=published", "count", "run", "task_id"}, "task_id" + head + "T-1\t4\t2\t50%\nT-2\t2\t0\t0%\n"},
+		{[]string{"-C", root, "-ratio", "outcome=published", "count", "run", "task_id", "task_id=T-1"},
+			"project\ttask_id" + head + "alpha\tT-1\t2\t1\t50%\nbeta\tT-1\t2\t1\t50%\n"},
+		{[]string{"-d", one, "-ratio", "ok=1", "count", "step", "run_id,name"}, "run_id\tname" + head + "2\tagent\t1\t1\t100%\n2\tverify\t1\t1\t100%\n3\tagent\t1\t0\t0%\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	// match의 합은 두 조건을 함께 준 list의 줄 수와 같다.
+	store := open(t, journalDDL)
+	both, err := store.List("run", "outcome!=", "attempts<=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted, err := store.Ratio("run", "outcome", "attempts<=1", "outcome!=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	matched := 0
+	for _, tl := range counted.Tallies() {
+		matched += tl.Matches
+	}
+	if matched != len(both) || matched != 1 {
+		t.Errorf("match의 합 = %d, list = %d", matched, len(both))
+	}
+
+	for _, bad := range [][]string{
+		{"-d", one, "-ratio", "outcome=published", "list", "run"},
+		{"-d", one, "-ratio", "outcome=published", "-json", "count", "run", "outcome"},
+		{"-d", one, "-ratio", "outcome=published", "-wide", "count", "run", "task_id,outcome"},
+		{"-d", one, "-ratio", "outcome=published", "-share", "count", "run", "task_id,outcome"},
+		{"-d", one, "-ratio", "outcome=published", "-stat", "attempts", "count", "run", "outcome"},
+		{"-d", one, "-ratio", "nope=1", "count", "run", "outcome"},
+		{"-d", one, "-ratio", "@nope", "count", "run", "outcome"},
+	} {
+		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+			t.Errorf("%v에 오류가 없음", bad)
+		}
+	}
+	err = run([]string{"-d", one, "-ratio", "outcome=published", "list", "run"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "-ratio는 count의 표에만 씁니다") {
+		t.Errorf("list에 준 -ratio의 오류 = %v", err)
+	}
+}

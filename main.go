@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
                                     스키마가 읽지 않는 열과 times에 없는 _at 정수 열은 알림: 줄로 알리고 종료 코드는 그대로
   types                             객체 종류, 속성 설명, 링크 (저널 없이도 된다)
@@ -50,6 +51,8 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'  주마다 실행당 시도 수의 중앙값과 최대
 -stat settled_at-ended_at:h처럼 시각 속성 둘을 -로 잇고 단위(s, m, h, d)를 적으면 앞 시각에서 뒤 시각을 뺀 길이를 요약한다. 어느 한쪽이 빈 객체는 count에만 든다.
   -stat settled_at-ended_at:h count run settled_at:week settled=merged  주마다 병합된 검토 요청이 올린 뒤 기다린 시간
+-ratio <조건>을 주면 count가 줄마다 count 뒤에 그 조건에도 맞는 객체의 수(match)와 count에 대한 백분율(ratio)을 낸다. 분자와 분모의 조건이 다른 비율이다.
+  -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!='  주마다 병합된 실행 가운데 되돌림이 확인된 비율
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -120,6 +123,16 @@ func statCells(t Tally) []string {
 	return cells
 }
 
+// ratioCells는 -ratio를 준 count의 표에서 count 뒤에 붙는 두 칸, 곧 조건에도 맞는 수와 count에 대한 백분율이다.
+// 백분율은 -share처럼 정수로 반올림한다. count가 0인 묶음은 빈 칸이다.
+func ratioCells(t Tally) []string {
+	cell := ""
+	if t.Count > 0 {
+		cell = strconv.Itoa(int(math.Round(100*float64(t.Matches)/float64(t.Count)))) + "%"
+	}
+	return []string{strconv.Itoa(t.Matches), cell}
+}
+
 func writeJSON(out io.Writer, rows any) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
@@ -167,6 +180,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
 	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
+	ratio := fs.String("ratio", "", "count에서 줄마다 이 조건에도 맞는 객체의 수와 count에 대한 백분율을 낸다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
@@ -193,6 +207,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *stat != "" && (fs.Arg(0) != "count" || *wide || *share) {
 		return errors.New("-stat은 count에만 씁니다 (-wide, -share와 함께 쓰지 않습니다)")
+	}
+	if *ratio != "" && (fs.Arg(0) != "count" || *asJSON || *wide || *share || *stat != "") {
+		return errors.New("-ratio는 count의 표에만 씁니다 (-json, -wide, -share, -stat과 함께 쓰지 않습니다)")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -307,6 +324,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			if *stat != "" {
 				head += "\tmin\tmedian\tmax\ttotal"
 			}
+			if *ratio != "" {
+				head += "\tmatch\tratio"
+			}
 			fmt.Fprintln(out, head)
 		}
 		rows := []any{}
@@ -328,6 +348,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 					if *stat != "" {
 						line = append(line, statCells(t)...)
 					}
+					if *ratio != "" {
+						line = append(line, ratioCells(t)...)
+					}
 					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine(line), "\t"))
 				case len(t.Values) == 1 && *stat != "":
 					rows = append(rows, tallyStatJSON{tallyJSON{j.project, t.Values[0], t.Count}, newStatJSON(t)})
@@ -343,7 +366,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		var summed Counted
 		for _, j := range targets {
 			err := each(j, schema, now, func(store *Store) error {
-				counted, err := store.Measure(fs.Arg(1), fs.Arg(2), *stat, fs.Args()[3:]...)
+				measure := func() (Counted, error) { return store.Measure(fs.Arg(1), fs.Arg(2), *stat, fs.Args()[3:]...) }
+				if *ratio != "" {
+					measure = func() (Counted, error) { return store.Ratio(fs.Arg(1), fs.Arg(2), *ratio, fs.Args()[3:]...) }
+				}
+				counted, err := measure()
 				if err != nil {
 					return err
 				}
