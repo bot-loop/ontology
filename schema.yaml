@@ -127,3 +127,10 @@ queries:
     description: DORA 변경 실패율 근사. 되돌림을 지켜본 병합 가운데 되돌린 비율을 병합한 주마다
     params: {since: 4w}
     args: [-sum, -ratio, 'reverted_at!=', count, run, 'merged_at:week', 'merge_sha!=', 'merged_at>={since}']
+# 액션. ontology act <이름>은 when에 맞는 객체마다 command의 {이름}을 그 값으로 채운 줄을 찍기만 한다. 실행은 사람이 한다.
+actions:
+  - name: retry-usage-limit
+    description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서
+    on: run
+    when: [outcome=escalated, cause=usage_limit]
+    command: factory run {task_id}

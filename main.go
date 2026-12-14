@@ -27,6 +27,8 @@ const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wid
   count <종류> <열>[,<열> ...] [조건 ...]  조건에 맞는 객체를 열의 값별로 센 수. 많은 값부터
   show <종류> <key>                 객체 하나의 속성과, 링크로 이어진 객체 (-d만)
   q [<이름> [매개변수=값 ...]]       스키마의 queries에 저장된 질의. 이름 없이 주면 목록 (저널 없이도 된다)
+  act [<이름> [조건 ...]]             스키마의 actions에 적은 액션. 조건에 맞는 객체마다 채운 명령 줄을 찍기만 하고 실행하지 않는다
+                                    이름 없이 주면 목록 (저널 없이도 된다)
   report                            저장된 질의 모두를 기본 매개변수로 차례로. 질의마다 "# 이름: 설명" 줄 뒤에 표 (-C만)
 
 조건은 속성=값, 또는 시각 속성과 숫자 속성을 >= <= > <로 견주는 'started_at>=2026-12-01', 'attempts>=2'다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
@@ -217,6 +219,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if fs.Arg(0) == "q" {
 		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], out, now)
+	}
+	if fs.Arg(0) == "act" {
+		return runAct(schema, fs, *dbPath, *all, out, now)
 	}
 	if fs.Arg(0) == "report" {
 		var others []string
@@ -585,6 +590,62 @@ func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, now time.T
 		return err
 	}
 	return run(slices.Concat(flags, expanded), out, now)
+}
+
+// runAct는 액션을 다룬다. 이름이 없으면 액션마다 이름, 종류, 설명, 조건, 명령 틀을 한 줄로 찍는다.
+// 이름이 있으면 그 액션의 조건과 덧붙인 조건에 모두 맞는 객체마다 key와 채운 명령 줄을 찍는다. 명령은 실행하지 않는다.
+func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buffer, now time.Time) error {
+	var others []string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != "s" && f.Name != "d" && f.Name != "C" {
+			others = append(others, "-"+f.Name)
+		}
+	})
+	if len(others) > 0 {
+		return fmt.Errorf("act에는 -s, -d, -C만 씁니다 (%s)", strings.Join(others, ", "))
+	}
+	if fs.NArg() == 1 {
+		for _, a := range schema.Actions {
+			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", a.Name, a.On, a.Description, strings.Join(a.When, " "), a.Command)
+		}
+		return nil
+	}
+	i := slices.IndexFunc(schema.Actions, func(a Action) bool { return a.Name == fs.Arg(1) })
+	if i < 0 {
+		names := make([]string, len(schema.Actions))
+		for j, a := range schema.Actions {
+			names[j] = a.Name
+		}
+		return fmt.Errorf("액션 %q가 없습니다 (%s)", fs.Arg(1), strings.Join(names, ", "))
+	}
+	a := schema.Actions[i]
+	targets, err := journals(dbPath, all)
+	if err != nil {
+		return err
+	}
+	header := "key\tcommand"
+	if all != "" {
+		header = "project\t" + header
+	}
+	fmt.Fprintln(out, header)
+	o := schema.Objects[a.On]
+	for _, j := range targets {
+		err := each(j, schema, now, func(store *Store) error {
+			items, err := store.List(a.On, slices.Concat(a.When, fs.Args()[2:])...)
+			for _, in := range items {
+				lead := ""
+				if j.project != "" {
+					lead = j.project + "\t"
+				}
+				fmt.Fprintln(out, lead+in.Key+"\t"+a.Fill(o, in))
+			}
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", j.path, err)
+		}
+	}
+	return nil
 }
 
 // runReport는 저장된 질의마다 "# 이름: 설명" 줄을 찍고 기본 매개변수로 q <이름>처럼 돌린다. 질의 사이에 빈 줄 하나를 둔다.
