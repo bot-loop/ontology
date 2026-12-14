@@ -407,7 +407,7 @@ bin/ontology -C ~/projects -fail q stale > stale.txt; [ $? -eq 3 ] && mail -s st
 
 ### 다른 도구가 받아 쓰기
 
-`-json`을 명령 앞에 주면 `list`, `show`, `count`가 표 대신 JSON 배열 하나를 낸다. 결과가 없으면 `[]`다.
+`-json`을 명령 앞에 주면 `list`, `show`, `count`가 표 대신 JSON 배열 하나를 낸다. 결과가 없으면 `[]`다. `types`, `q`, `act`는 아래에 따로 적는다.
 
 ```
 $ bin/ontology -json -C ~/projects count step name ok=0
@@ -437,6 +437,27 @@ $ bin/ontology -json -d <저널> show run 3
 - 속성 값은 숫자와 시각도 표에 찍히는 것과 같은 문자열이다. 다만 표와 달리 값 안의 줄바꿈과 탭을 그대로 둔다. `count`의 `count`만 숫자다.
 - 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다. 표준 오류에는 `오류:` 줄과 사용법 대신 `{"error":"<메시지>"}` 한 줄만 쓴다. 메시지는 `-json` 없이 낼 오류와 같은 글이다. `-json`보다 앞에 적은 옵션이 틀리면 파서가 `-json`을 읽기 전이라 사람용 오류다.
 - 종료 코드는 `-json`이어도 같다. 오류 1, `-fail`의 결과 있음 3(표준 오류는 비어 있음), 그 밖 0이다.
+
+`types`와 이름 없이 부른 `q`, `act`도 `-json`을 받는다. 저널 없이 정의를 JSON 배열로 낸다. 에이전트가 README를 읽지 않고 쓸 수 있는 종류, 속성, 조건 묶음, 저장된 질의, 액션의 이름을 안다.
+
+```
+$ bin/ontology -json types     (run 원소만 줄여 적음)
+[
+  {"type": "run", "table": "runs", "key": "id", "properties": ["task_id", "outcome", ...], "times": [...], "numbers": ["attempts", "cost_micros"],
+   "descriptions": {"attempts": "그 실행의 시도 수", ...}, "segments": {"waiting": ["outcome=published", "settled_at="], ...},
+   "derived": [{"name": "verify_tries", "of": "step", "agg": "max", "property": "attempt", "where": ["name=verify"]}, ...],
+   "durations": {"review_h": "settled_at-ended_at:h", ...}, "links": [{"name": "task", "column": "task_id", "to": "task"}]},
+  ...
+]
+$ bin/ontology -json q
+[{"name": "results", "description": "주마다 결과별 실행 수", "params": {"since": "4w"}, "args": ["-sum", "-wide", "count", ...]}, ...]
+$ bin/ontology -json act
+[{"name": "retry-usage-limit", "description": "...", "on": "run", "when": ["outcome=escalated", "cause=usage_limit"], "command": "factory run {task_id}"}]
+```
+
+- `types`의 원소는 종류마다 하나이고 `types`와 같은 순서다. `links`는 그 종류에서 나가는 링크라서 모든 링크가 한 번씩 나온다.
+- 키는 늘 있다. 빈 목록은 `[]`, 빈 사전은 `{}`, 없는 `property`는 `""`다.
+- `q <이름>`에 준 `-json`은 그 질의의 명령으로 넘어간다(`-json q waiting`은 `list`의 JSON). `act <이름>`에는 `-json`을 쓰지 않는다.
 
 `-json`의 모양에는 판 번호가 있다. `ontology -json version`이 스키마와 저널 없이 그 번호를 낸다.
 
