@@ -2479,3 +2479,44 @@ func TestCountRatio(t *testing.T) {
 		t.Errorf("list에 준 -ratio의 오류 = %v", err)
 	}
 }
+
+// 저장된 질의 revert-rate는 되돌림을 지켜본 병합(merge_sha가 있는 실행)을 병합한 주로 묶고 그 가운데 되돌린 비율을 낸다.
+// 병합이 기간 앞이면 되돌린 때가 기간 안이어도 들지 않는다.
+func TestRevertRateQuery(t *testing.T) {
+	root := newProjects(t)
+	at := func(s string) int64 {
+		v, err := time.ParseInLocation("2006-01-02T15:04", s, time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.UnixMilli()
+	}
+	for name, update := range map[string]string{
+		"alpha": fmt.Sprintf(`UPDATE runs SET settled = 'merged', merge_sha = 'm1', merged_at = %d WHERE id = 1;
+UPDATE runs SET settled = 'merged', merge_sha = 'm2', merged_at = %d, reverted_at = %d WHERE id = 2;`,
+			at("2026-11-25T10:00"), at("2026-12-08T10:00"), at("2026-12-09T09:00")),
+		"beta": fmt.Sprintf(`UPDATE runs SET settled = 'merged', merged_at = %d WHERE id = 1;
+UPDATE runs SET settled = 'merged', merge_sha = 'm2', merged_at = %d, reverted_at = %d WHERE id = 2;`,
+			at("2026-11-26T10:00"), at("2026-10-01T10:00"), at("2026-12-08T10:00")),
+	} {
+		db, err := sql.Open("sqlite", filepath.Join(root, name, ".factory", "journal.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(update); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// beta의 실행 1은 merge_sha가 없어 분모에 들지 않고, 실행 2는 10월에 병합해 기간 앞이다.
+	want := "merged_at:week\tcount\tmatch\tratio\n2026-11-09\t0\t0\t\n2026-11-16\t0\t0\t\n2026-11-23\t1\t0\t0%\n2026-11-30\t0\t0\t\n2026-12-07\t1\t1\t100%\n"
+	if got := table(t, "-C", root, "q", "revert-rate"); got != want {
+		t.Errorf("q revert-rate = %q", got)
+	}
+	typed := table(t, "-C", root, "-sum", "-ratio", "reverted_at!=", "count", "run", "merged_at:week", "merge_sha!=", "merged_at>=4w")
+	if got := table(t, "-C", root, "q", "revert-rate"); got != typed {
+		t.Errorf("q revert-rate = %q, 손으로 친 명령 = %q", got, typed)
+	}
+}
