@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wid
   act [<이름> [조건 ...]]             스키마의 actions에 적은 액션. 조건에 맞는 객체마다 채운 명령 줄을 찍기만 하고 실행하지 않는다
                                     이름 없이 주면 목록 (저널 없이도 된다)
   report                            저장된 질의 모두를 기본 매개변수로 차례로. 질의마다 "# 이름: 설명" 줄 뒤에 표 (-C만)
+  version                           빌드 판과 -json 출력 모양의 판 번호(json_contract). 스키마와 저널 없이 된다
 
 조건은 속성=값, 또는 시각 속성과 숫자 속성을 >= <= > <로 견주는 'started_at>=2026-12-01', 'attempts>=2'다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
 속성!=값은 속성=값이 고르지 않는 객체 전부다. 값이 NULL인 객체도 들고, 'outcome!='는 결과가 있는 것이다. 'outcome!=escalated'는 사람에게 넘어가지 않은 실행이다.
@@ -60,13 +62,33 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!='  주마다 병합된 실행 가운데 되돌림이 확인된 비율
 -delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
--json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
+-json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다. 오류는 표준 오류에 {"error": "..."} 한 줄이다.
 -csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 두고, =, +, -, @, 탭, CR로 시작하는 글자 값 앞에는 '를 붙인다.
 -fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. -ratio와 함께면 match가 하나라도 있을 때다. 오류는 1이다.
   -fail q waiting  기다리는 검토 요청이 있으면 3`
 
 // errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 3으로 바꾼다.
 var errFound = errors.New("결과가 있습니다 (-fail)")
+
+// jsonContract는 README 「다른 도구가 받아 쓰기」에 적은 -json 출력 모양의 판이다. 키를 더하기만 하면 그대로 두고,
+// 키를 빼거나 이름, 형, 뜻을 바꾸면 올린다. version이 낸다.
+const jsonContract = 1
+
+// jsonError는 -json을 준 명령의 오류다. cli가 표준 오류에 {"error": ...} 한 줄로 쓴다.
+type jsonError struct{ err error }
+
+func (e jsonError) Error() string { return e.err.Error() }
+func (e jsonError) Unwrap() error { return e.err }
+
+// unlessJSON은 -json이면 버리고 아니면 표준 오류에 쓴다. 플래그 파서의 오류 줄이 오류 JSON 한 줄과 섞이지 않게 한다.
+type unlessJSON struct{ json *bool }
+
+func (w unlessJSON) Write(p []byte) (int, error) {
+	if *w.json {
+		return len(p), nil
+	}
+	return os.Stderr.Write(p)
+}
 
 // exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 3, 그 밖의 오류는 1이다.
 // 3은 Go 런타임이 panic과 치명 오류(stack overflow)로 끝낼 때의 2와 겹치지 않는 수다. cron이 "결과 있음"과 "도구가 죽음"을 가른다.
@@ -200,7 +222,7 @@ func journals(dbPath, all string) ([]journal, error) {
 
 // run은 명령 하나를 돌리고 결과를 out에 쓴다. 오류로 끝나도 그때까지 쓴 것은 out에 남는다.
 // now는 조건의 상대 시각을 세는 기준이다. -C의 모든 저널이 같은 기준을 쓴다.
-func run(args []string, out *bytes.Buffer, now time.Time) error {
+func run(args []string, out *bytes.Buffer, now time.Time) (err error) {
 	fs := flag.NewFlagSet("ontology", flag.ContinueOnError)
 	schemaPath := fs.String("s", "schema.yaml", "스키마 파일")
 	dbPath := fs.String("d", "", "software-factory의 저널 파일 (.factory/journal.db)")
@@ -214,9 +236,23 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	asCSV := fs.Bool("csv", false, "list와 count의 표를 CSV로")
 	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 3으로 끝난다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
-	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
+	fs.SetOutput(unlessJSON{asJSON})
+	fs.Usage = func() {
+		if !*asJSON {
+			fmt.Fprintln(os.Stderr, usage)
+		}
+	}
+	// 결과 있음(errFound)은 오류가 아니라서 감싸지 않는다. exitCode가 그대로 3으로 읽는다.
+	defer func() {
+		if *asJSON && err != nil && err != errFound {
+			err = jsonError{err}
+		}
+	}()
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if fs.Arg(0) == "version" {
+		return runVersion(fs, out)
 	}
 	// 빈 -ratio는 주지 않은 것과 구별한다. 셸 변수가 빈 채로 넘어가면 비율 없는 count가 성공으로 끝나기 때문이다.
 	emptyRatio := false
@@ -583,6 +619,36 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 }
 
+// runVersion은 빌드 판과 JSON 계약의 판 번호를 낸다. 스키마와 저널을 읽지 않는다.
+func runVersion(fs *flag.FlagSet, out *bytes.Buffer) error {
+	var others []string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != "s" && f.Name != "json" {
+			others = append(others, "-"+f.Name)
+		}
+	})
+	switch {
+	case len(others) > 0:
+		return fmt.Errorf("version에는 -json만 씁니다 (%s)", strings.Join(others, ", "))
+	case fs.NArg() > 1:
+		return errors.New("version은 인자를 받지 않습니다")
+	}
+	build := "(devel)"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		build = info.Main.Version
+	}
+	if fs.Lookup("json").Value.String() == "true" {
+		enc := json.NewEncoder(out)
+		enc.SetEscapeHTML(false)
+		return enc.Encode(struct {
+			Version  string `json:"version"`
+			Contract int    `json:"json_contract"`
+		}{build, jsonContract})
+	}
+	fmt.Fprintf(out, "ontology %s json_contract=%d\n", build, jsonContract)
+	return nil
+}
+
 // foundOrNil은 -fail을 주었고 객체가 하나라도 있으면 errFound다.
 func foundOrNil(fail bool, found int) error {
 	if fail && found > 0 {
@@ -755,15 +821,28 @@ func oneLine(values []string) []string {
 	return out
 }
 
-func main() {
+// cli는 명령 하나를 돌려 결과를 stdout에, 오류를 stderr에 쓰고 종료 코드를 돌려준다.
+func cli(args []string, stdout, stderr io.Writer, now time.Time) int {
 	var out bytes.Buffer
-	err := run(os.Args[1:], &out, time.Now())
-	if _, werr := os.Stdout.Write(out.Bytes()); werr != nil {
+	err := run(args, &out, now)
+	if _, werr := stdout.Write(out.Bytes()); werr != nil {
 		err = errors.Join(err, werr)
 	}
 	code := exitCode(err)
-	if code == 1 {
-		fmt.Fprintln(os.Stderr, "오류:", err)
+	if code != 1 {
+		return code
 	}
-	os.Exit(code)
+	// 표준 오류에 쓰지 못하면 알릴 곳이 없다. 종료 코드는 그대로 1이다.
+	if errors.As(err, new(jsonError)) {
+		enc := json.NewEncoder(stderr)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(map[string]string{"error": err.Error()})
+		return code
+	}
+	_, _ = fmt.Fprintln(stderr, "오류:", err)
+	return code
+}
+
+func main() {
+	os.Exit(cli(os.Args[1:], os.Stdout, os.Stderr, time.Now()))
 }
