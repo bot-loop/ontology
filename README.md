@@ -522,6 +522,34 @@ go-style.md	2
 - `context_pages` 표가 없는 저널(software-factory가 이 표를 적기 전에 만든 것)에서는 `check`가 `객체 context: ... no such table: context_pages`로 끝나고, 링크를 따라 이 표를 읽는 `show run`도 `no such table: context_pages`로 끝난다. 실행과 단계의 `list`와 `count`는 그대로 된다.
 - 표는 있고 `id`나 `started_at`이 없는 저널(software-factory PR #72 전의 정의)에서도 `check`가 `no such column`으로 끝난다. 그 PR 뒤의 팩토리로 열면 `started_at`은 0으로 생기지만 `id`는 생기지 않는다. 그런 운영 저널은 없다.
 
+#### llm-wiki 규범 점검의 입력
+
+llm-wiki의 `python3 tools/lint.py --unused-norms <파일>`(승인했는데 지시에 들어가지 않은 규범)과 `--norm-effect <파일>`(규범이 들어간 실행과 빠진 실행의 결과 비교)은 저널에 있는 기록을 입력으로 받는다. 저널이 있는 호스트에서 아래로 두 파일을 만들어 위키 작업 폴더로 옮긴다. llm-wiki처럼 `norms`를 문맥 폴더(`memory.dir`)로 두면 `page`가 곧 규범 파일 이름이다.
+
+```sh
+# --unused-norms: 한 줄에 규범 파일 이름 하나. since와 --since-days는 같은 기간
+bin/ontology -C ~/projects q used-pages since=90d | tail -n +2 | cut -f1 > used.txt
+python3 tools/lint.py --unused-norms used.txt --since-days 90
+
+# --norm-effect: 실행마다 문맥에 오른 페이지 한 줄씩의 TSV(project, run_id, page, dropped, outcome, attempts)
+bin/ontology -C ~/projects list run 'outcome!=' 'attempts>=1' 'started_at>=90d' > runs.txt
+bin/ontology -C ~/projects list context 'started_at>=90d' > pages.txt
+awk -F'\t' -v OFS='\t' '
+FNR == 1 { split("", c); for (i = 1; i <= NF; i++) c[$i] = i; if (NR != FNR) print "project", "run_id", "page", "dropped", "outcome", "attempts"; next }
+NR == FNR { run[$c["project"] FS $c["key"]] = $c["outcome"] OFS $c["attempts"]; next }
+($c["project"] FS $c["run_id"]) in run { print $c["project"], $c["run_id"], $c["page"], $c["dropped"], run[$c["project"] FS $c["run_id"]] }
+' runs.txt pages.txt > effect.tsv
+python3 tools/lint.py --norm-effect effect.tsv
+```
+
+- `used-pages`는 저장된 질의다(`-sum count context page dropped=0 'started_at>={since}'`, 기본 90일). `count`의 첫 칸이 이름 목록이라 머리줄과 수 칸만 잘라 낸다.
+- `--norm-effect`의 TSV는 문맥 페이지의 `page`, `dropped`와 그 실행의 `outcome`, `attempts`를 한 줄에 둔다. `list`는 한 종류의 속성만 내므로 두 목록을 `project`와 실행 key로 잇는다. llm-wiki가 다른 열을 허용해서 `project`, `run_id`는 그대로 둔다. 열 이름으로 칸을 찾으므로 스키마에 속성이 늘어도 그대로 돈다.
+- 끝나지 않은 실행(빈 `outcome`, 시도 0)은 `'outcome!='`, `'attempts>=1'`로 뺀다. llm-wiki가 그런 행을 읽지 못한 행으로 보고 1로 끝나기 때문이다.
+- 탭 표는 값 안의 탭과 줄바꿈을 공백으로 바꾸므로 TSV의 칸이 밀리지 않는다. `-C`로만 쓴다. `-d`의 표에는 `project` 칸이 없다.
+- `--norm-effect` 쪽을 저장된 질의로 두지 않은 것은 `report`가 모든 저장된 질의를 돌려 90일치 목록이 주간 보고에 섞이기 때문이다.
+
+(2026-12-14에 `testdata/factory-journal.sql`로 만든 프로젝트 둘의 저널과 llm-wiki `origin/99-orphan-links`의 `tools/lint.py`로 돌려 보았다: `--unused-norms`가 기록에 없는 규범 하나를 적고 1, `--norm-effect`가 규범마다 「판단 불가」 한 줄을 적고 0으로 끝났다. 실제로 팩토리를 돌린 저널로는 아직 해 보지 않았다)
+
 ## 액션 제안
 
 `schema.yaml`의 `actions`에 "어느 종류의 객체가 어떤 조건에 맞으면 어떤 명령을 낼지"를 적는다. `act <이름>`은 조건에 맞는 객체마다 명령 틀을 그 객체의 값으로 채운 줄을 찍기만 한다. 실행하지 않고 저널에도 쓰지 않는다.
