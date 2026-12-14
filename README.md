@@ -803,6 +803,8 @@ $ bin/ontology -d <저널> check
 
 main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, golangci-lint, `go test ./...`. golangci-lint는 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 돌린다. 나머지 셋은 `.factory.yaml`의 verify와 같다. CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌린다. 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대다. Go 버전은 `go.mod`에서 읽는다.
 
+`readme_test.go`는 이 README의 코드 블록에서 `bin/ontology `나 `$ bin/ontology `로 시작하는 줄을 모두 뽑아 테스트의 고정 저널(두 프로젝트)로 돌린다. `<저널>`, `<프로젝트>/.factory/journal.db`, `~/projects`는 그 저널과 폴더로 바뀌고 `|`, `;`, `>` 뒤는 돌리지 않는다. 오류 없이 끝나는지만 보고 출력은 견주지 않는다. 출력 예시는 실제 저널에서 다른 날에 찍은 것이다. 예시 줄은 작은따옴표로만 감싼다. 따옴표 밖의 `"`, `$`, `\`, 백틱은 테스트가 읽지 못해 실패한다.
+
 새 이슈의 양식은 `.github/ISSUE_TEMPLATE/agent-task.md`(구현 세션용 일감)에 있다. 이슈만 보고 구현하는 세션에게 주는 일감의 소제목 구성이다.
 
 ## 아직 없는 것
