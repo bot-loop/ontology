@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -2576,5 +2577,62 @@ func TestCountDelta(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "-delta는 날, 주, 달로 묶은 열이 있는 count의 표에만 씁니다") {
 			t.Errorf("%v 오류 = %v", bad[2:], err)
 		}
+	}
+}
+
+// -fail은 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 errFound를 돌려준다. main은 이것을 종료 코드 2로 바꾼다.
+func TestFailWhenFound(t *testing.T) {
+	one := newJournal(t, journalDDL)
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published"))
+	root := newProjects(t)
+
+	for _, c := range []struct {
+		args  []string
+		found bool
+	}{
+		{[]string{"-d", one, "-fail", "list", "run", "outcome=escalated"}, true},
+		{[]string{"-d", one, "-fail", "list", "run", "outcome=nope"}, false},
+		{[]string{"-d", one, "-fail", "count", "run", "outcome"}, true},
+		{[]string{"-d", one, "-fail", "count", "run", "outcome", "outcome=nope"}, false},
+		// 0을 채운 줄만 있으면 결과가 없다.
+		{[]string{"-d", weeks, "-fail", "count", "run", "started_at:week", "started_at>=0w"}, false},
+		{[]string{"-d", weeks, "-fail", "-delta", "count", "run", "started_at:week", "started_at>=4w"}, true},
+		{[]string{"-d", one, "-fail", "-json", "list", "run", "outcome=published"}, true},
+		{[]string{"-d", one, "-fail", "-wide", "count", "run", "task_id,outcome"}, true},
+		{[]string{"-d", one, "-fail", "-share", "count", "run", "task_id,outcome", "task_id=nope"}, false},
+		{[]string{"-d", one, "-fail", "-stat", "attempts", "count", "run", "outcome"}, true},
+		{[]string{"-d", one, "-fail", "-ratio", "outcome=published", "count", "run", "outcome"}, true},
+		{[]string{"-C", root, "-fail", "-sum", "count", "run", "outcome"}, true},
+		{[]string{"-C", root, "-fail", "list", "run", "outcome=nope"}, false},
+		{[]string{"-C", root, "-fail", "q", "waiting"}, true},
+		{[]string{"-C", root, "-fail", "q", "escalated"}, false},
+	} {
+		var out bytes.Buffer
+		err := run(c.args, &out, testNow)
+		want := c.args
+		want = slices.DeleteFunc(slices.Clone(want), func(a string) bool { return a == "-fail" })
+		if got := table(t, want...); out.String() != got {
+			t.Errorf("%v 출력 = %q, -fail 없이 = %q", c.args, out.String(), got)
+		}
+		if c.found && (!errors.Is(err, errFound) || exitCode(err) != 2) {
+			t.Errorf("%v 오류 = %v, 종료 코드 = %d", c.args, err, exitCode(err))
+		}
+		if !c.found && err != nil {
+			t.Errorf("%v 오류 = %v", c.args, err)
+		}
+	}
+
+	for _, bad := range [][]string{
+		{"-d", one, "-fail", "check"},
+		{"-fail", "types"},
+		{"-d", one, "-fail", "show", "run", "1"},
+	} {
+		err := run(bad, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "-fail은 list와 count에만 씁니다") || exitCode(err) != 1 {
+			t.Errorf("%v 오류 = %v", bad, err)
+		}
+	}
+	if exitCode(nil) != 0 || exitCode(errors.New("x")) != 1 || exitCode(errors.Join(errFound, errors.New("쓰기 실패"))) != 1 {
+		t.Error("exitCode가 성공 0, 오류 1을 지키지 않음")
 	}
 }
