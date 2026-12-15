@@ -188,7 +188,7 @@ func sinceMonday(t time.Time) int {
 	return (int(t.Weekday()) + 6) % 7
 }
 
-// filter는 조건 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼 것이다.
+// filter는 조건 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼 것이다. 묶을 값이 없는 식이면 arg가 nil이다.
 type filter struct {
 	expr string
 	arg  any
@@ -209,6 +209,13 @@ func condition(o Object, c string, now time.Time) (filter, error) {
 	}
 	name, op := c[:i], operators[j]
 	value := c[i+len(op):]
+	// 시각 속성에 값 없이 쓴 =와 !=는 표에 빈 칸으로 찍히는지를 본다. 저널은 없는 시각을 NULL로도 0으로도 적는다.
+	if value == "" && (op == "=" || op == "!=") && slices.Contains(o.Times, name) {
+		if op == "=" {
+			return filter{expr: "NULLIF(" + name + ", 0) IS NULL"}, nil
+		}
+		return filter{expr: "NULLIF(" + name + ", 0) IS NOT NULL"}, nil
+	}
 	switch op {
 	case "=":
 		return filter{expr: "CAST(" + name + " AS TEXT) = ?", arg: value}, nil
@@ -268,7 +275,9 @@ func (st *Store) list(o Object, conditions []string) ([]Instance, []filter, erro
 		}
 		filters = append(filters, f)
 		where = append(where, f.expr)
-		args = append(args, f.arg)
+		if f.arg != nil {
+			args = append(args, f.arg)
+		}
 	}
 	clause := ""
 	if len(where) > 0 {
