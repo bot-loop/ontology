@@ -426,7 +426,7 @@ go-style.md	2
 
 ## 한 주에 한 번 보는 것
 
-여러 저장소를 혼자 볼 때 한 주에 한 번 아래 여덟을 차례로 돌린다. 지표마다 표 하나가 나온다. 여덟은 `schema.yaml`의 `queries`에 저장된 질의이고 `bin/ontology q`가 이름, 설명, 실제로 도는 인자를 보여 준다. 기간은 매개변수 `since`이고 기본값 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
+여러 저장소를 혼자 볼 때 한 주에 한 번 아래 아홉을 차례로 돌린다. 지표마다 표 하나가 나온다. 아홉은 `schema.yaml`의 `queries`에 저장된 질의이고 `bin/ontology q`가 이름, 설명, 실제로 도는 인자를 보여 준다. 기간은 매개변수 `since`이고 기본값 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
 
 ```sh
 bin/ontology -C ~/projects q results       # 1. 주마다 결과별 실행 수
@@ -437,6 +437,7 @@ bin/ontology -C ~/projects q review-wait   # 5. 병합까지 기다린 시간
 bin/ontology -C ~/projects q waiting       # 6. 지금 기다리는 검토 요청
 bin/ontology -C ~/projects q stale         # 7. 3일 넘게 기다린 것
 bin/ontology -C ~/projects q escalated     # 8. 이번 주에 사람에게 넘어간 것
+bin/ontology -C ~/projects q causes        # 9. 실행이 멈춘 원인별 수
 ```
 
 각 질의가 도는 명령은 아래와 같다(`-C ~/projects` 뒤에 붙는 인자).
@@ -451,6 +452,7 @@ bin/ontology -C ~/projects q escalated     # 8. 이번 주에 사람에게 넘�
 | `waiting` | `list run @waiting` |
 | `stale` | `list run @stale` |
 | `escalated` | `list run outcome=escalated 'started_at>={since}'` (`since` 기본값 `0w`) |
+| `causes` | `-sum count run cause 'cause!=' 'started_at>={since}'` |
 
 둘째 질의는 그 주에 결말이 난 검토 요청 가운데 병합된 비율이다.
 
@@ -545,7 +547,7 @@ closed	1	24	24	24	24
 
 ### 아직 볼 수 없는 것
 
-- 병합 뒤 되돌림. 병합 뒤의 일은 저널에 적히지 않아 이 도구로 볼 수 없다.
+- 병합 뒤 되돌림의 비율. 되돌린 실행은 `reverted_at!=`로, 주마다의 수는 저장된 질의 `reverts`로 보지만 분모(`merge_sha`를 아는 병합)와 한 표로 나누지 못한다. 팩토리가 `limits.revert_watch_days`를 켠 GitHub 프로젝트에서만 적는다.
 - DORA의 배포 빈도와 복구 시간. 팩토리에는 배포와 장애 기록이 없다.
 - DORA의 변경 실패율. 결함 일감이 어느 병합된 실행을 고치는지 저널에 적히지 않는다. 재작업률과 구별하려면 그 링크가 필요하다.
 
@@ -572,11 +574,13 @@ links:
 ```
 $ bin/ontology types
 ...
-step	steps.id	run_id, attempt, name, ok, detail, cost_micros, turns, started_at, ended_at
+step	steps.id	run_id, attempt, name, ok, detail, cost_micros, turns, model, prompt_sha, started_at, ended_at
   attempt: 몇 번째 시도의 단계인지
   ok: 통과했으면 1, 실패했으면 0
   cost_micros: 비용. 미국 달러 × 1,000,000의 정수. 적기 전의 행은 0
   turns: 에이전트가 쓴 턴 수. 적기 전의 행은 0
+  model: 에이전트 단계의 모델 이름(여럿이면 이름순으로 쉼표로 이음). 모르면 빈 값
+  prompt_sha: 에이전트 단계 지시 글의 SHA-256 16진수
 ...
 ```
 

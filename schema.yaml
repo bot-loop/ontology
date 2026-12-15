@@ -11,8 +11,8 @@ objects:
   run:
     table: runs
     key: id
-    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, cost_micros, pushed_sha, merged_head, started_at, ended_at]
-    times: [settled_at, reminded_at, started_at, ended_at]
+    properties: [task_id, outcome, attempts, url, detail, bug, settled, settled_at, reminded_at, cost_micros, pushed_sha, merged_head, cause, base_sha, ci_sha, merge_sha, merged_at, reverted_at, started_at, ended_at]
+    times: [settled_at, reminded_at, merged_at, reverted_at, started_at, ended_at]
     numbers: [attempts, cost_micros]
     descriptions:
       outcome: published(검토 요청을 올림), escalated(사람 확인이 필요해 멈춤), 빈 값(아직 도는 실행)
@@ -24,6 +24,12 @@ objects:
       cost_micros: 비용. 미국 달러 × 1,000,000의 정수이고 그 실행의 단계 비용 합. 적기 전의 행은 0
       pushed_sha: 그 실행이 올린 커밋
       merged_head: 마지막으로 올린 커밋 그대로 병합됐으면 same, 사람 커밋이 더해진 뒤 병합됐으면 changed, 모르면 빈 값
+      cause: 실행이 멈춘 원인 코드(verify_exhausted, base_broken, no_change 등 팩토리 core.Cause 상수). 올라간 실행과 적기 전의 행은 빈 값
+      base_sha: 작업 폴더를 만든 origin/<base> 커밋
+      ci_sha: CI 재작업 실행이면 그 check가 돈 head 커밋. 아니면 빈 값
+      merge_sha: 병합을 확인할 때 적은 PR의 merge commit. GitHub 창구에서 revert_watch_days를 켰을 때만 적힘
+      merged_at: PR이 병합된 때(GitHub PR의 merged_at). merge_sha와 함께 적힘. 모르면 빈 값
+      reverted_at: 병합 뒤 base에서 되돌림 커밋을 확인한 때. 없으면 빈 값
     derived:
       - {name: steps, of: step, agg: count}
       - {name: failed_steps, of: step, agg: count, where: [ok=0]}
@@ -38,7 +44,7 @@ objects:
   step:
     table: steps
     key: id
-    properties: [run_id, attempt, name, ok, detail, cost_micros, turns, started_at, ended_at]
+    properties: [run_id, attempt, name, ok, detail, cost_micros, turns, model, prompt_sha, started_at, ended_at]
     times: [started_at, ended_at]
     numbers: [attempt, cost_micros, turns]
     descriptions:
@@ -46,6 +52,8 @@ objects:
       ok: 통과했으면 1, 실패했으면 0
       cost_micros: 비용. 미국 달러 × 1,000,000의 정수. 적기 전의 행은 0
       turns: 에이전트가 쓴 턴 수. 적기 전의 행은 0
+      model: 에이전트 단계의 모델 이름(여럿이면 이름순으로 쉼표로 이음). 모르면 빈 값
+      prompt_sha: 에이전트 단계 지시 글의 SHA-256 16진수
     durations:
       run_s: ended_at-started_at:s
   context:
@@ -107,3 +115,11 @@ queries:
     description: DORA 재작업률 근사. 병합된 실행 가운데 결함 일감(bug=1)의 비율
     params: {since: 4w}
     args: [-sum, -share, count, run, 'settled_at:week,bug', settled=merged, 'settled_at>={since}']
+  - name: causes
+    description: 원인이 적힌 닫힌 실행의 원인별 수
+    params: {since: 4w}
+    args: [-sum, count, run, cause, 'cause!=', 'started_at>={since}']
+  - name: reverts
+    description: 주마다 병합 뒤 되돌림이 확인된 실행 수
+    params: {since: 4w}
+    args: [-sum, count, run, 'reverted_at:week', 'reverted_at>={since}']
