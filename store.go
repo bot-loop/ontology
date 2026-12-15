@@ -295,6 +295,11 @@ func (s Schema) condition(typ string, c string, now time.Time) (filter, error) {
 	if i >= 0 {
 		j = slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })
 	}
+	if j >= 0 {
+		if expr, ok := o.Durations[c[:i]]; ok {
+			return durationFilter(o, c, expr, operators[j], c[i+len(operators[j]):])
+		}
+	}
 	if j < 0 || !slices.Contains(o.fields(), c[:i]) {
 		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.fields(), ", "), strings.Join(operators, ", "))
 	}
@@ -390,6 +395,25 @@ func (s Schema) filters(typ string, conditions []string, now time.Time) ([]filte
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// durationFilter는 계산 속성(두 시각의 차이)의 크기 비교 하나를 읽는다. 값은 정수나 소수다.
+// 차이는 -stat처럼 표에 찍히는 초 단위로 뺀다. 저널의 밀리초 시각은 양수라 1000으로 정수 나눗셈한 것이 찍히는 초와 같다.
+// 어느 한쪽 시각이 빈 객체는 어느 비교에도 맞지 않는다.
+func durationFilter(o Object, c, expr, op, value string) (filter, error) {
+	if op == "=" || op == "!=" {
+		return filter{}, fmt.Errorf("조건 %q: 계산 속성은 >=, <=, >, <로만 견줍니다", c)
+	}
+	n, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return filter{}, fmt.Errorf("조건 %q: 수 %q를 읽을 수 없습니다 (48이나 1.5 같은 수)", c, value)
+	}
+	later, earlier, size, err := span(o, expr)
+	if err != nil {
+		return filter{}, err
+	}
+	diff := "(NULLIF(" + later + ", 0) / 1000 - NULLIF(" + earlier + ", 0) / 1000) / " + strconv.FormatFloat(size.Seconds(), 'f', 1, 64)
+	return filter{expr: diff + " " + op + " ?", args: []any{n}}, nil
 }
 
 // conditionName은 조건에서 연산자 앞의 이름이다. 값에도 .이 들 수 있어 링크는 이 이름에서만 찾는다.
@@ -670,6 +694,20 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 // durations는 두 시각의 차이를 재는 단위다. d는 24시간이다. 기다린 길이는 흐른 시간이라 서머타임이 바뀐 날도 24시간으로 센다.
 var durations = map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}
 
+// span은 "<시각 속성>-<시각 속성>:<단위>"를 앞 시각, 뒤 시각, 단위의 길이로 나눈다. -stat과 스키마의 durations가 쓴다.
+func span(o Object, expr string) (later, earlier string, size time.Duration, err error) {
+	names, unit, _ := strings.Cut(expr, ":")
+	later, earlier, between := strings.Cut(names, "-")
+	if !between || !slices.Contains(o.Times, later) || !slices.Contains(o.Times, earlier) {
+		return "", "", 0, fmt.Errorf("%q를 읽을 수 없습니다 (시각 속성(%s) 둘을 -로 잇고 뒤에 :s, :m, :h, :d)", expr, strings.Join(o.Times, ", "))
+	}
+	size, known := durations[unit]
+	if !known {
+		return "", "", 0, fmt.Errorf("%q: 단위를 :s, :m, :h, :d 가운데 하나로 적습니다", expr)
+	}
+	return later, earlier, size, nil
+}
+
 // measure는 -stat의 값을 객체에서 요약할 수를 읽는 함수로 바꾼다. 읽는 함수는 값이 빈 객체에 ok 거짓을 돌려준다.
 func measure(o Object, stat string) (func(Instance) (float64, bool, error), error) {
 	if slices.Contains(o.numeric(), stat) {
@@ -683,17 +721,15 @@ func measure(o Object, stat string) (func(Instance) (float64, bool, error), erro
 			return m, err == nil, err
 		}, nil
 	}
-	names, unit, hasUnit := strings.Cut(stat, ":")
-	later, earlier, between := strings.Cut(names, "-")
-	if !between && !hasUnit {
+	if expr, ok := o.Durations[stat]; ok {
+		stat = expr
+	}
+	if !strings.ContainsAny(stat, "-:") {
 		return nil, fmt.Errorf("-stat은 숫자 속성(%s)에만 씁니다. 두 시각의 차이는 settled_at-ended_at:h처럼 적습니다", strings.Join(o.Numbers, ", "))
 	}
-	if !between || !slices.Contains(o.Times, later) || !slices.Contains(o.Times, earlier) {
-		return nil, fmt.Errorf("-stat %q를 읽을 수 없습니다 (시각 속성(%s) 둘을 -로 잇고 뒤에 :s, :m, :h, :d)", stat, strings.Join(o.Times, ", "))
-	}
-	size, known := durations[unit]
-	if !known {
-		return nil, fmt.Errorf("-stat %q: 단위를 :s, :m, :h, :d 가운데 하나로 적습니다", stat)
+	later, earlier, size, err := span(o, stat)
+	if err != nil {
+		return nil, fmt.Errorf("-stat %w", err)
 	}
 	// 속성 값은 표에 찍히는 초 단위의 글자다. 가리키는 때로 되돌려 뺀다. 어느 한쪽이 빈 객체는 요약에서 빠진다.
 	return func(in Instance) (float64, bool, error) {

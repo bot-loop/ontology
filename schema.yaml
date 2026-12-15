@@ -28,6 +28,10 @@ objects:
       - {name: steps, of: step, agg: count}
       - {name: failed_steps, of: step, agg: count, where: [ok=0]}
       - {name: verify_tries, of: step, agg: max, property: attempt, where: [name=verify]}
+    durations:
+      run_m: ended_at-started_at:m
+      review_h: settled_at-ended_at:h
+      lead_h: settled_at-started_at:h
   step:
     table: steps
     key: id
@@ -39,6 +43,8 @@ objects:
       ok: 통과했으면 1, 실패했으면 0
       cost_micros: 비용. 미국 달러 × 1,000,000의 정수. 적기 전의 행은 0
       turns: 에이전트가 쓴 턴 수. 적기 전의 행은 0
+    durations:
+      run_s: ended_at-started_at:s
   context:
     table: context_pages
     key: id

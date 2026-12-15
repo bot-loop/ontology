@@ -22,6 +22,9 @@ type Object struct {
 	// Descriptions는 key와 속성의 뜻을 적은 한 줄 글이다. 단위가 있는 속성은 단위를 이 글에 적는다.
 	Descriptions map[string]string `yaml:"descriptions"`
 	Derived      []Derived         `yaml:"derived"`
+	// Durations는 같은 객체의 두 시각의 차이에 붙인 이름이다. 값은 -stat과 같은 "settled_at-ended_at:h"다.
+	// 크기 비교 조건과 -stat에 쓴다.
+	Durations map[string]string `yaml:"durations"`
 }
 
 // Columns는 표의 열인 이름, 곧 key와 속성이다. 이 이름만 SQL에 열 이름으로 들어간다.
@@ -118,8 +121,16 @@ func (s Schema) validate() error {
 				return fmt.Errorf("객체 %s: numbers의 %q는 properties에 있고 times에 없어야 합니다", name, n)
 			}
 		}
+		for d, expr := range o.Durations {
+			if !ident.MatchString(d) || slices.Contains(o.fields(), d) {
+				return fmt.Errorf("객체 %s: durations의 %q는 key, 속성, 파생 속성과 겹치지 않는 소문자, 숫자, _ 이름이어야 합니다", name, d)
+			}
+			if _, _, _, err := span(o, expr); err != nil {
+				return fmt.Errorf("객체 %s: durations의 %s: %w", name, d, err)
+			}
+		}
 		for d, text := range o.Descriptions {
-			if !slices.Contains(o.fields(), d) {
+			if _, isDuration := o.Durations[d]; !slices.Contains(o.fields(), d) && !isDuration {
 				return fmt.Errorf("객체 %s: descriptions의 %q가 key나 properties에 없습니다", name, d)
 			}
 			// types는 한 줄에 이름 하나를 찍는다.
