@@ -2020,3 +2020,97 @@ func TestLoadSchemaRejectsBadSegments(t *testing.T) {
 		}
 	}
 }
+
+// q는 저널 없이 저장된 질의의 이름, 설명, 인자를 정의 순서로 낸다.
+func TestQueryListsDefinitions(t *testing.T) {
+	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"+
+		"  - {name: b-one, description: 둘째, args: [list, run]}\n"+
+		"  - {name: a-two, description: 첫째, params: {o: published}, args: [count, run, outcome, 'outcome={o}']}\n")
+	if got, want := table(t, "-s", path, "q"), "b-one\t둘째\tlist run\na-two\t첫째\tcount run outcome outcome={o}\n"; got != want {
+		t.Errorf("q = %q", got)
+	}
+	if !strings.Contains(table(t, "q"), "merge-rate\t결말이 난 검토 요청의 병합률\t-sum -share count run settled_at:week,settled settled_at>={since}\n") {
+		t.Error("schema.yaml의 q에 merge-rate가 없음")
+	}
+}
+
+// 저장된 질의는 명령줄의 옵션 뒤에 매개변수를 바꾼 인자를 붙여 손으로 친 것과 같다.
+func TestQueryRunsLikeExpandedCommand(t *testing.T) {
+	root := newProjects(t)
+	for _, c := range []struct{ query, typed []string }{
+		{[]string{"-C", root, "q", "waiting"}, []string{"-C", root, "list", "run", "@waiting"}},
+		{[]string{"-json", "-C", root, "q", "waiting"}, []string{"-json", "-C", root, "list", "run", "@waiting"}},
+		{[]string{"-C", root, "q", "attempts"}, []string{"-C", root, "-sum", "-stat", "attempts", "count", "run", "started_at:week", "outcome!=", "started_at>=4w"}},
+		{[]string{"-C", root, "q", "escalated", "since=1969-12-01"}, []string{"-C", root, "list", "run", "outcome=escalated", "started_at>=1969-12-01"}},
+	} {
+		if got, want := table(t, c.query...), table(t, c.typed...); got != want {
+			t.Errorf("%v = %q, %v = %q", c.query, got, c.typed, want)
+		}
+	}
+	if got := table(t, "-C", root, "q", "escalated", "since=1969-12-01"); !strings.Contains(got, "alpha\t1\tT-1\tescalated") {
+		t.Errorf("매개변수를 바꾼 결과 = %q", got)
+	}
+	if got := table(t, "-C", root, "q", "escalated"); got != table(t, "-C", root, "list", "run", "outcome=escalated", "started_at>=0w") {
+		t.Errorf("기본값의 결과 = %q", got)
+	}
+}
+
+func TestQueryErrors(t *testing.T) {
+	root := newProjects(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-C", root, "q", "nope"}, `저장된 질의 "nope"가 없습니다 (results, merge-rate,`},
+		{[]string{"-C", root, "q", "escalated", "until=1w"}, `질의 escalated: "until=1w"는 매개변수(since)의 이름=값이 아닙니다`},
+		{[]string{"-C", root, "q", "escalated", "abc"}, `"abc"는 매개변수(since)의 이름=값이 아닙니다`},
+		{[]string{"-C", root, "q", "waiting", "since=1w"}, `"since=1w"는 매개변수()의 이름=값이 아닙니다`},
+		// -sum이 든 질의는 -C로만 돈다. 기존 -sum의 오류 그대로다.
+		{[]string{"-d", filepath.Join(root, "alpha", ".factory", "journal.db"), "q", "results"}, "-sum은 -C의 count에만 씁니다"},
+	} {
+		err := run(c.args, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v 오류 = %v", c.args[2:], err)
+		}
+	}
+}
+
+func TestLoadSchemaRejectsBadQueries(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	if _, err := LoadSchema(writeSchema(t, head+"  - {name: ok-1, description: 맞음, params: {o: x}, args: [list, run, 'outcome={o}']}\n")); err != nil {
+		t.Fatalf("맞는 정의의 오류 = %v", err)
+	}
+	for name, queries := range map[string]string{
+		"이름 모양":       "  - {name: Big, description: 가, args: [list, run]}\n",
+		"겹치는 이름":      "  - {name: a, description: 가, args: [list, run]}\n  - {name: a, description: 나, args: [list, run]}\n",
+		"빈 설명":        "  - {name: a, args: [list, run]}\n",
+		"빈 args":      "  - {name: a, description: 가}\n",
+		"선언 안 된 매개변수": "  - {name: a, description: 가, args: [list, run, 'outcome={o}']}\n",
+		"쓰이지 않는 매개변수": "  - {name: a, description: 가, params: {o: x}, args: [list, run]}\n",
+		"-d":          "  - {name: a, description: 가, args: [-d, x.db, list, run]}\n",
+		"-C=":         "  - {name: a, description: 가, args: [-C=p, list, run]}\n",
+		"-s":          "  - {name: a, description: 가, args: [-s, s.yaml, list, run]}\n",
+		"q":           "  - {name: a, description: 가, args: [q, b]}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, head+queries)); err == nil || !strings.Contains(err.Error(), "질의 ") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+}
+
+// schema.yaml의 모든 저장된 질의가 기본값으로 -C에서 종료 코드 0으로 돈다.
+func TestEverySavedQueryRuns(t *testing.T) {
+	schema, err := LoadSchema("schema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(schema.Queries) == 0 {
+		t.Fatal("schema.yaml에 저장된 질의가 없음")
+	}
+	root := newProjects(t)
+	for _, q := range schema.Queries {
+		if err := run([]string{"-C", root, "q", q.Name}, new(bytes.Buffer), testNow); err != nil {
+			t.Errorf("q %s: %v", q.Name, err)
+		}
+	}
+}

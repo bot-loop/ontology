@@ -24,6 +24,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -s
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
   count <종류> <열>[,<열> ...] [조건 ...]  조건에 맞는 객체를 열의 값별로 센 수. 많은 값부터
   show <종류> <key>                 객체 하나의 속성과, 링크로 이어진 객체 (-d만)
+  q [<이름> [매개변수=값 ...]]       스키마의 queries에 저장된 질의. 이름 없이 주면 목록 (저널 없이도 된다)
 
 조건은 속성=값, 또는 시각 속성과 숫자 속성을 >= <= > <로 견주는 'started_at>=2026-12-01', 'attempts>=2'다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
 속성!=값은 속성=값이 고르지 않는 객체 전부다. 값이 NULL인 객체도 들고, 'outcome!='는 결과가 있는 것이다. 'outcome!=escalated'는 사람에게 넘어가지 않은 실행이다.
@@ -173,6 +174,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	schema, err := LoadSchema(*schemaPath)
 	if err != nil {
 		return err
+	}
+	if fs.Arg(0) == "q" {
+		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], out, now)
 	}
 	if *asJSON && !slices.Contains([]string{"list", "show", "count"}, fs.Arg(0)) {
 		return errors.New("-json은 list, show, count에만 씁니다")
@@ -413,6 +417,30 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		fs.Usage()
 		return fmt.Errorf("명령 %q를 모릅니다", strings.Join(fs.Args(), " "))
 	}
+}
+
+// runQuery는 저장된 질의를 다룬다. 이름이 없으면 질의마다 이름, 설명, 인자를 한 줄로 찍는다.
+// 이름이 있으면 명령줄의 옵션(flags) 뒤에 매개변수를 바꾼 인자를 붙여 run을 다시 부른다. 손으로 친 명령과 같은 출력과 오류다.
+func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, now time.Time) error {
+	if len(rest) == 0 {
+		for _, q := range schema.Queries {
+			fmt.Fprintf(out, "%s\t%s\t%s\n", q.Name, q.Description, strings.Join(q.Args, " "))
+		}
+		return nil
+	}
+	i := slices.IndexFunc(schema.Queries, func(q Query) bool { return q.Name == rest[0] })
+	if i < 0 {
+		names := make([]string, len(schema.Queries))
+		for j, q := range schema.Queries {
+			names[j] = q.Name
+		}
+		return fmt.Errorf("저장된 질의 %q가 없습니다 (%s)", rest[0], strings.Join(names, ", "))
+	}
+	expanded, err := schema.Queries[i].expand(rest[1:])
+	if err != nil {
+		return err
+	}
+	return run(slices.Concat(flags, expanded), out, now)
 }
 
 // each는 저널 하나를 열어 fn을 돌리고 닫는다.
