@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -17,6 +18,8 @@ type Object struct {
 	Properties []string `yaml:"properties"`
 	Times      []string `yaml:"times"`   // 밀리초 시각으로 읽을 속성
 	Numbers    []string `yaml:"numbers"` // 정수로 견줄 속성. 저장소에서 정수로 선언된 열이어야 한다
+	// Descriptions는 key와 속성의 뜻을 적은 한 줄 글이다. 단위가 있는 속성은 단위를 이 글에 적는다.
+	Descriptions map[string]string `yaml:"descriptions"`
 }
 
 // Columns는 조건과 집계에 쓸 수 있는 열, 곧 key와 속성이다. 이 이름만 SQL에 들어간다.
@@ -75,6 +78,15 @@ func (s Schema) validate() error {
 		for _, n := range o.Numbers {
 			if !slices.Contains(o.Properties, n) || slices.Contains(o.Times, n) {
 				return fmt.Errorf("객체 %s: numbers의 %q는 properties에 있고 times에 없어야 합니다", name, n)
+			}
+		}
+		for d, text := range o.Descriptions {
+			if !slices.Contains(o.Columns(), d) {
+				return fmt.Errorf("객체 %s: descriptions의 %q가 key나 properties에 없습니다", name, d)
+			}
+			// types는 한 줄에 이름 하나를 찍는다.
+			if strings.ContainsAny(text, "\r\n") {
+				return fmt.Errorf("객체 %s: descriptions의 %q는 한 줄로 적습니다", name, d)
 			}
 		}
 	}

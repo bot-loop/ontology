@@ -14,7 +14,7 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구다. 읽�
 
 ```sh
 go build -o bin/ontology .
-bin/ontology types                                   # 객체 종류와 링크
+bin/ontology types                                   # 객체 종류, 속성 설명, 링크
 bin/ontology -d <프로젝트>/.factory/journal.db check  # 스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지
 bin/ontology -d <저널> list run                      # 실행 전부
 bin/ontology -d <저널> list run outcome=escalated    # 사람 확인이 필요해 멈춘 실행
@@ -446,11 +446,26 @@ objects:
     properties: [task_id, outcome]
     times: [started_at]  # 밀리초 시각으로 읽을 속성. 0과 빈 값은 없는 시각으로 본다. 저널에서 INTEGER로 선언된 열만 적는다. 아니면 check가 알린다
     numbers: [attempts]  # 정수로 견줄 속성. 저널에서 INTEGER로 선언된 열만 적는다. 아니면 check가 알린다
+    descriptions:        # key와 속성의 뜻을 한 줄로. 단위가 있으면 여기에 적는다. types가 찍는다
+      attempts: 그 실행의 시도 수
 links:
   - {name: task, from: run, column: task_id, to: task}   # run의 task_id가 task의 key
 ```
 
 이름은 소문자·숫자·`_`만 받는다. 스키마의 이름이 SQL에 그대로 들어가기 때문이다.
+
+`descriptions`의 이름은 그 객체의 key나 속성이어야 하고 글은 한 줄이어야 한다. 아니면 스키마를 읽을 때 오류로 끝난다. `types`는 객체 줄 바로 아래에 설명이 있는 이름마다 두 칸 들여 쓴 `  <이름>: <설명>` 줄을 key, `properties` 순서로 낸다. 설명은 `list`, `show`, `-json`에는 나오지 않는다.
+
+```
+$ bin/ontology types
+...
+step	steps.id	run_id, attempt, name, ok, detail, cost_micros, turns, started_at, ended_at
+  attempt: 몇 번째 시도의 단계인지
+  ok: 통과했으면 1, 실패했으면 0
+  cost_micros: 비용. 미국 달러 × 1,000,000의 정수. 적기 전의 행은 0
+  turns: 에이전트가 쓴 턴 수. 적기 전의 행은 0
+...
+```
 
 `times`나 `numbers`에 글자 열을 적으면 조건이 오류 없이 틀린 답을 낸다. SQLite가 글자 값을 어떤 정수보다 크다고 견주기 때문이다. `check`는 두 목록의 속성이 저널에서 정수로 선언된 열인지 보고, 아니면 그 객체와 속성을 알리고 종료 코드 1로 끝난다.
 
