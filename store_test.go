@@ -236,6 +236,64 @@ func TestListFiltersByConditions(t *testing.T) {
 	}
 }
 
+// 속성!=값은 속성=값이 고르지 않는 객체를 빠짐없이 고른다. 값이 NULL인 객체도 든다.
+func TestListFiltersByNotEqual(t *testing.T) {
+	store := open(t, journalDDL)
+
+	for _, c := range []struct {
+		condition string
+		want      []string
+	}{
+		{"outcome!=escalated", []string{"2", "3"}},
+		{"outcome!=", []string{"1", "2"}},
+		{"ended_at!=4000", []string{"1", "3"}}, // 끝이 NULL인 실행 3도 든다
+		{"attempts!=3", []string{"2", "3"}},
+		{"task_id!=T-1", []string{"3"}},
+	} {
+		got, err := store.List("run", c.condition)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list run %s = %v, 오류 = %v", c.condition, keys(got), err)
+		}
+		// =와 !=로 고른 것을 합치면 모든 실행이고 겹치지 않는다.
+		same, err := store.List("run", strings.Replace(c.condition, "!=", "=", 1))
+		if err != nil || len(same)+len(got) != 3 || slices.ContainsFunc(same, func(in Instance) bool { return slices.Contains(keys(got), in.Key) }) {
+			t.Errorf("%s의 = 쪽 = %v, 오류 = %v", c.condition, keys(same), err)
+		}
+	}
+	both, err := store.List("run", "task_id=T-1", "outcome!=published")
+	if err != nil || !slices.Equal(keys(both), []string{"1"}) {
+		t.Errorf("list run task_id=T-1 outcome!=published = %v, 오류 = %v", keys(both), err)
+	}
+
+	steps := newJournal(t, journalDDL)
+	root := newProjects(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", steps, "-wide", "count", "step", "name,ok", "name!=verify"}, "name\t0\t1\nagent\t1\t1\n"},
+		{[]string{"-d", steps, "count", "step", "name", "ok!=1"}, "name\tcount\nagent\t1\n"},
+		{[]string{"-C", root, "count", "run", "outcome", "outcome!=escalated"}, "project\toutcome\tcount\nalpha\t\t1\nalpha\tpublished\t1\nbeta\t\t1\nbeta\tpublished\t1\n"},
+		{[]string{"-C", root, "-sum", "count", "run", "outcome", "outcome!="}, "outcome\tcount\nescalated\t2\npublished\t2\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+	var counted []tallyJSON
+	runJSON(t, &counted, "-C", root, "count", "run", "outcome", "outcome!=published")
+	if want := []tallyJSON{{"alpha", "", 1}, {"alpha", "escalated", 1}, {"beta", "", 1}, {"beta", "escalated", 1}}; !slices.Equal(counted, want) {
+		t.Errorf("-json count = %+v", counted)
+	}
+
+	for _, bad := range []string{"nope!=1", "!=x", "outcome!x", "outcome!"} {
+		_, err := store.List("run", bad)
+		if err == nil || !strings.Contains(err.Error(), "읽을 수 없습니다") || !strings.Contains(err.Error(), ">=, <=, !=, =, >, <") {
+			t.Errorf("조건 %q의 오류 = %v", bad, err)
+		}
+	}
+}
+
 func keys(items []Instance) []string {
 	var out []string
 	for _, in := range items {
