@@ -46,6 +46,10 @@ links:
 
 software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `schema.yaml`과 `store_test.go`의 표 정의를 함께 고친다.
 
+## 검사
+
+main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.factory.yaml`의 verify와 같은 세 가지를 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test ./...`. Go 버전은 `go.mod`에서 읽는다.
+
 ## 아직 없는 것
 
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
