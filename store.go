@@ -600,10 +600,12 @@ func (st *Store) list(typ string, o Object, conditions, derived []string) ([]Ins
 
 // Tally는 열마다의 값 하나씩과, 그 값들을 가진 객체의 수다.
 // Measures는 Measure로 셌을 때 그 객체들이 가진 요약할 값이다. 값이 빈 객체는 들지 않는다.
+// Matches는 Ratio로 셌을 때 그 객체들 가운데 Ratio의 조건에도 맞는 수다.
 type Tally struct {
 	Values   []string
 	Count    int
 	Measures []float64
+	Matches  int
 }
 
 // Summary는 Measures의 최소, 중앙값, 최대, 합이다. 값이 짝수 개면 중앙값은 가운데 둘의 평균이다.
@@ -668,6 +670,17 @@ func (st *Store) Count(typ, columns string, conditions ...string) (Counted, erro
 // Measure는 Count처럼 세면서 줄마다 그 객체들이 가진 stat의 값을 Tally.Measures에 모은다. stat이 비면 Count와 같다.
 // stat은 숫자 속성 하나("attempts")이거나 두 시각 속성의 차이와 단위("settled_at-ended_at:h")다.
 func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Counted, error) {
+	return st.tally(typ, columns, stat, "", conditions)
+}
+
+// Ratio는 Count처럼 세면서 줄마다 그 객체들 가운데 조건 match에도 맞는 수를 Tally.Matches에 센다.
+// match는 조건 하나다. 조건 묶음(@이름)과 링크 조건도 된다. match의 시각 조건은 0을 채울 구간을 바꾸지 않는다.
+func (st *Store) Ratio(typ, columns, match string, conditions ...string) (Counted, error) {
+	return st.tally(typ, columns, "", match, conditions)
+}
+
+// tally는 Measure와 Ratio가 함께 쓰는 세기다. stat과 match는 비어 있을 수 있다.
+func (st *Store) tally(typ, columns, stat, match string, conditions []string) (Counted, error) {
 	o, err := st.object(typ)
 	if err != nil {
 		return Counted{}, err
@@ -708,6 +721,17 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 	if err != nil {
 		return Counted{}, err
 	}
+	var matched map[string]bool
+	if match != "" {
+		both, _, err := st.list(typ, o, slices.Concat(conditions, []string{match}), nil)
+		if err != nil {
+			return Counted{}, err
+		}
+		matched = make(map[string]bool, len(both))
+		for _, in := range both {
+			matched[in.Key] = true
+		}
+	}
 	// 묶은 속성에 건 시각 조건이 0을 채울 구간을 정한다. 끝을 정한 조건이 없으면 지금까지다.
 	for _, f := range filters {
 		if c.unit == "" || f.time != names[c.at] {
@@ -741,6 +765,9 @@ func (st *Store) Measure(typ, columns, stat string, conditions ...string) (Count
 			values[i] = p.Format(time.DateOnly)
 		}
 		t := Tally{Values: values, Count: 1}
+		if matched[in.Key] {
+			t.Matches = 1
+		}
 		if read != nil {
 			m, ok, err := read(in)
 			if err != nil {
@@ -821,6 +848,7 @@ func merge(rows []Tally) []Tally {
 	for _, r := range rows {
 		if n := len(out); n > 0 && slices.Equal(out[n-1].Values, r.Values) {
 			out[n-1].Count += r.Count
+			out[n-1].Matches += r.Matches
 			// 새 배열로 이어 붙인다. 다른 Tally와 배열을 나눠 쓰지 않는다.
 			out[n-1].Measures = slices.Concat(out[n-1].Measures, r.Measures)
 			continue

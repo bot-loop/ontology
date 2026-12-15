@@ -204,6 +204,29 @@ closed	1	24	24	24	24
 - `settled_at`은 software-factory의 `poll`이 결말을 확인한 때라서 실제로 병합된 때보다 `poll` 주기만큼 늦을 수 있다.
 - 단위가 없거나 모르는 단위, 시각 속성이 아닌 이름은 오류로 끝난다.
 
+### 조건에도 맞는 비율
+
+`count`에 `-ratio <조건>`을 주면 줄마다 `count` 뒤에 그 조건에도 맞는 객체의 수(`match`)와 `count`에 대한 백분율(`ratio`)을 낸다. 분모는 명령의 조건, 분자는 거기에 `-ratio`의 조건을 더한 것이다. 아래는 주마다 병합된 검토 요청 가운데 결말 확인까지 24시간 안에 끝난 비율이다.
+
+```
+$ bin/ontology -C ~/projects -sum -ratio 'review_h<=24' count run settled_at:week settled=merged 'settled_at>=4w'
+settled_at:week	count	match	ratio
+2026-11-16	1	1	100%
+2026-11-23	2	1	50%
+2026-11-30	1	1	100%
+2026-12-07	2	1	50%
+2026-12-14	0	0	
+```
+
+(2026-12-14 월요일에 돌린 것. 결말과 시각은 저널에 직접 적어 넣은 값이다)
+
+- `-share`는 한 열의 값마다 비율을 낸다. `-ratio`는 열의 값과 상관없는 조건 하나의 비율이라 분자를 `'review_h<=24'`, `'reverted_at!='`, `'step.ok=0'`처럼 고른다.
+- 조건은 하나다. 둘 이상을 함께 걸려면 `schema.yaml`의 조건 묶음(`-ratio @stale`)을 쓴다. 링크 조건, 파생 속성, 계산 속성도 된다.
+- `-ratio`의 시각 조건은 0을 채울 구간을 바꾸지 않는다. 구간은 명령의 조건이 정한다.
+- 백분율은 `-share`처럼 정수로 반올림하고 `%`를 붙인다. `count`가 0인 줄은 `match`가 0이고 `ratio`는 빈 칸이다.
+- `-C -sum`은 프로젝트마다 센 `count`와 `match`를 더한 뒤 비율을 낸다.
+- `count`가 아닌 명령, `-json`, `-wide`, `-share`, `-stat`과 함께 주면 오류로 끝난다. 다른 도구는 `-json`의 `count`와 조건을 더한 `-json`의 `count`로 나눈다.
+
 ### 조건
 
 `list`와 `count`의 조건은 `속성=값`, `속성!=값`이거나, 시각 속성(스키마의 `times`)과 숫자 속성(스키마의 `numbers`)을 `>=`, `<=`, `>`, `<`로 견주는 `started_at>=2026-12-01`, `attempts>=2`다. 여러 개를 주면 모두 맞는 객체만 남는다.
