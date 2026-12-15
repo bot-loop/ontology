@@ -514,7 +514,7 @@ bin/ontology -json -C ~/projects q waiting             # -json은 부르는 쪽�
 
 ### DORA 지표에 가깝게 보기
 
-DORA 지표 가운데 변경 리드 타임, 재작업률과 LinearB식 단계별 사이클 시간을 지금 명령으로 근사한다. 팩토리에는 배포가 없어서 배포 자리에 병합 확인(`settled=merged`, `settled_at`)을 둔다. 리드 타임과 재작업률은 저장된 질의 `lead-time`, `rework`로도 돈다(`lead_h`는 `settled_at-started_at:h`).
+DORA 지표 가운데 변경 리드 타임, 재작업률, 변경 실패율과 LinearB식 단계별 사이클 시간을 지금 명령으로 근사한다. 팩토리에는 배포가 없어서 배포 자리에 병합 확인(`settled=merged`, `settled_at`)을 둔다. 리드 타임과 재작업률은 저장된 질의 `lead-time`, `rework`로도 돈다(`lead_h`는 `settled_at-started_at:h`).
 
 ```sh
 # 리드 타임: 병합된 실행이 시작한 때부터 병합을 확인한 때까지
@@ -568,11 +568,29 @@ closed	1	24	24	24	24
 - 단계별 사이클 시간은 LinearB의 coding에 실행 안의 단계(`agent`, `verify`)와 실행 시간을, review에 올린 뒤 기다린 시간(`settled_at-ended_at`)을 맞춘다. pickup(검토를 시작한 때)과 deploy는 저널에 시각이 없다.
 - 시각은 초 단위로 빼서 1초 안에 끝난 단계는 0이다.
 
+변경 실패율은 병합 뒤 되돌림의 비율로 근사한다. 저장된 질의 `revert-rate`가 병합한 주마다 되돌림을 지켜본 병합(`merge_sha!=`) 가운데 되돌린 것(`reverted_at!=`)의 비율을 낸다.
+
+```
+$ bin/ontology -C ~/projects q revert-rate
+merged_at:week	count	match	ratio
+2026-11-16	1	0	0%
+2026-11-23	2	0	0%
+2026-11-30	1	1	100%
+2026-12-07	2	0	0%
+2026-12-14	0	0	
+```
+
+(2026-12-14 월요일에 돌린 것. 병합과 되돌림은 저널에 직접 적어 넣은 값이다)
+
+- 인자는 `-sum -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!=' 'merged_at>={since}'`다. 같은 병합이 분모와 분자에서 같은 주(병합한 주)에 든다. 되돌린 때로 묶는 `reverts`와 주가 다를 수 있다.
+- 팩토리는 `limits.revert_watch_days`를 켠 GitHub 프로젝트에서만 `merge_sha`, `merged_at`, `reverted_at`을 적는다. 켜지 않은 프로젝트의 병합은 분모에 들지 않는다.
+- 최근 주의 병합은 지켜보는 기간이 끝나기 전이라 비율이 낮게 나올 수 있다.
+- DORA의 변경 실패율은 배포 가운데 운영에서 실패를 일으킨 비율이다. 되돌리지 않고 앞으로 고친 실패는 여기에 들지 않는다.
+
 ### 아직 볼 수 없는 것
 
-- 병합 뒤 되돌림의 비율. 되돌린 실행은 `reverted_at!=`로, 주마다의 수는 저장된 질의 `reverts`로 보지만 분모(`merge_sha`를 아는 병합)와 한 표로 나누지 못한다. 팩토리가 `limits.revert_watch_days`를 켠 GitHub 프로젝트에서만 적는다.
 - DORA의 배포 빈도와 복구 시간. 팩토리에는 배포와 장애 기록이 없다.
-- DORA의 변경 실패율. 결함 일감이 어느 병합된 실행을 고치는지 저널에 적히지 않는다. 재작업률과 구별하려면 그 링크가 필요하다.
+- 되돌림 밖의 변경 실패. 결함 일감이 어느 병합된 실행을 고치는지 저널에 적히지 않는다. 재작업률과 구별하려면 그 링크가 필요하다.
 
 ## 스키마
 
