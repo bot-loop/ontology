@@ -86,10 +86,14 @@ func format(v any, isTime bool) string {
 	case nil:
 		return ""
 	case int64:
-		if isTime {
-			return time.UnixMilli(x).Format(time.RFC3339)
+		if !isTime {
+			return fmt.Sprint(x)
 		}
-		return fmt.Sprint(x)
+		// 저널은 없는 시각을 0으로도 적는다 (알린 적 없는 실행의 reminded_at).
+		if x == 0 {
+			return ""
+		}
+		return time.UnixMilli(x).Format(time.RFC3339)
 	case []byte:
 		return string(x)
 	default:
@@ -161,15 +165,17 @@ func condition(o Object, c string) (string, any, error) {
 		return "", nil, fmt.Errorf("조건 %q: %w", c, err)
 	}
 	// 값이 가리키는 구간을 통째로 넣거나 뺀다. <=는 구간의 끝까지, >는 구간이 끝난 뒤부터다.
+	// 0으로 적힌 없는 시각은 NULL처럼 어느 쪽에도 맞지 않게 한다.
+	column := "NULLIF(" + name + ", 0)"
 	switch op {
 	case ">=":
-		return name + " >= ?", from.UnixMilli(), nil
+		return column + " >= ?", from.UnixMilli(), nil
 	case ">":
-		return name + " >= ?", to.UnixMilli(), nil
+		return column + " >= ?", to.UnixMilli(), nil
 	case "<=":
-		return name + " < ?", to.UnixMilli(), nil
+		return column + " < ?", to.UnixMilli(), nil
 	default:
-		return name + " < ?", from.UnixMilli(), nil
+		return column + " < ?", from.UnixMilli(), nil
 	}
 }
 
