@@ -434,6 +434,25 @@ $ bin/ontology -json -d <저널> show run 3
 - 속성 값은 숫자와 시각도 표에 찍히는 것과 같은 문자열이다. 다만 표와 달리 값 안의 줄바꿈과 탭을 그대로 둔다. `count`의 `count`만 숫자다.
 - 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다.
 
+`-csv`를 명령 앞에 주면 `list`와 `count`가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 스프레드시트에 그대로 연다.
+
+```
+$ bin/ontology -C ~/projects -csv -sum -wide count run started_at:week,outcome 'started_at>=4w'
+started_at:week,escalated,published
+2026-11-16,0,1
+2026-11-23,0,2
+2026-11-30,1,2
+2026-12-07,1,3
+2026-12-14,0,0
+```
+
+(2026-12-14 월요일에 돌린 것)
+
+- 머리줄과 칸의 수, 순서는 탭 표와 같다. 묶은 열, `-sum`, `-wide`, `-share`, `-stat`, `-ratio`, `-delta`에 모두 쓴다.
+- 값은 저널의 값 그대로다. 쉼표, 큰따옴표, 줄바꿈, 탭이 든 값(`detail`)은 큰따옴표로 감싸고 줄바꿈을 그대로 둔다. 탭 표는 이런 글자를 공백 하나로 바꾼다.
+- 줄 끝은 `\n`이다. 엑셀용 BOM은 붙이지 않는다.
+- `-json`과 함께, 또는 `check`, `types`, `show`에 주면 오류로 끝난다.
+
 저널은 읽기 전용으로 연다. software-factory가 돌고 있어도 열 수 있다.
 
 ### 사람 손 병합과 비용

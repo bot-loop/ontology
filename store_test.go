@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2634,5 +2635,77 @@ func TestFailWhenFound(t *testing.T) {
 	}
 	if exitCode(nil) != 0 || exitCode(errors.New("x")) != 1 || exitCode(errors.Join(errFound, errors.New("쓰기 실패"))) != 1 {
 		t.Error("exitCode가 성공 0, 오류 1을 지키지 않음")
+	}
+}
+
+// -csv는 list와 count의 표를 같은 칸으로 CSV에 쓴다. 값은 저널의 값 그대로이고 줄바꿈과 쉼표가 든 값은 큰따옴표로 감싼다.
+func TestCSVOutput(t *testing.T) {
+	raw := "줄 하나\n둘째\t탭, \"인용\""
+	one := newJournal(t, journalDDL+"UPDATE runs SET detail = '"+strings.ReplaceAll(raw, "'", "''")+"' WHERE id = 1;")
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 published"))
+	root := newProjects(t)
+	read := func(args ...string) [][]string {
+		t.Helper()
+		records, err := csv.NewReader(strings.NewReader(table(t, args...))).ReadAll()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return records
+	}
+
+	records := read("-d", one, "-csv", "list", "run", "outcome=escalated")
+	var listed []objectJSON
+	if err := json.Unmarshal([]byte(table(t, "-json", "-d", one, "list", "run", "outcome=escalated")), &listed); err != nil {
+		t.Fatal(err)
+	}
+	o := open(t, journalDDL).schema.Objects["run"]
+	if want := append([]string{"key"}, o.Properties...); len(records) != 2 || !slices.Equal(records[0], want) {
+		t.Fatalf("-csv list = %q", records)
+	}
+	for i, p := range o.Properties {
+		if records[1][i+1] != listed[0].Properties[p] {
+			t.Errorf("%s = %q, -json = %q", p, records[1][i+1], listed[0].Properties[p])
+		}
+	}
+	if records[1][1+slices.Index(o.Properties, "detail")] != raw {
+		t.Errorf("detail = %q", records[1])
+	}
+	if got := read("-C", root, "-csv", "list", "run", "outcome=published"); len(got) != 3 || got[0][0] != "project" || got[1][0] != "alpha" || got[2][0] != "beta" {
+		t.Errorf("-C -csv list = %q", got)
+	}
+
+	// 값에 특수 글자가 없으면 CSV의 칸은 탭 표의 칸과 같다.
+	for _, args := range [][]string{
+		{"-d", weeks, "count", "run", "outcome"},
+		{"-d", weeks, "count", "run", "started_at:week,outcome", "started_at>=2w"},
+		{"-d", weeks, "-wide", "count", "run", "started_at:week,outcome", "started_at>=2w"},
+		{"-d", weeks, "-share", "count", "run", "started_at:week,outcome", "started_at>=2w"},
+		{"-d", weeks, "-stat", "attempts", "count", "run", "started_at:week", "started_at>=2w"},
+		{"-d", weeks, "-ratio", "outcome=published", "count", "run", "started_at:week", "started_at>=2w"},
+		{"-d", weeks, "-delta", "count", "run", "started_at:week", "started_at>=2w"},
+		{"-C", root, "count", "run", "outcome"},
+		{"-C", root, "-sum", "-share", "count", "run", "task_id,outcome"},
+		{"-C", root, "-wide", "count", "run", "task_id,outcome"},
+	} {
+		var want [][]string
+		for _, line := range strings.Split(strings.TrimSuffix(table(t, args...), "\n"), "\n") {
+			want = append(want, strings.Split(line, "\t"))
+		}
+		got := read(append([]string{"-csv"}, args...)...)
+		if !slices.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("-csv %v = %q, 탭 표 = %q", args, got, want)
+		}
+	}
+
+	for _, bad := range [][]string{
+		{"-d", one, "-csv", "-json", "list", "run"},
+		{"-d", one, "-csv", "show", "run", "1"},
+		{"-d", one, "-csv", "check"},
+		{"-csv", "types"},
+	} {
+		err := run(bad, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "-csv는 list와 count에만 씁니다") {
+			t.Errorf("%v 오류 = %v", bad, err)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,7 +19,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-fail] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
                                     스키마가 읽지 않는 열과 times에 없는 _at 정수 열은 알림: 줄로 알리고 종료 코드는 그대로
   types                             객체 종류, 속성 설명, 링크 (저널 없이도 된다)
@@ -56,6 +57,7 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
 -delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
+-csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 둔다.
 -fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 2로 끝난다. 오류는 1이다.
   -fail q waiting  기다리는 검토 요청이 있으면 2`
 
@@ -201,6 +203,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
 	ratio := fs.String("ratio", "", "count에서 줄마다 이 조건에도 맞는 객체의 수와 count에 대한 백분율을 낸다")
 	delta := fs.Bool("delta", false, "날, 주, 달로 묶은 count에서 줄마다 앞 묶음의 수를 뺀 값을 낸다")
+	asCSV := fs.Bool("csv", false, "list와 count의 표를 CSV로")
 	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 2로 끝난다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
@@ -234,6 +237,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *delta && (fs.Arg(0) != "count" || !strings.Contains(fs.Arg(2), ":") || *asJSON || *wide || *share || *stat != "" || *ratio != "") {
 		return errors.New("-delta는 날, 주, 달로 묶은 열이 있는 count의 표에만 씁니다 (-json, -wide, -share, -stat, -ratio와 함께 쓰지 않습니다)")
+	}
+	if *asCSV && (*asJSON || (fs.Arg(0) != "list" && fs.Arg(0) != "count")) {
+		return errors.New("-csv는 list와 count에만 씁니다 (-json과 함께 쓰지 않습니다)")
 	}
 	if *fail && fs.Arg(0) != "list" && fs.Arg(0) != "count" {
 		return errors.New("-fail은 list와 count에만 씁니다")
@@ -286,6 +292,38 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		return j.project + "\t"
 	}
+	// lead는 list와 count의 줄 앞에 붙는 프로젝트 칸이다.
+	lead := func(j journal) []string {
+		if j.project == "" {
+			return nil
+		}
+		return []string{j.project}
+	}
+	// row는 list와 count의 표 한 줄을 쓴다. 탭 표는 값마다 oneLine을 거치고 -csv는 값을 그대로 CSV로 쓴다.
+	// 두 형식이 같은 칸 목록을 받는다.
+	var csvOut *csv.Writer
+	if *asCSV {
+		csvOut = csv.NewWriter(out)
+		// 오류로 끝나도 그때까지 쓴 줄을 남긴다. 탭 표와 같다.
+		defer csvOut.Flush()
+	}
+	row := func(cells ...[]string) {
+		line := slices.Concat(cells...)
+		if csvOut != nil {
+			// 쓰기 오류는 csvOut.Error로 본다.
+			_ = csvOut.Write(line)
+			return
+		}
+		fmt.Fprintln(out, strings.Join(oneLine(line), "\t"))
+	}
+	// flushed는 -csv의 남은 줄을 쓰고 쓰기 오류를 돌려준다.
+	flushed := func() error {
+		if csvOut == nil {
+			return nil
+		}
+		csvOut.Flush()
+		return csvOut.Error()
+	}
 
 	switch {
 	case fs.NArg() == 1 && fs.Arg(0) == "check":
@@ -311,12 +349,12 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		return failed
 	case fs.NArg() >= 2 && fs.Arg(0) == "list":
 		o := schema.Objects[fs.Arg(1)]
-		header := "key\t" + strings.Join(o.Properties, "\t")
+		header := append([]string{"key"}, o.Properties...)
 		if *all != "" {
-			header = "project\t" + header
+			header = append([]string{"project"}, header...)
 		}
 		if !*asJSON {
-			fmt.Fprintln(out, header)
+			row(header)
 		}
 		rows := []objectJSON{}
 		found := 0
@@ -329,7 +367,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 						rows = append(rows, newObjectJSON(j, o, in))
 						continue
 					}
-					fmt.Fprintln(out, prefix(j)+in.Key+"\t"+strings.Join(oneLine(in.Values), "\t"))
+					row(lead(j), []string{in.Key}, in.Values)
 				}
 				return err
 			})
@@ -342,26 +380,29 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				return err
 			}
 		}
+		if err := flushed(); err != nil {
+			return err
+		}
 		return foundOrNil(*fail, found)
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
 		columns := strings.Split(fs.Arg(2), ",")
-		lead := ""
+		var head []string
 		if *all != "" && !*sum {
-			lead = "project\t"
+			head = []string{"project"}
 		}
 		spreads := *wide || *share
 		if !*asJSON && !spreads {
-			head := lead + strings.Join(columns, "\t") + "\tcount"
+			line := slices.Concat(head, columns, []string{"count"})
 			if *stat != "" {
-				head += "\tmin\tmedian\tmax\ttotal"
+				line = append(line, "min", "median", "max", "total")
 			}
 			if *ratio != "" {
-				head += "\tmatch\tratio"
+				line = append(line, "match", "ratio")
 			}
 			if *delta {
-				head += "\tdelta"
+				line = append(line, "delta")
 			}
-			fmt.Fprintln(out, head)
+			row(line)
 		}
 		rows := []any{}
 		// 펼친 표는 칸이 될 값을 모든 저널에서 모은 뒤에 찍는다.
@@ -390,7 +431,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 					if *delta {
 						line = append(line, deltas[i])
 					}
-					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine(line), "\t"))
+					row(lead(j), line)
 				case len(t.Values) == 1 && *stat != "":
 					rows = append(rows, tallyStatJSON{tallyJSON{j.project, t.Values[0], t.Count}, newStatJSON(t)})
 				case len(t.Values) == 1:
@@ -452,12 +493,15 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				// 합은 나머지 열 바로 뒤, 값의 칸보다 앞이라서 값이 total이라는 글자여도 자리로 구별된다.
 				lay, total = shares, []string{"total"}
 			}
-			fmt.Fprintln(out, lead+strings.Join(slices.Concat(columns[:len(columns)-1], total, oneLine(heads)), "\t"))
+			row(head, columns[:len(columns)-1], total, heads)
 			for _, c := range spreading {
 				for _, line := range lay(c.tallies, heads) {
-					fmt.Fprintln(out, prefix(c.j)+strings.Join(oneLine(line), "\t"))
+					row(lead(c.j), line)
 				}
 			}
+		}
+		if err := flushed(); err != nil {
+			return err
 		}
 		return foundOrNil(*fail, found)
 	case fs.NArg() == 3 && fs.Arg(0) == "show":
