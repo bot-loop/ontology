@@ -151,9 +151,20 @@ func TestTimesAreFormattedAndNullIsEmpty(t *testing.T) {
 	}
 	n := len(run.Values) // 시각 둘은 속성 목록의 끝에 있다
 	started, ended := run.Values[n-2], run.Values[n-1]
-	if !strings.HasPrefix(started, "1970-01-01T") || ended != "" {
+	if millis(t, started) != 5000 || ended != "" {
 		t.Errorf("시작 = %q, 끝 = %q", started, ended)
 	}
+}
+
+// millis는 표와 -json에 찍힌 시각이 가리키는 때를 저널의 값(밀리초)으로 돌려준다.
+// 찍히는 글자는 기계의 시간대마다 달라서 가리키는 때로 견준다.
+func millis(t *testing.T, printed string) int64 {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, printed)
+	if err != nil {
+		t.Fatalf("찍힌 시각 %q: %v", printed, err)
+	}
+	return at.UnixMilli()
 }
 
 func TestStoreIsReadOnly(t *testing.T) {
@@ -409,7 +420,7 @@ func TestJSONListAndShow(t *testing.T) {
 	}
 	listed = nil
 	runJSON(t, &listed, "-d", one, "list", "run", "outcome=published")
-	if len(listed) != 1 || listed[0].Project != "" || !strings.HasPrefix(listed[0].Properties["ended_at"], "1970-01-01T") ||
+	if len(listed) != 1 || listed[0].Project != "" || millis(t, listed[0].Properties["ended_at"]) != 4000 ||
 		!strings.Contains(table.String(), "\t"+listed[0].Properties["ended_at"]+"\n") {
 		t.Errorf("list = %+v, 표 = %q", listed, table.String())
 	}
