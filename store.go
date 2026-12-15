@@ -907,6 +907,30 @@ func (c Counted) Tallies() []Tally {
 	return merge(out)
 }
 
+// Deltas는 Tallies가 돌려준 줄(rows)마다 앞 묶음의 수를 뺀 값을 같은 자리에 돌려준다.
+// 앞 묶음은 묶은 열 밖의 값이 같고 묶음이 하나 앞인 줄이다. 그런 줄들은 rows에서 날짜 순서로 나온다.
+// 구간의 첫 묶음과 묶은 칸이 빈 줄은 빈 글자다. 날, 주, 달로 묶지 않았으면 모두 빈 글자다.
+func (c Counted) Deltas(rows []Tally) []string {
+	out := make([]string, len(rows))
+	if c.unit == "" {
+		return out
+	}
+	prev := map[string]int{}
+	for i, t := range rows {
+		if t.Values[c.at] == "" {
+			continue
+		}
+		rest := slices.Clone(t.Values)
+		rest[c.at] = ""
+		key := strings.Join(rest, "\x00")
+		if n, seen := prev[key]; seen {
+			out[i] = strconv.Itoa(t.Count - n)
+		}
+		prev[key] = t.Count
+	}
+	return out
+}
+
 // spreadCounts는 마지막 값을 뺀 나머지 값이 같은 줄들을 한 줄로 모으고, 줄마다 heads의 값별 수를 늘어놓는다.
 // 짝이 없는 칸은 0이다. heads에는 tallies의 마지막 값이 모두 들어 있어야 한다. 줄은 나머지 값의 순서다.
 func spreadCounts(tallies []Tally, heads []string) (rests [][]string, counts [][]int) {
