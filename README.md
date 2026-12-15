@@ -30,6 +30,7 @@ bin/ontology -C ~/projects check                       # 모든 프로젝트의 
 bin/ontology -d <저널> count run outcome             # 결과별 실행 수
 bin/ontology -d <저널> count step name ok=0          # 어느 단계가 자주 실패하나
 bin/ontology -d <저널> count run settled outcome=published  # 올린 실행이 병합됐나 닫혔나
+bin/ontology -d <저널> list run settled=merged 'settled_at>=7d'  # 지난 7일에 병합이 확인된 실행
 bin/ontology -C ~/projects count run outcome         # 프로젝트별로 나눠서
 bin/ontology -C ~/projects -sum count run outcome 'started_at>=7d'  # 지난 7일의 결과별 수를 모든 프로젝트에서 합쳐서
 bin/ontology -C ~/projects count run outcome 'started_at>=2026-12-01'  # 12월 1일부터 시작한 실행을 결과별로
@@ -172,5 +173,6 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 상대 시각(`7d`)은 software-factory(그쪽 PR #18의 `stats-since` 브랜치)로 프로젝트 셋을 돌린 뒤 두 실행의 시각을 저널에서 10일 전과 5일 전으로 고친 저널에 돌려 보았다: `'started_at>=7d'`의 결과별 수가 같은 때 돌린 `factory stats -since 7d`와 같았고, `3d`로 줄이면 5일 전 실행이 빠졌다. `0d`, `7`, `7h`, `week`는 오류로 끝났다.
 - `-sum`은 위의 프로젝트 셋 저널에 돌려 보았다: 프로젝트별로 published 2, escalated 1, published 1이던 것이 published 3, escalated 1로 나왔고 시각 조건과 `-json`을 함께 줘도 같은 식으로 합쳐졌다. `-d`와 `list`에 주면 오류로 끝났다.
 - 숫자 조건은 같은 저널에 돌려 보았다: `'attempts>=2'`는 두 번 시도하고 멈춘 실행 하나, `'attempts<=1'`은 한 번에 올라간 셋을 골랐고 `abc`, `1.5`, `3d`와 `'bug>=1'`은 오류로 끝났다. `attempts`를 글자 열로 바꾼 저널에서는 `check`가 그 열을 알리고 종료 코드 1로 끝났다.
+- `settled_at`은 software-factory의 요약 알림(그쪽 PR #21)이 들어간 빌드로 확인했다: 그 전 빌드가 만든 저널에서는 `check`가 열이 없다는 오류로 끝나고, 새 빌드로 저널을 한 번 연 뒤에는 통과한다. 결말이 나지 않은 실행은 빈 칸이고 `'settled_at>=7d'`에 잡히지 않았다. 병합 결말과 시각은 저널에 직접 적어 넣고 조회했다(실제로 병합된 GitHub PR의 저널은 아니다).
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
