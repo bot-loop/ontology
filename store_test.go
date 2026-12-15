@@ -32,6 +32,9 @@ INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) 
 	(3, 3, 1, 'agent', 0, '실패', 5000, 5100);
 `
 
+// testNow는 테스트가 지금으로 삼는 때다. 상대 시각("7d")은 여기서부터 센다.
+var testNow = time.Date(2026, 12, 9, 15, 30, 0, 0, time.Local)
+
 func newJournal(t *testing.T, ddl string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "저널 파일.db")
@@ -54,7 +57,7 @@ func open(t *testing.T, ddl string) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenStore(newJournal(t, ddl), schema)
+	store, err := OpenStore(newJournal(t, ddl), schema, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +251,10 @@ func TestListComparesTimes(t *testing.T) {
 	}
 	// 시각이 아닌 속성은 견주지 않는다. 값이 SQL로 읽히는 일도 없다.
 	for _, bad := range []string{"nope>=1", "attempts>=1", "task_id<T-2", "started_at>=어제", "started_at>=2026-13-01", "started_at>=",
-		"started_at<1 OR 1=1", "started_at>=2026-12-01; DROP TABLE runs", ">=1"} {
+		"started_at<1 OR 1=1", "started_at>=2026-12-01; DROP TABLE runs", ">=1",
+		// 날수는 1 이상의 수에 d를 붙인 것만 받는다.
+		"started_at>=0d", "started_at>=7", "started_at>=7h", "started_at>=1w", "started_at>=7D", "started_at>=d", "started_at>=-3d", "started_at>=+3d",
+		"started_at>=1.5d", "started_at>=7d ", "started_at>=9223372036854775807d", "started_at>=7d; DROP TABLE runs"} {
 		if _, err := store.List("run", bad); err == nil {
 			t.Errorf("조건 %q인데 오류가 없음", bad)
 		}
@@ -293,6 +299,68 @@ func TestListComparesTimesInLocalZone(t *testing.T) {
 	}
 }
 
+func TestListComparesRelativeTimes(t *testing.T) {
+	weekAgo := testNow.AddDate(0, 0, -7).UnixMilli()
+	store := open(t, journalDDL+fmt.Sprintf(`DELETE FROM steps; DELETE FROM runs;
+		INSERT INTO runs (id, task_id, title, started_at) VALUES (1, 'T-1', '가', %d), (2, 'T-1', '가', %d), (3, 'T-1', '가', %d), (4, 'T-1', '가', %d);`,
+		weekAgo-1, weekAgo, weekAgo+1, testNow.AddDate(0, 0, -1).UnixMilli()))
+
+	for _, c := range []struct {
+		conditions []string
+		want       []string
+	}{
+		// 7d는 지금에서 7일 전의 그 순간이다. 실행 2가 바로 그때 시작했다.
+		{[]string{"started_at>=7d"}, []string{"2", "3", "4"}},
+		{[]string{"started_at>7d"}, []string{"3", "4"}},
+		{[]string{"started_at<=7d"}, []string{"1", "2"}},
+		{[]string{"started_at<7d"}, []string{"1"}},
+		{[]string{"started_at>=7d", "started_at<1d"}, []string{"2", "3"}},
+		{[]string{"started_at>=1d"}, []string{"4"}},
+		{[]string{"started_at>=8d"}, []string{"1", "2", "3", "4"}},
+		// 날짜와 섞어 쓴다. 7일 전은 12월 2일 15시 30분이다.
+		{[]string{"started_at>=7d", "started_at<=2026-12-02"}, []string{"2", "3"}},
+		{[]string{"started_at<7d", "started_at>=2026-12-02"}, []string{"1"}},
+		// 끝나지 않은 실행의 빈 시각은 상대 시각으로 견줘도 맞지 않는다.
+		{[]string{"ended_at<1d"}, nil},
+		{[]string{"ended_at>=7d"}, nil},
+	} {
+		got, err := store.List("run", c.conditions...)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list run %v = %v, 오류 = %v", c.conditions, keys(got), err)
+		}
+	}
+}
+
+// 날수는 달력의 날이다. 서머타임이 끝난 주에도 7d는 7일 전의 같은 시계 시각이다.
+func TestRelativeDayIsCalendarDay(t *testing.T) {
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, la) // 11월 1일에 서머타임이 끝났다
+	from, to, err := timeRange("7d", now)
+	if err != nil || !from.Equal(time.Date(2026, 10, 28, 12, 0, 0, 0, la)) || now.Sub(from) != 169*time.Hour || to.Sub(from) != time.Millisecond {
+		t.Errorf("7d = [%s, %s), 오류 = %v", from, to, err)
+	}
+}
+
+// 지금은 run이 받은 때 하나다. -C의 모든 저널이 같은 때부터 센다.
+func TestRelativeTimeCountsFromGivenNow(t *testing.T) {
+	root := newProjects(t)
+
+	// 실행은 1000, 3000, 5000ms에 시작했다.
+	for now, want := range map[int64]string{
+		3000: "project\toutcome\tcount\nalpha\t\t1\nalpha\tpublished\t1\nbeta\t\t1\nbeta\tpublished\t1\n",
+		5001: "project\toutcome\tcount\n",
+	} {
+		var out bytes.Buffer
+		err := run([]string{"-C", root, "count", "run", "outcome", "started_at>=7d"}, &out, time.UnixMilli(now).AddDate(0, 0, 7))
+		if err != nil || out.String() != want {
+			t.Errorf("지금이 %dms의 7일 뒤일 때 = %q, 오류 = %v", now, out.String(), err)
+		}
+	}
+}
+
 // newProjects는 저널이 든 프로젝트 alpha, beta와 저널이 없는 폴더 하나를 만들고 그 위 폴더를 돌려준다.
 func newProjects(t *testing.T) string {
 	t.Helper()
@@ -319,10 +387,10 @@ func TestJournalsFindsEveryProject(t *testing.T) {
 	if err != nil || len(found) != 2 || found[0].project != "alpha" || found[1].project != "beta" {
 		t.Fatalf("찾은 저널 = %+v, 오류 = %v", found, err)
 	}
-	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, new(bytes.Buffer)); err != nil {
+	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, new(bytes.Buffer), testNow); err != nil {
 		t.Errorf("여러 프로젝트 조회 실패: %v", err)
 	}
-	if err := run([]string{"-C", root, "show", "run", "1"}, new(bytes.Buffer)); err == nil {
+	if err := run([]string{"-C", root, "show", "run", "1"}, new(bytes.Buffer), testNow); err == nil {
 		t.Error("show를 -C와 함께 썼는데 오류가 없음")
 	}
 	if _, err := journals("x.db", root); err == nil {
@@ -381,11 +449,11 @@ func TestCountCommandPrintsTable(t *testing.T) {
 			"project\toutcome\tcount\nalpha\t\t1\nalpha\tpublished\t1\nbeta\t\t1\nbeta\tpublished\t1\n"},
 	} {
 		var out bytes.Buffer
-		if err := run(c.args, &out); err != nil || out.String() != c.want {
+		if err := run(c.args, &out, testNow); err != nil || out.String() != c.want {
 			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
 		}
 	}
-	if err := run([]string{"-d", one, "count", "run"}, new(bytes.Buffer)); err == nil {
+	if err := run([]string{"-d", one, "count", "run"}, new(bytes.Buffer), testNow); err == nil {
 		t.Error("열 없이 count를 했는데 오류가 없음")
 	}
 }
@@ -394,7 +462,7 @@ func TestCountCommandPrintsTable(t *testing.T) {
 func runJSON(t *testing.T, rows any, args ...string) {
 	t.Helper()
 	var out bytes.Buffer
-	if err := run(append([]string{"-json"}, args...), &out); err != nil {
+	if err := run(append([]string{"-json"}, args...), &out, testNow); err != nil {
 		t.Fatalf("%v: %v", args, err)
 	}
 	if err := json.Unmarshal(out.Bytes(), rows); err != nil {
@@ -415,7 +483,7 @@ func TestJSONListAndShow(t *testing.T) {
 
 	// 시각은 표에 찍히는 것과 같은 문자열이다.
 	var table bytes.Buffer
-	if err := run([]string{"-d", one, "list", "run", "outcome=published"}, &table); err != nil {
+	if err := run([]string{"-d", one, "list", "run", "outcome=published"}, &table, testNow); err != nil {
 		t.Fatal(err)
 	}
 	listed = nil
@@ -456,19 +524,19 @@ func TestJSONShape(t *testing.T) {
 		{[]string{"count", "check", "task_id"}, "[\n  {\n    \"value\": \"T-2\",\n    \"count\": 1\n  }\n]\n"},
 	} {
 		var out bytes.Buffer
-		if err := run(append([]string{"-json", "-d", one}, c.args...), &out); err != nil || out.String() != c.want {
+		if err := run(append([]string{"-json", "-d", one}, c.args...), &out, testNow); err != nil || out.String() != c.want {
 			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
 		}
 	}
 
 	// 가리키는 객체가 없는 링크도 keys는 null이 아니라 빈 배열이다.
 	var out bytes.Buffer
-	if err := run([]string{"-json", "-d", one, "show", "task", "T-1"}, &out); err != nil || !strings.Contains(out.String(), `"keys": []`) {
+	if err := run([]string{"-json", "-d", one, "show", "task", "T-1"}, &out, testNow); err != nil || !strings.Contains(out.String(), `"keys": []`) {
 		t.Errorf("show = %s, 오류 = %v", out.String(), err)
 	}
 	for _, bad := range [][]string{{"check"}, {"types"}, {"show", "run", "없음"}} {
 		out.Reset()
-		if err := run(append([]string{"-json", "-d", one}, bad...), &out); err == nil || out.Len() != 0 {
+		if err := run(append([]string{"-json", "-d", one}, bad...), &out, testNow); err == nil || out.Len() != 0 {
 			t.Errorf("-json %v = %q, 오류 = %v", bad, out.String(), err)
 		}
 	}

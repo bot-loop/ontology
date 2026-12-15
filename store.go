@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +18,11 @@ import (
 type Store struct {
 	db     *sql.DB
 	schema Schema
+	now    time.Time // 조건의 상대 시각("7d")을 세는 기준
 }
 
-// OpenStore는 SQLite 파일을 읽기 전용으로 연다.
-func OpenStore(path string, s Schema) (*Store, error) {
+// OpenStore는 SQLite 파일을 읽기 전용으로 연다. now는 조건의 상대 시각을 세는 기준이다.
+func OpenStore(path string, s Schema, now time.Time) (*Store, error) {
 	db, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro")
 	if err != nil {
 		return nil, err
@@ -28,7 +30,7 @@ func OpenStore(path string, s Schema) (*Store, error) {
 	if err := db.Ping(); err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), db.Close())
 	}
-	return &Store{db: db, schema: s}, nil
+	return &Store{db: db, schema: s, now: now}, nil
 }
 
 func (st *Store) Close() error { return st.db.Close() }
@@ -135,17 +137,26 @@ var timeLayouts = []struct {
 }
 
 // timeRange는 value가 가리키는 구간 [from, to)다. 날짜만 적으면 그날 하루, 분까지 적으면 그 1분, 초까지 적으면 그 1초다.
-func timeRange(value string) (from, to time.Time, err error) {
+// "7d"는 now에서 달력으로 7일 전의 그 순간이다. software-factory의 stats -since와 같은 표기이고 같은 때를 가리킨다.
+func timeRange(value string, now time.Time) (from, to time.Time, err error) {
+	if days, ok := strings.CutSuffix(value, "d"); ok {
+		// 16비트로 읽어 부호가 붙은 수와 AddDate가 넘치는 큰 수를 거른다.
+		if n, err := strconv.ParseUint(days, 10, 16); err == nil && n > 0 {
+			from = now.AddDate(0, 0, -int(n))
+			// 저널의 시각은 밀리초라서 1밀리초가 한 순간이다.
+			return from, from.Add(time.Millisecond), nil
+		}
+	}
 	for _, l := range timeLayouts {
 		if from, err = time.ParseInLocation(l.layout, value, time.Local); err == nil {
 			return from, l.next(from), nil
 		}
 	}
-	return from, to, fmt.Errorf("시각 %q를 읽을 수 없습니다 (2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00)", value)
+	return from, to, fmt.Errorf("시각 %q를 읽을 수 없습니다 (2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00, 또는 7d 같은 날수)", value)
 }
 
 // condition은 "속성<연산자>값" 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼다. SQL에는 o의 열 이름과 operators의 연산자만 들어간다.
-func condition(o Object, c string) (string, any, error) {
+func condition(o Object, c string, now time.Time) (string, any, error) {
 	i := strings.IndexAny(c, "=<>")
 	if i < 0 || !slices.Contains(o.Columns(), c[:i]) {
 		return "", nil, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.Columns(), ", "), strings.Join(operators, ", "))
@@ -160,7 +171,7 @@ func condition(o Object, c string) (string, any, error) {
 	if !slices.Contains(o.Times, name) {
 		return "", nil, fmt.Errorf("조건 %q: %s는 시각 속성(%s)에만 씁니다", c, op, strings.Join(o.Times, ", "))
 	}
-	from, to, err := timeRange(value)
+	from, to, err := timeRange(value, now)
 	if err != nil {
 		return "", nil, fmt.Errorf("조건 %q: %w", c, err)
 	}
@@ -188,7 +199,7 @@ func (st *Store) List(typ string, conditions ...string) ([]Instance, error) {
 	var where []string
 	var args []any
 	for _, c := range conditions {
-		expr, arg, err := condition(o, c)
+		expr, arg, err := condition(o, c, st.now)
 		if err != nil {
 			return nil, err
 		}
