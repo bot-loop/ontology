@@ -105,7 +105,7 @@ func TestReadmeExamplesRun(t *testing.T) {
 	}
 	t.Logf("README에서 찾은 명령 %d개", len(commands))
 	for _, c := range commands {
-		if err := run(c.args, new(bytes.Buffer), testNow); err != nil && !errors.Is(err, errFound) {
+		if err := run(c.args, new(bytes.Buffer), quiet(), testNow); err != nil && !errors.Is(err, errFound) {
 			t.Errorf("README.md:%d: ontology %s: %v", c.line, strings.Join(c.args, " "), err)
 		}
 	}
@@ -122,13 +122,15 @@ func TestShellWords(t *testing.T) {
 		{"list context 'started_at>=90d' > pages.txt", []string{"list", "context", "started_at>=90d"}},
 		{"count run outcome 'outcome!=' x#y", []string{"count", "run", "outcome", "outcome!=", "x#y"}},
 		{"list run 'a b'c", []string{"list", "run", "a bc"}},
+		{"list run & x", []string{"list", "run"}},
+		{"list run < f", []string{"list", "run"}},
 	} {
 		got, err := shellWords(c.in)
 		if err != nil || strings.Join(got, "\x00") != strings.Join(c.want, "\x00") {
 			t.Errorf("shellWords(%q) = %q, 오류 = %v", c.in, got, err)
 		}
 	}
-	for _, bad := range []string{"list run 'x", `list run "x"`, "list run $X"} {
+	for _, bad := range []string{"list run 'x", `list run "x"`, "list run $X", "list run `x`", `list run a\ b`} {
 		if _, err := shellWords(bad); err == nil {
 			t.Errorf("shellWords(%q)가 오류 없이 끝남", bad)
 		}

@@ -74,20 +74,19 @@ var errFound = errors.New("결과가 있습니다 (-fail)")
 // 키를 빼거나 이름, 형, 뜻을 바꾸면 올린다. version이 낸다.
 const jsonContract = 1
 
-// jsonError는 -json을 준 명령의 오류다. cli가 표준 오류에 {"error": ...} 한 줄로 쓴다.
-type jsonError struct{ err error }
+// errOut은 run이 사용법과 플래그 파서의 오류 줄을 쓰는 표준 오류다. -json 플래그가 json에 바로 적히므로
+// 파서가 -json을 읽은 뒤에 쓰는 줄부터 버린다. 오류 JSON 한 줄과 섞이지 않게 한다.
+// cli는 json을 보고 오류(표준 출력의 쓰기 오류 포함)를 {"error": ...} 한 줄로 쓸지 정한다.
+type errOut struct {
+	w    io.Writer
+	json bool
+}
 
-func (e jsonError) Error() string { return e.err.Error() }
-func (e jsonError) Unwrap() error { return e.err }
-
-// unlessJSON은 -json이면 버리고 아니면 표준 오류에 쓴다. 플래그 파서의 오류 줄이 오류 JSON 한 줄과 섞이지 않게 한다.
-type unlessJSON struct{ json *bool }
-
-func (w unlessJSON) Write(p []byte) (int, error) {
-	if *w.json {
+func (e *errOut) Write(p []byte) (int, error) {
+	if e.json {
 		return len(p), nil
 	}
-	return os.Stderr.Write(p)
+	return e.w.Write(p)
 }
 
 // exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 3, 그 밖의 오류는 1이다.
@@ -220,14 +219,15 @@ func journals(dbPath, all string) ([]journal, error) {
 	return out, nil
 }
 
-// run은 명령 하나를 돌리고 결과를 out에 쓴다. 오류로 끝나도 그때까지 쓴 것은 out에 남는다.
+// run은 명령 하나를 돌리고 결과를 out에, 사용법과 플래그 파서의 오류 줄을 stderr에 쓴다. 오류로 끝나도 그때까지 쓴 것은 out에 남는다.
 // now는 조건의 상대 시각을 세는 기준이다. -C의 모든 저널이 같은 기준을 쓴다.
-func run(args []string, out *bytes.Buffer, now time.Time) (err error) {
+func run(args []string, out *bytes.Buffer, stderr *errOut, now time.Time) error {
 	fs := flag.NewFlagSet("ontology", flag.ContinueOnError)
 	schemaPath := fs.String("s", "schema.yaml", "스키마 파일")
 	dbPath := fs.String("d", "", "software-factory의 저널 파일 (.factory/journal.db)")
 	all := fs.String("C", "", "프로젝트 폴더들이 든 폴더")
-	asJSON := fs.Bool("json", false, "list, show, count의 결과를 JSON 배열로")
+	asJSON := &stderr.json
+	fs.BoolVar(asJSON, "json", false, "list, show, count의 결과를 JSON 배열로")
 	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
 	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
@@ -236,18 +236,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) (err error) {
 	asCSV := fs.Bool("csv", false, "list와 count의 표를 CSV로")
 	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 3으로 끝난다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
-	fs.SetOutput(unlessJSON{asJSON})
-	fs.Usage = func() {
-		if !*asJSON {
-			fmt.Fprintln(os.Stderr, usage)
-		}
-	}
-	// 결과 있음(errFound)은 오류가 아니라서 감싸지 않는다. exitCode가 그대로 3으로 읽는다.
-	defer func() {
-		if *asJSON && err != nil && err != errFound {
-			err = jsonError{err}
-		}
-	}()
+	fs.SetOutput(stderr)
+	// 표준 오류에 쓰지 못하면 알릴 곳이 없다. cli의 오류 줄과 같다.
+	fs.Usage = func() { _, _ = fmt.Fprintln(stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -265,7 +256,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) (err error) {
 		return err
 	}
 	if fs.Arg(0) == "q" {
-		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], out, now)
+		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], out, stderr, now)
 	}
 	if fs.Arg(0) == "act" {
 		return runAct(schema, fs, *dbPath, *all, out, now)
@@ -285,7 +276,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) (err error) {
 		case fs.NArg() > 1:
 			return errors.New("report는 인자를 받지 않습니다. 매개변수를 바꾸려면 q <이름> since=8w처럼 씁니다")
 		}
-		return runReport(schema, args[:len(args)-fs.NArg()], out, now)
+		return runReport(schema, args[:len(args)-fs.NArg()], out, stderr, now)
 	}
 	if *asJSON && !slices.Contains([]string{"list", "show", "count"}, fs.Arg(0)) {
 		return errors.New("-json은 list, show, count에만 씁니다")
@@ -659,7 +650,7 @@ func foundOrNil(fail bool, found int) error {
 
 // runQuery는 저장된 질의를 다룬다. 이름이 없으면 질의마다 이름, 설명, 인자를 한 줄로 찍는다.
 // 이름이 있으면 명령줄의 옵션(flags) 뒤에 매개변수를 바꾼 인자를 붙여 run을 다시 부른다. 손으로 친 명령과 같은 출력과 오류다.
-func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, now time.Time) error {
+func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, stderr *errOut, now time.Time) error {
 	if len(rest) == 0 {
 		for _, q := range schema.Queries {
 			fmt.Fprintf(out, "%s\t%s\t%s\n", q.Name, q.Description, strings.Join(q.Args, " "))
@@ -678,7 +669,7 @@ func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, now time.T
 	if err != nil {
 		return err
 	}
-	return run(slices.Concat(flags, expanded), out, now)
+	return run(slices.Concat(flags, expanded), out, stderr, now)
 }
 
 // runAct는 액션을 다룬다. 이름이 없으면 액션마다 이름, 종류, 설명, 조건, 명령 틀을 한 줄로 찍는다.
@@ -773,7 +764,7 @@ func skipped(a Action, o Object, project string, in Instance) string {
 
 // runReport는 저장된 질의마다 "# 이름: 설명" 줄을 찍고 기본 매개변수로 q <이름>처럼 돌린다. 질의 사이에 빈 줄 하나를 둔다.
 // 질의 하나가 오류로 끝나면 거기서 멈춘다. 그때까지 쓴 것은 out에 남는다.
-func runReport(schema Schema, flags []string, out *bytes.Buffer, now time.Time) error {
+func runReport(schema Schema, flags []string, out *bytes.Buffer, stderr *errOut, now time.Time) error {
 	for i, q := range schema.Queries {
 		if i > 0 {
 			fmt.Fprintln(out)
@@ -781,7 +772,7 @@ func runReport(schema Schema, flags []string, out *bytes.Buffer, now time.Time) 
 		fmt.Fprintf(out, "# %s: %s\n", q.Name, q.Description)
 		expanded, err := q.expand(nil)
 		if err == nil {
-			err = run(slices.Concat(flags, expanded), out, now)
+			err = run(slices.Concat(flags, expanded), out, stderr, now)
 		}
 		if err != nil {
 			return fmt.Errorf("질의 %s: %w", q.Name, err)
@@ -824,7 +815,8 @@ func oneLine(values []string) []string {
 // cli는 명령 하나를 돌려 결과를 stdout에, 오류를 stderr에 쓰고 종료 코드를 돌려준다.
 func cli(args []string, stdout, stderr io.Writer, now time.Time) int {
 	var out bytes.Buffer
-	err := run(args, &out, now)
+	diag := &errOut{w: stderr}
+	err := run(args, &out, diag, now)
 	if _, werr := stdout.Write(out.Bytes()); werr != nil {
 		err = errors.Join(err, werr)
 	}
@@ -833,7 +825,7 @@ func cli(args []string, stdout, stderr io.Writer, now time.Time) int {
 		return code
 	}
 	// 표준 오류에 쓰지 못하면 알릴 곳이 없다. 종료 코드는 그대로 1이다.
-	if errors.As(err, new(jsonError)) {
+	if diag.json {
 		enc := json.NewEncoder(stderr)
 		enc.SetEscapeHTML(false)
 		_ = enc.Encode(map[string]string{"error": err.Error()})

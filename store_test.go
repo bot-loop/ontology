@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -547,7 +548,7 @@ func TestCountByWeekFromRelativeWeek(t *testing.T) {
 	// 서머타임이 끝난 주(TZ=America/Los_Angeles에서 11월 1일 일요일이 25시간)를 건너도 월요일 0시부터 센다.
 	dst := newJournal(t, weeksDDL("2026-10-25T23:59 published", "2026-10-26T00:00 published", "2026-11-01T23:30 published", "2026-11-02T00:30 published"))
 	var out bytes.Buffer
-	err := run([]string{"-d", dst, "count", "run", "started_at:week", "started_at>=2w"}, &out, time.Date(2026, 11, 11, 12, 0, 0, 0, time.Local))
+	err := run([]string{"-d", dst, "count", "run", "started_at:week", "started_at>=2w"}, &out, quiet(), time.Date(2026, 11, 11, 12, 0, 0, 0, time.Local))
 	if want := "started_at:week\tcount\n2026-10-26\t2\n2026-11-02\t1\n2026-11-09\t0\n"; err != nil || out.String() != want {
 		t.Errorf("11월 11일의 2w = %q, 오류 = %v", out.String(), err)
 	}
@@ -563,7 +564,7 @@ func TestRelativeTimeCountsFromGivenNow(t *testing.T) {
 		5001: "project\toutcome\tcount\n",
 	} {
 		var out bytes.Buffer
-		err := run([]string{"-C", root, "count", "run", "outcome", "started_at>=7d"}, &out, time.UnixMilli(now).AddDate(0, 0, 7))
+		err := run([]string{"-C", root, "count", "run", "outcome", "started_at>=7d"}, &out, quiet(), time.UnixMilli(now).AddDate(0, 0, 7))
 		if err != nil || out.String() != want {
 			t.Errorf("지금이 %dms의 7일 뒤일 때 = %q, 오류 = %v", now, out.String(), err)
 		}
@@ -596,10 +597,10 @@ func TestJournalsFindsEveryProject(t *testing.T) {
 	if err != nil || len(found) != 2 || found[0].project != "alpha" || found[1].project != "beta" {
 		t.Fatalf("찾은 저널 = %+v, 오류 = %v", found, err)
 	}
-	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, new(bytes.Buffer), testNow); err != nil {
+	if err := run([]string{"-C", root, "list", "run", "outcome=published"}, new(bytes.Buffer), quiet(), testNow); err != nil {
 		t.Errorf("여러 프로젝트 조회 실패: %v", err)
 	}
-	if err := run([]string{"-C", root, "show", "run", "1"}, new(bytes.Buffer), testNow); err == nil {
+	if err := run([]string{"-C", root, "show", "run", "1"}, new(bytes.Buffer), quiet(), testNow); err == nil {
 		t.Error("show를 -C와 함께 썼는데 오류가 없음")
 	}
 	if _, err := journals("x.db", root); err == nil {
@@ -679,11 +680,11 @@ func TestCountCommandPrintsTable(t *testing.T) {
 			"[\n  {\n    \"values\": [\n      \"agent\",\n      \"0\"\n    ],\n    \"count\": 1\n  }\n]\n"},
 	} {
 		var out bytes.Buffer
-		if err := run(c.args, &out, testNow); err != nil || out.String() != c.want {
+		if err := run(c.args, &out, quiet(), testNow); err != nil || out.String() != c.want {
 			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
 		}
 	}
-	if err := run([]string{"-d", one, "count", "run"}, new(bytes.Buffer), testNow); err == nil {
+	if err := run([]string{"-d", one, "count", "run"}, new(bytes.Buffer), quiet(), testNow); err == nil {
 		t.Error("열 없이 count를 했는데 오류가 없음")
 	}
 }
@@ -712,7 +713,7 @@ func TestCountSumsAcrossProjects(t *testing.T) {
 		{[]string{"-json", "-C", root, "-sum", "count", "step", "name", "ok=0"}, "[\n  {\n    \"value\": \"agent\",\n    \"count\": 2\n  }\n]\n"},
 	} {
 		var out bytes.Buffer
-		if err := run(c.args, &out, testNow); err != nil || out.String() != c.want {
+		if err := run(c.args, &out, quiet(), testNow); err != nil || out.String() != c.want {
 			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
 		}
 	}
@@ -742,7 +743,7 @@ func TestCountSumsAcrossProjects(t *testing.T) {
 		{"-sum", "types"},
 	} {
 		var out bytes.Buffer
-		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
+		if err := run(bad, &out, quiet(), testNow); err == nil || out.Len() != 0 {
 			t.Errorf("%v = %q, 오류 = %v", bad, out.String(), err)
 		}
 	}
@@ -751,7 +752,7 @@ func TestCountSumsAcrossProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := run([]string{"-C", root, "-sum", "count", "run", "outcome"}, &out, testNow); err == nil || out.String() != "outcome\tcount\n" {
+	if err := run([]string{"-C", root, "-sum", "count", "run", "outcome"}, &out, quiet(), testNow); err == nil || out.String() != "outcome\tcount\n" {
 		t.Errorf("깨진 저널이 섞였을 때 = %q, 오류 = %v", out.String(), err)
 	}
 }
@@ -760,7 +761,7 @@ func TestCountSumsAcrossProjects(t *testing.T) {
 func runJSON(t *testing.T, rows any, args ...string) {
 	t.Helper()
 	var out bytes.Buffer
-	if err := run(append([]string{"-json"}, args...), &out, testNow); err != nil {
+	if err := run(append([]string{"-json"}, args...), &out, quiet(), testNow); err != nil {
 		t.Fatalf("%v: %v", args, err)
 	}
 	if err := json.Unmarshal(out.Bytes(), rows); err != nil {
@@ -781,7 +782,7 @@ func TestJSONListAndShow(t *testing.T) {
 
 	// 시각은 표에 찍히는 것과 같은 문자열이다.
 	var table bytes.Buffer
-	if err := run([]string{"-d", one, "list", "run", "outcome=published"}, &table, testNow); err != nil {
+	if err := run([]string{"-d", one, "list", "run", "outcome=published"}, &table, quiet(), testNow); err != nil {
 		t.Fatal(err)
 	}
 	listed = nil
@@ -822,19 +823,19 @@ func TestJSONShape(t *testing.T) {
 		{[]string{"count", "check", "task_id"}, "[\n  {\n    \"value\": \"T-2\",\n    \"count\": 1\n  }\n]\n"},
 	} {
 		var out bytes.Buffer
-		if err := run(append([]string{"-json", "-d", one}, c.args...), &out, testNow); err != nil || out.String() != c.want {
+		if err := run(append([]string{"-json", "-d", one}, c.args...), &out, quiet(), testNow); err != nil || out.String() != c.want {
 			t.Errorf("%v = %q, 오류 = %v", c.args, out.String(), err)
 		}
 	}
 
 	// 가리키는 객체가 없는 링크도 keys는 null이 아니라 빈 배열이다.
 	var out bytes.Buffer
-	if err := run([]string{"-json", "-d", one, "show", "task", "T-1"}, &out, testNow); err != nil || !strings.Contains(out.String(), `"keys": []`) {
+	if err := run([]string{"-json", "-d", one, "show", "task", "T-1"}, &out, quiet(), testNow); err != nil || !strings.Contains(out.String(), `"keys": []`) {
 		t.Errorf("show = %s, 오류 = %v", out.String(), err)
 	}
 	for _, bad := range [][]string{{"check"}, {"types"}, {"show", "run", "없음"}} {
 		out.Reset()
-		if err := run(append([]string{"-json", "-d", one}, bad...), &out, testNow); err == nil || out.Len() != 0 {
+		if err := run(append([]string{"-json", "-d", one}, bad...), &out, quiet(), testNow); err == nil || out.Len() != 0 {
 			t.Errorf("-json %v = %q, 오류 = %v", bad, out.String(), err)
 		}
 	}
@@ -908,7 +909,7 @@ UPDATE steps SET cost_micros = 300000, turns = 2 WHERE id = 2;`
 		{"-d", path, "list", "run", "merged_head>same"},
 		{"-d", path, "-stat", "merged_head", "count", "run", "settled"},
 	} {
-		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+		if err := run(bad, new(bytes.Buffer), quiet(), testNow); err == nil {
 			t.Errorf("%v에 오류가 없음", bad[2:])
 		}
 	}
@@ -992,7 +993,7 @@ UPDATE steps SET model = 'claude-opus-4-1', prompt_sha = 'p1' WHERE id = 1;`
 		{"-d", path, "list", "run", "cause>blocked"},
 		{"-d", path, "-stat", "cause", "count", "run", "outcome"},
 	} {
-		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+		if err := run(bad, new(bytes.Buffer), quiet(), testNow); err == nil {
 			t.Errorf("%v에 오류가 없음", bad[2:])
 		}
 	}
@@ -1039,7 +1040,7 @@ func TestCheckReportsJournalWithoutV07Columns(t *testing.T) {
 	path := newJournal(t, journalDDL+`ALTER TABLE runs DROP COLUMN cause; ALTER TABLE runs DROP COLUMN base_sha;
 ALTER TABLE runs DROP COLUMN ci_sha; ALTER TABLE runs DROP COLUMN merge_sha; ALTER TABLE runs DROP COLUMN reverted_at;
 ALTER TABLE steps DROP COLUMN model; ALTER TABLE steps DROP COLUMN prompt_sha;`)
-	err := run([]string{"-d", path, "check"}, new(bytes.Buffer), testNow)
+	err := run([]string{"-d", path, "check"}, new(bytes.Buffer), quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "객체 run: SQL logic error: no such column: cause") ||
 		!strings.Contains(err.Error(), "객체 step: SQL logic error: no such column: model") ||
 		strings.Contains(err.Error(), "객체 task") || strings.Contains(err.Error(), "객체 check") {
@@ -1186,11 +1187,14 @@ func weeksDDL(runs ...string) string {
 	return ddl
 }
 
+// quiet는 사용법과 플래그 파서의 오류 줄을 버리는 표준 오류다. run의 결과와 오류만 보는 테스트가 쓴다.
+func quiet() *errOut { return &errOut{w: io.Discard} }
+
 // table은 명령을 돌려 찍힌 표를 돌려준다.
 func table(t *testing.T, args ...string) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := run(args, &out, testNow); err != nil {
+	if err := run(args, &out, quiet(), testNow); err != nil {
 		t.Fatalf("%v: %v", args, err)
 	}
 	return out.String()
@@ -1270,7 +1274,7 @@ func TestCountGroupsByWeekAndDay(t *testing.T) {
 		{"task", "title:week"},
 	} {
 		var out bytes.Buffer
-		if err := run(append([]string{"-json", "-d", one, "count"}, bad...), &out, testNow); err == nil || out.Len() != 0 {
+		if err := run(append([]string{"-json", "-d", one, "count"}, bad...), &out, quiet(), testNow); err == nil || out.Len() != 0 {
 			t.Errorf("count %v = %q, 오류 = %v", bad, out.String(), err)
 		}
 	}
@@ -1489,7 +1493,7 @@ func TestCountWide(t *testing.T) {
 		{"-d", steps, "-wide", "count", "step", "name,nope"},
 	} {
 		var out bytes.Buffer
-		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
+		if err := run(bad, &out, quiet(), testNow); err == nil || out.Len() != 0 {
 			t.Errorf("%v = %q, 오류 = %v", bad, out.String(), err)
 		}
 	}
@@ -1595,7 +1599,7 @@ func TestCountShare(t *testing.T) {
 		{"-d", steps, "-share", "count", "step", "name,nope"},
 	} {
 		var out bytes.Buffer
-		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
+		if err := run(bad, &out, quiet(), testNow); err == nil || out.Len() != 0 {
 			t.Errorf("%v = %q, 오류 = %v", bad, out.String(), err)
 		}
 	}
@@ -1632,7 +1636,7 @@ func TestCountStat(t *testing.T) {
 
 	// -json은 원소에 네 값을 숫자로 더한다. 값이 없는 묶음은 null이다.
 	var out bytes.Buffer
-	if err := run([]string{"-json", "-d", weeks, "-stat", "attempts", "count", "run", "started_at:week", "started_at>=2w"}, &out, testNow); err != nil {
+	if err := run([]string{"-json", "-d", weeks, "-stat", "attempts", "count", "run", "started_at:week", "started_at>=2w"}, &out, quiet(), testNow); err != nil {
 		t.Fatal(err)
 	}
 	var rows []map[string]any
@@ -1647,7 +1651,7 @@ func TestCountStat(t *testing.T) {
 		}
 	}
 	out.Reset()
-	if err := run([]string{"-json", "-d", even, "-stat", "attempts", "count", "run", "task_id,outcome"}, &out, testNow); err != nil {
+	if err := run([]string{"-json", "-d", even, "-stat", "attempts", "count", "run", "task_id,outcome"}, &out, quiet(), testNow); err != nil {
 		t.Fatal(err)
 	}
 	rows = nil
@@ -1656,7 +1660,7 @@ func TestCountStat(t *testing.T) {
 	}
 	// -stat을 주지 않은 -json에는 네 키가 없다.
 	out.Reset()
-	if err := run([]string{"-json", "-d", one, "count", "run", "task_id"}, &out, testNow); err != nil || strings.Contains(out.String(), "median") {
+	if err := run([]string{"-json", "-d", one, "count", "run", "task_id"}, &out, quiet(), testNow); err != nil || strings.Contains(out.String(), "median") {
 		t.Errorf("-stat 없는 -json = %s, 오류 = %v", out.String(), err)
 	}
 
@@ -1669,11 +1673,11 @@ func TestCountStat(t *testing.T) {
 		{"-d", one, "-stat", "attempts", "-share", "count", "run", "task_id,outcome"},
 		{"-d", one, "-stat", "attempt", "count", "run", "outcome"},
 	} {
-		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+		if err := run(bad, new(bytes.Buffer), quiet(), testNow); err == nil {
 			t.Errorf("%v에 오류가 없음", bad)
 		}
 	}
-	err := run([]string{"-d", one, "-stat", "bug", "count", "run", "outcome"}, new(bytes.Buffer), testNow)
+	err := run([]string{"-d", one, "-stat", "bug", "count", "run", "outcome"}, new(bytes.Buffer), quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "-stat은 숫자 속성(attempts, cost_micros)에만 씁니다") {
 		t.Errorf("숫자 속성이 아닌 -stat의 오류 = %v", err)
 	}
@@ -1723,7 +1727,7 @@ func TestCountStatBetweenTimes(t *testing.T) {
 	}
 
 	for _, spec := range []string{"settled_at-ended_at", "settled_at-ended_at:w", "attempts-ended_at:h", "settled_at-nope:h", "settled_at-:h", "-ended_at:h", "settled_at:h"} {
-		if err := run([]string{"-d", one, "-stat", spec, "count", "run", "outcome"}, new(bytes.Buffer), testNow); err == nil || !strings.Contains(err.Error(), spec) {
+		if err := run([]string{"-d", one, "-stat", spec, "count", "run", "outcome"}, new(bytes.Buffer), quiet(), testNow); err == nil || !strings.Contains(err.Error(), spec) {
 			t.Errorf("-stat %s의 오류 = %v", spec, err)
 		}
 	}
@@ -1784,7 +1788,7 @@ func TestCheckNoticesUnreadColumns(t *testing.T) {
 
 	// 오류가 있어도 알림을 먼저 찍고 종료 코드는 1이다. 읽다가 실패한 객체의 표(runs)는 알림에서 빠진다.
 	var out bytes.Buffer
-	err = run([]string{"-d", newJournal(t, journalDDL+added+"ALTER TABLE runs DROP COLUMN merged_head;"), "check"}, &out, testNow)
+	err = run([]string{"-d", newJournal(t, journalDDL+added+"ALTER TABLE runs DROP COLUMN merged_head;"), "check"}, &out, quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "merged_head") {
 		t.Errorf("오류 = %v", err)
 	}
@@ -2105,7 +2109,7 @@ func TestUnusedDerivedIsNotComputed(t *testing.T) {
 	}
 	// steps를 읽는 파생 속성을 쓰면 그 오류다.
 	for _, args := range [][]string{{"count", "run", "steps"}, {"-stat", "verify_tries", "count", "run", "outcome"}, {"list", "run", "failed_steps>=1"}} {
-		err := run(append([]string{"-d", path}, args...), new(bytes.Buffer), testNow)
+		err := run(append([]string{"-d", path}, args...), new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), "no such table: steps") {
 			t.Errorf("%v 오류 = %v", args, err)
 		}
@@ -2329,7 +2333,7 @@ func TestQueryErrors(t *testing.T) {
 		// -sum이 든 질의는 -C로만 돈다. 기존 -sum의 오류 그대로다.
 		{[]string{"-d", filepath.Join(root, "alpha", ".factory", "journal.db"), "q", "results"}, "-sum은 -C의 count에만 씁니다"},
 	} {
-		err := run(c.args, new(bytes.Buffer), testNow)
+		err := run(c.args, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v 오류 = %v", c.args[2:], err)
 		}
@@ -2390,7 +2394,7 @@ func TestQueryRejectsForbiddenExpansion(t *testing.T) {
 		t.Errorf("q pick opt=-json = %q", got)
 	}
 	for _, opt := range []string{"q", "-d=" + db, "-C", "--s=" + path} {
-		err := run([]string{"-s", path, "-d", db, "q", "pick", "opt=" + opt}, new(bytes.Buffer), testNow)
+		err := run([]string{"-s", path, "-d", db, "q", "pick", "opt=" + opt}, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), "질의 pick") || !strings.Contains(err.Error(), "-d, -C, -s, q는") {
 			t.Errorf("opt=%s 오류 = %v", opt, err)
 		}
@@ -2408,7 +2412,7 @@ func TestEverySavedQueryRuns(t *testing.T) {
 	}
 	root := newProjects(t)
 	for _, q := range schema.Queries {
-		if err := run([]string{"-C", root, "q", q.Name}, new(bytes.Buffer), testNow); err != nil {
+		if err := run([]string{"-C", root, "q", q.Name}, new(bytes.Buffer), quiet(), testNow); err != nil {
 			t.Errorf("q %s: %v", q.Name, err)
 		}
 	}
@@ -2479,11 +2483,11 @@ func TestCountRatio(t *testing.T) {
 		{"-d", one, "-ratio", "nope=1", "count", "run", "outcome"},
 		{"-d", one, "-ratio", "@nope", "count", "run", "outcome"},
 	} {
-		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+		if err := run(bad, new(bytes.Buffer), quiet(), testNow); err == nil {
 			t.Errorf("%v에 오류가 없음", bad)
 		}
 	}
-	err = run([]string{"-d", one, "-ratio", "outcome=published", "list", "run"}, new(bytes.Buffer), testNow)
+	err = run([]string{"-d", one, "-ratio", "outcome=published", "list", "run"}, new(bytes.Buffer), quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "-ratio는 count의 표에만 씁니다") {
 		t.Errorf("list에 준 -ratio의 오류 = %v", err)
 	}
@@ -2581,7 +2585,7 @@ func TestCountDelta(t *testing.T) {
 		{"-d", one, "-delta", "-stat", "attempts", "count", "run", "started_at:week"},
 		{"-d", one, "-delta", "-ratio", "outcome=published", "count", "run", "started_at:week"},
 	} {
-		err := run(bad, new(bytes.Buffer), testNow)
+		err := run(bad, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), "-delta는 날, 주, 달로 묶은 열이 있는 count의 표에만 씁니다") {
 			t.Errorf("%v 오류 = %v", bad[2:], err)
 		}
@@ -2621,7 +2625,7 @@ func TestFailWhenFound(t *testing.T) {
 		{[]string{"-C", root, "-fail", "q", "escalated"}, false},
 	} {
 		var out bytes.Buffer
-		err := run(c.args, &out, testNow)
+		err := run(c.args, &out, quiet(), testNow)
 		want := c.args
 		want = slices.DeleteFunc(slices.Clone(want), func(a string) bool { return a == "-fail" })
 		if got := table(t, want...); out.String() != got {
@@ -2640,7 +2644,7 @@ func TestFailWhenFound(t *testing.T) {
 		{"-fail", "types"},
 		{"-d", one, "-fail", "show", "run", "1"},
 	} {
-		err := run(bad, new(bytes.Buffer), testNow)
+		err := run(bad, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), "-fail은 list와 count에만 씁니다") || exitCode(err) != 1 {
 			t.Errorf("%v 오류 = %v", bad, err)
 		}
@@ -2715,7 +2719,7 @@ func TestCSVOutput(t *testing.T) {
 		{"-d", one, "-csv", "check"},
 		{"-csv", "types"},
 	} {
-		err := run(bad, new(bytes.Buffer), testNow)
+		err := run(bad, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), "-csv는 list와 count에만 씁니다") {
 			t.Errorf("%v 오류 = %v", bad, err)
 		}
@@ -2743,7 +2747,7 @@ func TestReportRunsEverySavedQuery(t *testing.T) {
 		"  - {name: b, description: 둘째, args: [list, run, 'nope=1']}\n"+
 		"  - {name: c, description: 셋째, args: [list, run]}\n")
 	var out bytes.Buffer
-	err = run([]string{"-s", path, "-C", root, "report"}, &out, testNow)
+	err = run([]string{"-s", path, "-C", root, "report"}, &out, quiet(), testNow)
 	if err == nil || !strings.HasPrefix(err.Error(), "질의 b: ") || exitCode(err) != 1 {
 		t.Errorf("오류 = %v", err)
 	}
@@ -2764,7 +2768,7 @@ func TestReportRunsEverySavedQuery(t *testing.T) {
 		{[]string{"-C", root, "-fail", "report"}, "report에는 -s와 -C만 씁니다"},
 		{[]string{"-C", root, "report", "since=8w"}, "report는 인자를 받지 않습니다"},
 	} {
-		err := run(c.args, new(bytes.Buffer), testNow)
+		err := run(c.args, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v 오류 = %v", c.args, err)
 		}
@@ -2814,7 +2818,7 @@ func TestActProposesCommands(t *testing.T) {
 		{[]string{"-d", db, "act", "retry-usage-limit", "nope=1"}, `조건 "nope=1"`},
 		{[]string{"act", "retry-usage-limit"}, "-d로 저널 파일을"},
 	} {
-		err := run(c.args, new(bytes.Buffer), testNow)
+		err := run(c.args, new(bytes.Buffer), quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v 오류 = %v", c.args, err)
 		}
@@ -2897,7 +2901,7 @@ func TestLoadSchemaRejectsQuotedPlaceholders(t *testing.T) {
 			continue
 		}
 		var out bytes.Buffer
-		if err := run([]string{"-s", path, "-d", db, "act", "a"}, &out, testNow); err != nil {
+		if err := run([]string{"-s", path, "-d", db, "act", "a"}, &out, quiet(), testNow); err != nil {
 			t.Fatal(err)
 		}
 		for _, line := range actLines(out.String()) {
@@ -3087,7 +3091,7 @@ func TestQueryRejectsReport(t *testing.T) {
 		}
 	}
 	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {cmd: list}, args: ['{cmd}', run]}\n")
-	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "cmd=report"}, new(bytes.Buffer), testNow)
+	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "cmd=report"}, new(bytes.Buffer), quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "질의 pick") || !strings.Contains(err.Error(), "report") {
 		t.Errorf("cmd=report 오류 = %v", err)
 	}
@@ -3103,7 +3107,7 @@ func TestQueryRejectsFail(t *testing.T) {
 		}
 	}
 	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {opt: -json}, args: ['{opt}', list, run]}\n")
-	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "opt=-fail"}, new(bytes.Buffer), testNow)
+	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "opt=-fail"}, new(bytes.Buffer), quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "질의 pick") || exitCode(err) != 1 {
 		t.Errorf("opt=-fail 오류 = %v", err)
 	}
@@ -3117,7 +3121,7 @@ func TestRatioRejectsEmptyCondition(t *testing.T) {
 		{"-d", db, "-ratio=", "count", "run", "outcome"},
 	} {
 		var out bytes.Buffer
-		err := run(args, &out, testNow)
+		err := run(args, &out, quiet(), testNow)
 		if err == nil || !strings.Contains(err.Error(), "-ratio") || exitCode(err) != 1 || out.Len() != 0 {
 			t.Errorf("%v 오류 = %v, 출력 = %q", args, err, out.String())
 		}
@@ -3154,12 +3158,12 @@ func TestActFailsWhenNoticeIsLost(t *testing.T) {
 	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [task_id, outcome]}\nactions:\n"+
 		"  - {name: a, description: 가, on: run, when: ['outcome!=zzz'], command: 'factory run {task_id}'}\n")
 	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = '--help' WHERE id = 1;")
-	err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), testNow)
+	err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), quiet(), testNow)
 	if err == nil || !strings.Contains(err.Error(), "쓰기 실패") || exitCode(err) != 1 {
 		t.Errorf("오류 = %v", err)
 	}
 	captureNotices(t)
-	if err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), testNow); err != nil {
+	if err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), quiet(), testNow); err != nil {
 		t.Errorf("알림을 쓸 수 있을 때의 오류 = %v", err)
 	}
 }

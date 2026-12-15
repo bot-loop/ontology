@@ -42,3 +42,30 @@ func TestUsedPagesQuery(t *testing.T) {
 		t.Errorf("q used-pages since=2026-07-01 = %q", got)
 	}
 }
+
+// used-pages의 기본 기간은 90일이다. 60일 전에 들어간 페이지는 나오고 100일 전에 들어간 페이지는 빠진다.
+func TestUsedPagesDefaultSince(t *testing.T) {
+	root := newProjects(t)
+	db, err := sql.Open("sqlite", filepath.Join(root, "alpha", ".factory", "journal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct {
+		page string
+		days int
+	}{{"60일 전.md", 60}, {"100일 전.md", 100}} {
+		if _, err := db.Exec(`INSERT INTO context_pages (run_id, page, dropped, started_at) VALUES (1, ?, 0, ?)`,
+			r.page, testNow.AddDate(0, 0, -r.days).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := table(t, "-C", root, "q", "used-pages"); got != "page\tcount\n60일 전.md\t1\n" {
+		t.Errorf("q used-pages = %q", got)
+	}
+	if got := table(t, "-C", root, "q", "used-pages", "since=120d"); got != "page\tcount\n100일 전.md\t1\n60일 전.md\t1\n" {
+		t.Errorf("q used-pages since=120d = %q", got)
+	}
+}
