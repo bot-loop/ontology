@@ -18,6 +18,11 @@ objects:
     properties: [run_id, attempt, name, ok, detail, cost_micros, turns, started_at, ended_at]
     times: [started_at, ended_at]
     numbers: [attempt, cost_micros, turns]
+  context:
+    table: context_pages
+    key: id
+    properties: [run_id, page, dropped, started_at]
+    times: [started_at]
   check:
     table: checks
     key: name
@@ -27,3 +32,4 @@ links:
   - {name: task, from: check, column: task_id, to: task}
   - {name: task, from: run, column: task_id, to: task}
   - {name: run, from: step, column: run_id, to: run}
+  - {name: run, from: context, column: run_id, to: run}

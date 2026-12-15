@@ -4,8 +4,8 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구다. 읽�
 
 | 온톨로지의 말 | 여기서 뜻하는 것 | 지금 상태 |
 |---|---|---|
-| 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step), 점검(check) | 있음 |
-| 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
+| 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step), 점검(check), 문맥 페이지(context) | 있음 |
+| 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 문맥 페이지 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
 | 액션 | 객체를 바꾸는 정해진 동작 | 없음 |
 
 무엇이 객체이고 링크인지는 코드가 아니라 `schema.yaml`에 적는다.
@@ -54,7 +54,9 @@ bin/ontology -C ~/projects -sum count run merged_head settled=merged  # 병합�
 bin/ontology -C ~/projects -sum -stat cost_micros count step name   # 단계 이름별 비용(미국 달러 × 1,000,000)
 bin/ontology -C ~/projects -sum -stat cost_micros count run settled_at:month settled=merged  # 달마다 병합된 실행의 비용
 bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 일감의 실행들
-bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들
+bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들, 그 문맥 페이지들
+bin/ontology -d <저널> count context page            # 페이지별로 구현 지시의 문맥에 들어갔거나 상한 때문에 빠진 수
+bin/ontology -C ~/projects -sum count context page dropped=0 'started_at>=90d'  # 지난 90일에 문맥에 들어간 페이지별 실행 수
 ```
 
 `count <종류> <열>[,<열> ...] [조건 ...]`은 조건에 맞는 객체를 열의 값별로 센다. 많은 값부터, 수가 같으면 값의 순서로 나온다. 열을 쉼표로 이어 둘 이상 주면 값의 짝마다 센다.
@@ -301,6 +303,32 @@ agent	12	0	650000	900000	5600000
 - 이 열들이 없는 저널(software-factory가 열을 더하기 전에 만든 것)에서는 실행과 단계의 `check`와 조회가 `no such column`으로 끝난다. 새 software-factory로 `poll`이나 `stats`를 한 번 돌리면 열이 생긴다.
 - 비용이 0인 단계(에이전트를 부르지 않는 단계, 열을 더하기 전의 행)도 `count`와 중앙값에 든다. 에이전트 단계만 보려면 `name=agent`로 거른다.
 
+### 문맥 페이지
+
+software-factory가 실행마다 구현 지시의 문맥에 넣은 위키 페이지를 표 `context_pages`에 한 줄씩 적는다. 그 한 줄이 문맥 페이지(`context`) 객체 하나이고 key는 행의 `id`다.
+
+- `page`: 문맥 폴더(`memory.dir`) 기준 상대 경로(`배포 절차.md`). `count context page`는 페이지별로 그 페이지가 적힌 실행의 수를 낸다.
+- `dropped`: 문맥 상한(`memory.max_bytes`) 때문에 지시에서 뺀 페이지면 1, 넣은 페이지면 0. 글자처럼 `=`와 `!=`로만 고른다. 쓰인 페이지만 세려면 `dropped=0`을 준다.
+- `started_at`: 그 실행의 시작 시각(`runs.started_at`). 시각 속성이라 `'started_at>=90d'`처럼 기간으로 거른다. 링크를 건너는 조건이 없어서 실행의 다른 속성(병합 여부)으로는 거르지 못한다.
+- `run_id`: 그 실행. 링크 `run`으로 `show run`에 그 실행의 문맥 페이지들이 나온다.
+
+```
+$ bin/ontology -d <저널> count context page
+page	count
+go-style.md	3
+테스트.md	2
+큰-규범.md	1
+$ bin/ontology -d <저널> count context page dropped=0 'started_at>=90d'
+page	count
+go-style.md	2
+테스트.md	1
+```
+
+(2026-12-10에 돌린 것. 실행 하나의 시각은 저널에서 100일 전으로 옮겼다)
+
+- `context_pages` 표가 없는 저널(software-factory가 이 표를 적기 전에 만든 것)에서는 `check`가 `객체 context: ... no such table: context_pages`로 끝나고, 링크를 따라 이 표를 읽는 `show run`도 `no such table: context_pages`로 끝난다. 실행과 단계의 `list`와 `count`는 그대로 된다.
+- 표는 있고 `id`나 `started_at`이 없는 저널(software-factory PR #72 전의 정의)에서도 `check`가 `no such column`으로 끝난다. 그 PR 뒤의 팩토리로 열면 `started_at`은 0으로 생기지만 `id`는 생기지 않는다. 그런 운영 저널은 없다.
+
 ## 한 주에 한 번 보는 것
 
 여러 저장소를 혼자 볼 때 한 주에 한 번 아래 여덟을 차례로 붙여 넣는다. 지표마다 표 하나가 나온다. 기간은 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
@@ -379,7 +407,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 ## 아직 없는 것
 
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
-- 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
+- 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 검토 요청은 실행의 `url` 속성으로, 페이지는 문맥 페이지의 `page` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, `-wide`의 합계 칸, 전체 합이나 칸의 합에 대한 비율, 소수 자리 백분율.
 - `-stat`의 평균, 백분위수, 표준편차, 숫자 속성 둘 이상을 한 번에 요약하기, 펼친 표의 요약.
@@ -406,4 +434,5 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
 - 비용, 턴 수, 사람 손 병합은 software-factory의 그쪽 PR #62, #64가 쌓인 빌드(PR #67의 head `e40431e`)로 확인했다: 프로젝트 셋을 `poll`한 저널에서 `check`가 셋 모두 통과했다. `origin/memory-cap`과 `origin/claude-subscription` 빌드가 만든 저널에서는 `check`가 실행과 단계의 `no such column: cost_micros`로 종료 코드 1로 끝났다. 그 옛 저널을 새 빌드의 `stats`로 한 번 연 뒤에는 통과했다. `pushed_sha`는 팩토리가 적었다. 결말, `merged_head`, 비용, 턴 수는 저널에 직접 적어 넣고 조회했다(로컬 검토 요청이라 병합과 에이전트 비용이 없다). `'merged_head>same'`과 `-stat merged_head`는 오류로 끝났다.
+- 문맥 페이지는 software-factory PR #72의 커밋 `efa734c`로 빌드한 팩토리로 확인했다: 규범 셋(하나는 상한 `max_bytes: 2000`을 넘음)을 둔 문맥 폴더로 일감 셋을 돌린 저널에서 `check`가 통과했고, 실행 하나의 시각을 100일 전으로 옮긴 뒤 `count context page`와 `count context page dropped=0 'started_at>=90d'`가 위 「문맥 페이지」의 표를 냈다. 상한 때문에 빠진 페이지는 `dropped`가 1이었다.
 - 「한 주에 한 번 보는 것」의 여덟 명령은 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 열을 돌리고 넷에 결말을 적은 저널에 2026-12-10 목요일에 그대로 돌려 보았다(`~/projects` 대신 그 폴더). 여덟 모두 종료 코드 0이었고, 병합률은 결말이 난 셋이 든 주마다 한 줄, 기다린 시간은 5시간과 72시간, 지금 기다리는 검토 요청은 넷, 3일 넘게 기다린 것은 하나였다. 한국 시간대인 기계 한 대에서만 돌렸다.
