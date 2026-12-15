@@ -15,6 +15,7 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구다. 읽�
 ```sh
 go build -o bin/ontology .
 bin/ontology types                                   # 객체 종류, 속성 설명, 링크
+bin/ontology -json version                           # -json 출력 모양의 판 번호(json_contract)
 bin/ontology -d <프로젝트>/.factory/journal.db check  # 스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지
 bin/ontology -d <저널> list run                      # 실행 전부
 bin/ontology -d <저널> list run outcome=escalated    # 사람 확인이 필요해 멈춘 실행
@@ -434,7 +435,21 @@ $ bin/ontology -json -d <저널> show run 3
 - `count`의 원소는 `value`와 `count`다. 열을 둘 이상 주면 `value` 자리에 `values`가 오고, 명령에 쓴 열의 순서대로 값이 든 배열이다. 날, 주, 달로 묶은 값은 표와 같은 날짜 글자이고 0인 줄도 원소로 나온다.
 - `project`는 `-C`일 때만 있다. `-sum`으로 합친 `count`에는 없다.
 - 속성 값은 숫자와 시각도 표에 찍히는 것과 같은 문자열이다. 다만 표와 달리 값 안의 줄바꿈과 탭을 그대로 둔다. `count`의 `count`만 숫자다.
-- 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다.
+- 오류로 끝나면 표준 출력에는 아무것도 쓰지 않는다. 표준 오류에는 `오류:` 줄과 사용법 대신 `{"error":"<메시지>"}` 한 줄만 쓴다. 메시지는 `-json` 없이 낼 오류와 같은 글이다. `-json`보다 앞에 적은 옵션이 틀리면 파서가 `-json`을 읽기 전이라 사람용 오류다.
+- 종료 코드는 `-json`이어도 같다. 오류 1, `-fail`의 결과 있음 3(표준 오류는 비어 있음), 그 밖 0이다.
+
+`-json`의 모양에는 판 번호가 있다. `ontology -json version`이 스키마와 저널 없이 그 번호를 낸다.
+
+```
+$ bin/ontology -json version
+{"version":"v0.0.0-20261214010508-ca6fe6242f0f","json_contract":1}
+$ bin/ontology version
+ontology v0.0.0-20261214010508-ca6fe6242f0f json_contract=1
+```
+
+- 위 모양이 1판이다. 키를 더하기만 하는 변경은 같은 판이다. 받는 쪽은 모르는 키를 건너뛴다.
+- 키를 빼거나 이름, 형(문자열과 수), 뜻을 바꾸면 판을 올린다. 최상위 배열을 객체로 감싸는 것도 판을 올리는 변경이다.
+- `version`의 빌드 판은 Go가 빌드할 때 적는 모듈 판이다. git 작업 폴더에서 `go build`로 만들면 커밋 시각과 해시가 든 가짜 판이고 고친 파일이 있으면 끝에 `+dirty`가 붙는다. git 밖에서 빌드하면 `(devel)`이다.
 
 `-csv`를 명령 앞에 주면 `list`와 `count`가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 스프레드시트에 그대로 연다.
 
