@@ -219,7 +219,6 @@ type Tally struct {
 }
 
 // Count는 conditions에 맞는 객체를 column의 값별로 센다. List가 돌려주는 객체를 세므로 수의 합은 List의 길이와 같다.
-// 많은 값부터, 수가 같으면 값의 순서로 돌려준다.
 func (st *Store) Count(typ, column string, conditions ...string) ([]Tally, error) {
 	o, err := st.object(typ)
 	if err != nil {
@@ -236,6 +235,11 @@ func (st *Store) Count(typ, column string, conditions ...string) ([]Tally, error
 	for _, in := range items {
 		counts[in.value(o, column)]++
 	}
+	return tallies(counts), nil
+}
+
+// tallies는 값별 수를 많은 값부터, 수가 같으면 값의 순서로 늘어놓는다.
+func tallies(counts map[string]int) []Tally {
 	out := make([]Tally, 0, len(counts))
 	for v, n := range counts {
 		out = append(out, Tally{Value: v, Count: n})
@@ -243,7 +247,7 @@ func (st *Store) Count(typ, column string, conditions ...string) ([]Tally, error
 	slices.SortFunc(out, func(a, b Tally) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
 	})
-	return out, nil
+	return out
 }
 
 // Related는 객체에서 링크 하나를 따라간 결과다. Out이면 이 객체가 가리키는 쪽이고, 아니면 이 객체를 가리키는 쪽이다.
