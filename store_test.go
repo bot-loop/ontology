@@ -99,6 +99,16 @@ func TestCheckReportsNumberDeclaredAsText(t *testing.T) {
 	}
 }
 
+// 스키마가 시각 속성이라고 적은 열이 저널에서 글자 열이면 check가 알린다. 시각 조건이 오류 없이 틀린 답을 내는 스키마다.
+func TestCheckReportsTimeDeclaredAsText(t *testing.T) {
+	store := open(t, strings.Replace(journalDDL, "started_at INTEGER NOT NULL,\n", "started_at TEXT NOT NULL,\n", 1))
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), `객체 run: times의 started_at는 저널에서 "TEXT" 열입니다`) ||
+		strings.Contains(err.Error(), "객체 step") || strings.Contains(err.Error(), "numbers") {
+		t.Fatalf("오류 = %v", err)
+	}
+}
+
 func TestRemindedAtIsEmptyUntilReminded(t *testing.T) {
 	store := open(t, journalDDL+"UPDATE runs SET reminded_at = 4500 WHERE id = 2;")
 	o := store.schema.Objects["run"]
