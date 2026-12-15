@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
@@ -60,24 +61,28 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
 -delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.
--csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 둔다.
--fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 2로 끝난다. 오류는 1이다.
-  -fail q waiting  기다리는 검토 요청이 있으면 2`
+-csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 두고, =, +, -, @, 탭, CR로 시작하는 글자 값 앞에는 '를 붙인다.
+-fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. -ratio와 함께면 match가 하나라도 있을 때다. 오류는 1이다.
+  -fail q waiting  기다리는 검토 요청이 있으면 3`
 
-// errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 2로 바꾼다.
+// errFound는 -fail을 준 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있을 때 돌려주는 표시다. main이 종료 코드 3으로 바꾼다.
 var errFound = errors.New("결과가 있습니다 (-fail)")
 
-// exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 2, 그 밖의 오류는 1이다.
+// exitCode는 run의 결과를 종료 코드로 바꾼다. 성공은 0, errFound 하나뿐이면 3, 그 밖의 오류는 1이다.
+// 3은 Go 런타임이 panic과 치명 오류(stack overflow)로 끝낼 때의 2와 겹치지 않는 수다. cron이 "결과 있음"과 "도구가 죽음"을 가른다.
 // errFound가 쓰기 오류와 묶이면 1이다. 표를 다 쓰지 못했기 때문이다.
 func exitCode(err error) int {
 	switch err {
 	case nil:
 		return 0
 	case errFound:
-		return 2
+		return 3
 	}
 	return 1
 }
+
+// notices는 act가 건너뛴 객체를 알리는 곳이다. 표준 출력의 표와 섞이지 않게 표준 오류로 보낸다. 테스트가 바꿔 끼운다.
+var notices io.Writer = os.Stderr
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
 type objectJSON struct {
@@ -207,11 +212,17 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	ratio := fs.String("ratio", "", "count에서 줄마다 이 조건에도 맞는 객체의 수와 count에 대한 백분율을 낸다")
 	delta := fs.Bool("delta", false, "날, 주, 달로 묶은 count에서 줄마다 앞 묶음의 수를 뺀 값을 낸다")
 	asCSV := fs.Bool("csv", false, "list와 count의 표를 CSV로")
-	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 2로 끝난다")
+	fail := fs.Bool("fail", false, "list와 count에서 결과가 하나라도 있으면 종료 코드 3으로 끝난다")
 	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성이나 두 시각 속성의 차이(settled_at-ended_at:h)의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	// 빈 -ratio는 주지 않은 것과 구별한다. 셸 변수가 빈 채로 넘어가면 비율 없는 count가 성공으로 끝나기 때문이다.
+	emptyRatio := false
+	fs.Visit(func(f *flag.Flag) { emptyRatio = emptyRatio || (f.Name == "ratio" && strings.TrimSpace(*ratio) == "") })
+	if emptyRatio {
+		return errors.New("-ratio에 조건을 적습니다 (예: -ratio 'reverted_at!=')")
 	}
 	schema, err := LoadSchema(*schemaPath)
 	if err != nil {
@@ -315,37 +326,42 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		return j.project + "\t"
 	}
-	// lead는 list와 count의 줄 앞에 붙는 프로젝트 칸이다.
-	lead := func(j journal) []string {
-		if j.project == "" {
-			return nil
-		}
-		return []string{j.project}
-	}
-	// row는 list와 count의 표 한 줄을 쓴다. 탭 표는 값마다 oneLine을 거치고 -csv는 값을 그대로 CSV로 쓴다.
-	// 두 형식이 같은 칸 목록을 받는다.
 	var csvOut *csv.Writer
 	if *asCSV {
 		csvOut = csv.NewWriter(out)
 		// 오류로 끝나도 그때까지 쓴 줄을 남긴다. 탭 표와 같다.
 		defer csvOut.Flush()
 	}
-	row := func(cells ...[]string) {
-		line := slices.Concat(cells...)
-		if csvOut != nil {
-			// 쓰기 오류는 csvOut.Error로 본다.
-			_ = csvOut.Write(line)
-			return
-		}
-		fmt.Fprintln(out, strings.Join(oneLine(line), "\t"))
-	}
-	// flushed는 -csv의 남은 줄을 쓰고 쓰기 오류를 돌려준다.
-	flushed := func() error {
+	// sheet는 o의 열 names에 든 values다. -csv에서는 글자 칸(시각 속성, 숫자 속성, 파생 속성이 아닌 칸)을 csvText로 바꾼다.
+	// 탭 표에서는 값 그대로다. 늘 새 슬라이스를 돌려준다.
+	sheet := func(o Object, names, values []string) []string {
 		if csvOut == nil {
+			return slices.Clone(values)
+		}
+		return csvText(values, func(i int) bool {
+			return !slices.Contains(o.Times, names[i]) && !slices.Contains(o.numeric(), names[i])
+		})
+	}
+	// lead는 list와 count의 줄 앞에 붙는 프로젝트 칸이다. 폴더 이름이라 글자 칸이다.
+	lead := func(j journal) []string {
+		if j.project == "" {
 			return nil
 		}
-		csvOut.Flush()
-		return csvOut.Error()
+		if csvOut != nil {
+			return csvText([]string{j.project}, func(int) bool { return true })
+		}
+		return []string{j.project}
+	}
+	// row는 list와 count의 표 한 줄을 쓴다. 두 형식이 같은 칸 목록을 받는다. -csv는 값을 CSV로 쓴다.
+	// 탭 표는 raw(머리줄, key, project)를 그대로, cells만 oneLine을 거쳐 쓴다. v0.6의 탭 표와 같은 바이트다.
+	// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다.
+	row := func(raw, cells []string) {
+		if csvOut != nil {
+			// out은 bytes.Buffer라 쓰기 오류가 나지 않는다(Write의 err는 늘 nil). 남은 줄은 위의 defer가 쓴다.
+			_ = csvOut.Write(slices.Concat(raw, cells))
+			return
+		}
+		fmt.Fprintln(out, strings.Join(slices.Concat(raw, oneLine(cells)), "\t"))
 	}
 
 	switch {
@@ -377,7 +393,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			header = append([]string{"project"}, header...)
 		}
 		if !*asJSON {
-			row(header)
+			row(header, nil)
 		}
 		rows := []objectJSON{}
 		found := 0
@@ -390,7 +406,8 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 						rows = append(rows, newObjectJSON(j, o, in))
 						continue
 					}
-					row(lead(j), []string{in.Key}, in.Values)
+					cells := sheet(o, o.Columns(), append([]string{in.Key}, in.Values...))
+					row(append(lead(j), cells[0]), cells[1:])
 				}
 				return err
 			})
@@ -403,12 +420,15 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				return err
 			}
 		}
-		if err := flushed(); err != nil {
-			return err
-		}
 		return foundOrNil(*fail, found)
 	case fs.NArg() >= 3 && fs.Arg(0) == "count":
 		columns := strings.Split(fs.Arg(2), ",")
+		o := schema.Objects[fs.Arg(1)]
+		// names는 열의 이름이다. started_at:week의 묶음 단위를 뗀다.
+		names := make([]string, len(columns))
+		for i, c := range columns {
+			names[i], _, _ = strings.Cut(c, ":")
+		}
 		var head []string
 		if *all != "" && !*sum {
 			head = []string{"project"}
@@ -425,7 +445,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			if *delta {
 				line = append(line, "delta")
 			}
-			row(line)
+			row(line, nil)
 		}
 		rows := []any{}
 		// 펼친 표는 칸이 될 값을 모든 저널에서 모은 뒤에 찍는다.
@@ -444,7 +464,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			for i, t := range tallies {
 				switch {
 				case !*asJSON:
-					line := append(slices.Clone(t.Values), strconv.Itoa(t.Count))
+					line := append(sheet(o, names, t.Values), strconv.Itoa(t.Count))
 					if *stat != "" {
 						line = append(line, statCells(t)...)
 					}
@@ -478,8 +498,13 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				if err != nil {
 					return err
 				}
+				// -ratio와 함께면 결과는 분자(match)다. 분모만 있는 줄은 "있음"이 아니다.
 				for _, t := range counted.tallies {
-					found += t.Count
+					if *ratio != "" {
+						found += t.Matches
+					} else {
+						found += t.Count
+					}
 				}
 				if *sum {
 					summed.Add(counted)
@@ -516,15 +541,13 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 				// 합은 나머지 열 바로 뒤, 값의 칸보다 앞이라서 값이 total이라는 글자여도 자리로 구별된다.
 				lay, total = shares, []string{"total"}
 			}
-			row(head, columns[:len(columns)-1], total, heads)
+			last := len(columns) - 1
+			row(slices.Concat(head, columns[:last], total), sheet(o, slices.Repeat(names[last:], len(heads)), heads))
 			for _, c := range spreading {
 				for _, line := range lay(c.tallies, heads) {
-					row(lead(c.j), line)
+					row(lead(c.j), slices.Concat(sheet(o, names[:last], line[:last]), line[last:]))
 				}
 			}
-		}
-		if err := flushed(); err != nil {
-			return err
 		}
 		return foundOrNil(*fail, found)
 	case fs.NArg() == 3 && fs.Arg(0) == "show":
@@ -633,6 +656,17 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 		err := each(j, schema, now, func(store *Store) error {
 			items, err := store.List(a.On, slices.Concat(a.When, fs.Args()[2:])...)
 			for _, in := range items {
+				if why := skipped(a, o, j.project, in); why != "" {
+					where := ""
+					if j.project != "" {
+						where = fmt.Sprintf("프로젝트 %q, ", j.project)
+					}
+					// 알림을 쓰지 못하면 건너뛴 사실이 사라지므로 오류로 끝낸다.
+					if _, werr := fmt.Fprintf(notices, "알림: 액션 %s: %s%s %q: %s 건너뜁니다\n", a.Name, where, a.On, in.Key, why); werr != nil {
+						return errors.Join(err, werr)
+					}
+					continue
+				}
 				lead := ""
 				if j.project != "" {
 					lead = j.project + "\t"
@@ -646,6 +680,29 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 		}
 	}
 	return nil
+}
+
+// skipped는 act가 이 객체의 명령 줄을 내지 않는 까닭이다. 없으면 빈 글자다.
+// key, project, 채울 값에 제어 문자(탭, 줄바꿈 등)가 들면 표의 칸이 밀리거나 줄이 나뉘어 cut이나 awk로 고른 칸이 값 안의 글자가 된다.
+// 채울 값이 -로 시작하면 shellQuote로 감싸도 명령이 옵션으로 읽는다.
+func skipped(a Action, o Object, project string, in Instance) string {
+	control := func(v string) bool { return strings.ContainsFunc(v, unicode.IsControl) }
+	switch {
+	case control(project):
+		return "project에 제어 문자가 있어"
+	case control(in.Key):
+		return "key에 제어 문자가 있어"
+	}
+	for _, m := range placeholder.FindAllStringSubmatch(a.Command, -1) {
+		v := in.value(o, m[1])
+		if control(v) {
+			return m[0] + "의 값에 제어 문자가 있어"
+		}
+		if strings.HasPrefix(v, "-") {
+			return m[0] + "의 값이 -로 시작해"
+		}
+	}
+	return ""
 }
 
 // runReport는 저장된 질의마다 "# 이름: 설명" 줄을 찍고 기본 매개변수로 q <이름>처럼 돌린다. 질의 사이에 빈 줄 하나를 둔다.
@@ -675,6 +732,18 @@ func each(j journal, schema Schema, now time.Time, fn func(*Store) error) (err e
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 	return fn(store)
+}
+
+// csvText는 -csv의 글자 칸 values에서 =, +, -, @, 탭, CR로 시작하는 값 앞에 '를 붙인 사본이다. isText(i)가 거짓인 칸은 그대로다.
+// 스프레드시트가 그런 칸을 수식으로 읽어 저널에 적힌 글자(=HYPERLINK(...))가 실행되기 때문이다. OWASP CSV Injection의 권고다.
+func csvText(values []string, isText func(i int) bool) []string {
+	out := slices.Clone(values)
+	for i, v := range out {
+		if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) && isText(i) {
+			out[i] = "'" + v
+		}
+	}
+	return out
 }
 
 // oneLine은 표로 찍을 때 줄이 깨지지 않게 줄바꿈과 탭을 공백으로 바꾼다.

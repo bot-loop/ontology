@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -2417,6 +2418,7 @@ func TestEverySavedQueryRuns(t *testing.T) {
 func TestCountRatio(t *testing.T) {
 	one := newJournal(t, journalDDL)
 	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 escalated", "2026-12-09T09:00 published"))
+	failedVerify := newJournal(t, journalDDL+"INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) VALUES (4, 2, 2, 'verify', 0, '', 3300, 3400);")
 	root := newProjects(t)
 	head := "\tcount\tmatch\tratio\n"
 
@@ -2439,6 +2441,11 @@ func TestCountRatio(t *testing.T) {
 		{[]string{"-C", root, "-ratio", "outcome=published", "count", "run", "task_id", "task_id=T-1"},
 			"project\ttask_id" + head + "alpha\tT-1\t2\t1\t50%\nbeta\tT-1\t2\t1\t50%\n"},
 		{[]string{"-d", one, "-ratio", "ok=1", "count", "step", "run_id,name"}, "run_id\tname" + head + "2\tagent\t1\t1\t100%\n2\tverify\t1\t1\t100%\n3\tagent\t1\t0\t0%\n"},
+		// 2/3은 반올림해 67%다.
+		{[]string{"-d", one, "-ratio", "outcome!=", "count", "run", "bug"}, "bug" + head + "0\t3\t2\t67%\n"},
+		// 분자는 분모의 조건에 -ratio의 조건을 더한 한 질의다. 같은 종류에 건 링크 조건은 이어진 객체 하나가 둘 다 맞아야 한다.
+		// 실행 2는 agent 단계가 통과했고 실패한 것은 verify 단계라서 분자에 들지 않는다.
+		{[]string{"-d", failedVerify, "-ratio", "step.ok=0", "count", "run", "task_id", "step.name=agent"}, "task_id" + head + "T-1\t1\t0\t0%\nT-2\t1\t1\t100%\n"},
 	} {
 		if got := table(t, c.args...); got != c.want {
 			t.Errorf("%v = %q", c.args, got)
@@ -2581,7 +2588,7 @@ func TestCountDelta(t *testing.T) {
 	}
 }
 
-// -fail은 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 errFound를 돌려준다. main은 이것을 종료 코드 2로 바꾼다.
+// -fail은 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 errFound를 돌려준다. main은 이것을 종료 코드 3으로 바꾼다. Go 런타임의 치명 오류(2)와 프로그램 오류(1)와 다른 수다.
 func TestFailWhenFound(t *testing.T) {
 	one := newJournal(t, journalDDL)
 	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published"))
@@ -2599,10 +2606,15 @@ func TestFailWhenFound(t *testing.T) {
 		{[]string{"-d", weeks, "-fail", "count", "run", "started_at:week", "started_at>=0w"}, false},
 		{[]string{"-d", weeks, "-fail", "-delta", "count", "run", "started_at:week", "started_at>=4w"}, true},
 		{[]string{"-d", one, "-fail", "-json", "list", "run", "outcome=published"}, true},
+		{[]string{"-d", one, "-fail", "-json", "count", "run", "outcome"}, true},
+		{[]string{"-d", one, "-fail", "-json", "count", "run", "outcome", "outcome=nope"}, false},
 		{[]string{"-d", one, "-fail", "-wide", "count", "run", "task_id,outcome"}, true},
 		{[]string{"-d", one, "-fail", "-share", "count", "run", "task_id,outcome", "task_id=nope"}, false},
 		{[]string{"-d", one, "-fail", "-stat", "attempts", "count", "run", "outcome"}, true},
 		{[]string{"-d", one, "-fail", "-ratio", "outcome=published", "count", "run", "outcome"}, true},
+		// -ratio와 함께면 결과는 match(분자)다. 분모만 있고 분자가 0이면 결과가 없다.
+		{[]string{"-d", one, "-fail", "-ratio", "outcome=zzz", "count", "run", "outcome"}, false},
+		{[]string{"-C", root, "-fail", "-sum", "-ratio", "outcome=zzz", "count", "run", "outcome"}, false},
 		{[]string{"-C", root, "-fail", "-sum", "count", "run", "outcome"}, true},
 		{[]string{"-C", root, "-fail", "list", "run", "outcome=nope"}, false},
 		{[]string{"-C", root, "-fail", "q", "waiting"}, true},
@@ -2615,7 +2627,7 @@ func TestFailWhenFound(t *testing.T) {
 		if got := table(t, want...); out.String() != got {
 			t.Errorf("%v 출력 = %q, -fail 없이 = %q", c.args, out.String(), got)
 		}
-		if c.found && (!errors.Is(err, errFound) || exitCode(err) != 2) {
+		if c.found && (!errors.Is(err, errFound) || exitCode(err) != 3) {
 			t.Errorf("%v 오류 = %v, 종료 코드 = %d", c.args, err, exitCode(err))
 		}
 		if !c.found && err != nil {
@@ -2829,5 +2841,325 @@ func TestLoadSchemaRejectsBadActions(t *testing.T) {
 		if _, err := LoadSchema(writeSchema(t, head+actions)); err == nil || !strings.Contains(err.Error(), "액션 ") {
 			t.Errorf("%s: 오류 = %v", name, err)
 		}
+	}
+}
+
+// actLines는 act 출력에서 머리줄을 뺀 줄마다 command 칸(마지막 칸)을 돌려준다.
+func actLines(out string) []string {
+	_, after, _ := strings.Cut(out, "\n")
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSuffix(after, "\n"), "\n") {
+		if line != "" {
+			lines = append(lines, line[strings.LastIndex(line, "\t")+1:])
+		}
+	}
+	return lines
+}
+
+// runSh는 script를 dir에서 sh로 돌리고 표시 파일 mark가 생겼는지 돌려준다. sh가 문법 오류로 끝나도 표시 파일만 본다.
+func runSh(t *testing.T, dir, mark, script string, stdin string) bool {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	_ = cmd.Run()
+	_, err := os.Stat(mark)
+	_ = os.Remove(mark)
+	return err == nil
+}
+
+// 자리표시자는 따옴표 밖의 자리에만 둔다. shellQuote가 붙인 작은따옴표가 틀의 따옴표와 짝을 이뤄 값이 따옴표 밖으로 나오기 때문이다.
+// 틀이 거부되지 않으면 실제 sh로 돌려 값 안의 명령이 실행되는지(표시 파일이 생기는지)도 본다.
+func TestLoadSchemaRejectsQuotedPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "mark")
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = 'a b''$(touch "+mark+")''' WHERE id = 1;"+
+		"UPDATE runs SET task_id = 'x;touch "+mark+"' WHERE id = 2;")
+	head := "objects:\n  run: {table: runs, key: id, properties: [task_id, outcome]}\nactions:\n" +
+		"  - {name: a, description: 가, on: run, when: ['outcome!=zzz'], command: %s}\n"
+	for _, command := range []string{
+		`'echo "{task_id}"'`,
+		`"echo '{task_id}'"`,
+		`'echo "x {task_id} y"'`,
+		"'echo `{task_id}`'",
+		`'echo $({task_id})'`,
+		`'echo $(echo "a)" {task_id})'`,
+		`'echo ${task_id}'`,
+		`'echo \{task_id}'`,
+	} {
+		path := writeSchema(t, fmt.Sprintf(head, command))
+		_, err := LoadSchema(path)
+		if err != nil && strings.Contains(err.Error(), "액션 a: ") && strings.Contains(err.Error(), "{task_id}") {
+			continue
+		}
+		t.Errorf("%s: 오류 = %v", command, err)
+		if err != nil {
+			continue
+		}
+		var out bytes.Buffer
+		if err := run([]string{"-s", path, "-d", db, "act", "a"}, &out, testNow); err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range actLines(out.String()) {
+			if runSh(t, dir, mark, line, "") {
+				t.Errorf("%s: sh가 값 안의 명령을 실행함: %s", command, line)
+			}
+		}
+	}
+
+	// 따옴표 밖의 자리, = 뒤, 따옴표를 닫은 뒤, 이스케이프한 따옴표 뒤, 닫힌 $(...) 뒤는 받는다.
+	for _, command := range []string{
+		`'echo {task_id}'`,
+		`'echo --id={task_id} "다음" {outcome}'`,
+		`"echo 'a)' {task_id}"`,
+		`'echo \"{task_id}'`,
+		`'echo $(date) {task_id}'`,
+	} {
+		if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, command))); err != nil {
+			t.Errorf("%s: 오류 = %v", command, err)
+		}
+	}
+}
+
+// captureNotices는 표준 오류로 갈 알림 줄을 테스트 동안 buf에 모은다.
+func captureNotices(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	saved := notices
+	notices = &buf
+	t.Cleanup(func() { notices = saved })
+	return &buf
+}
+
+// act는 key, project, 채울 값에 제어 문자가 든 객체를 건너뛰고 표준 오류에 한 줄로 알린다.
+// key 칸의 탭이 command 칸을 밀어내 cut -f로 고른 칸이 값 안의 명령이 되기 때문이다.
+func TestActSkipsControlCharacters(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "mark")
+	path := writeSchema(t, "objects:\n  task: {table: runs, key: task_id, properties: [title, outcome]}\nactions:\n"+
+		"  - {name: a, description: 가, on: task, when: ['outcome!=zzz'], command: 'echo {title}'}\n")
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = 'K'||char(9)||'touch "+mark+";#' WHERE id = 1;"+
+		"UPDATE runs SET task_id = 'L'||char(10)||'touch "+mark+";#' WHERE id = 2;"+
+		"UPDATE runs SET title = 'x'||char(13)||'y' WHERE id = 3;")
+	got := captureNotices(t)
+	out := table(t, "-s", path, "-d", db, "act", "a")
+	if out != "key\tcommand\n" {
+		t.Errorf("act = %q", out)
+	}
+	for _, s := range []string{"\"K\\ttouch ", "\"L\\ntouch ", "\"T-2\"", "key에 제어 문자", "{title}의 값에 제어 문자"} {
+		if !strings.Contains(got.String(), s) {
+			t.Errorf("알림에 %q가 없음: %q", s, got.String())
+		}
+	}
+	if n := strings.Count(got.String(), "\n"); n != 3 || !strings.HasPrefix(got.String(), "알림: 액션 a: ") {
+		t.Errorf("알림 = %q", got.String())
+	}
+	if runSh(t, dir, mark, "tail -n +2 | cut -f2 | sh", out) {
+		t.Error("cut -f2 | sh가 key 안의 명령을 실행함")
+	}
+
+	// 폴더 이름(project)에 탭이 들면 그 프로젝트의 객체를 모두 건너뛴다. 다른 프로젝트는 그대로다.
+	root := newProjects(t)
+	if err := os.Rename(filepath.Join(root, "beta"), filepath.Join(root, "b\tx")); err != nil {
+		t.Fatal(err)
+	}
+	got.Reset()
+	if out, want := table(t, "-s", path, "-C", root, "act", "a", "task_id=T-2"), "project\tkey\tcommand\nalpha\tT-2\techo '다른 일감'\n"; out != want {
+		t.Errorf("-C act = %q", out)
+	}
+	if !strings.Contains(got.String(), "\"b\\tx\"") || !strings.Contains(got.String(), "project에 제어 문자") {
+		t.Errorf("project 알림 = %q", got.String())
+	}
+}
+
+// 채울 값이 -로 시작하면 따옴표로 감싸도 명령이 옵션으로 읽으므로 act가 그 객체를 건너뛰고 알린다.
+// key는 명령 틀에 쓰지 않으면 -로 시작해도 그대로 낸다. 값 가운데의 -는 그대로다.
+func TestActSkipsDashValues(t *testing.T) {
+	path := writeSchema(t, "objects:\n  task: {table: runs, key: task_id, properties: [title, outcome]}\nactions:\n"+
+		"  - {name: a, description: 가, on: task, when: ['outcome!=zzz'], command: 'factory note {title}'}\n")
+	db := newJournal(t, journalDDL+"UPDATE runs SET title = '--help' WHERE task_id = 'T-1';"+
+		"UPDATE runs SET task_id = '-k', title = 'a-b' WHERE id = 3;")
+	got := captureNotices(t)
+	if out, want := table(t, "-s", path, "-d", db, "act", "a"), "key\tcommand\n-k\tfactory note a-b\n"; out != want {
+		t.Errorf("act = %q", out)
+	}
+	if want := "알림: 액션 a: task \"T-1\": {title}의 값이 -로 시작해 건너뜁니다\n"; got.String() != want {
+		t.Errorf("알림 = %q", got.String())
+	}
+}
+
+// 탭 표는 key와 project 칸을 저널과 폴더 이름 그대로 쓰고 나머지 칸만 oneLine을 거친다. v0.6(-csv 전)의 출력과 같다.
+// 찍힌 key로 show를 하고 찍힌 project로 폴더를 찾기 때문이다. 값 안의 줄바꿈과 탭은 공백 하나가 되어 줄이 나뉘지 않는다.
+func TestTabTableKeepsKeyAndProject(t *testing.T) {
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = '  sp  ace ', title = 'a'||char(10)||'b'||char(9)||' c', detail = 'a'||char(10)||'b'||char(9)||' c' WHERE task_id = 'T-1';")
+	if got, want := table(t, "-d", db, "list", "task", "task_id=  sp  ace "), "key\ttitle\n  sp  ace \ta b c\n"; got != want {
+		t.Errorf("list task = %q", got)
+	}
+	if got, want := table(t, "-d", db, "count", "run", "detail,task_id", "outcome!="), "detail\ttask_id\tcount\na b c\tsp ace\t2\n"; got != want {
+		t.Errorf("count = %q", got)
+	}
+	root := newProjects(t)
+	if err := os.Rename(filepath.Join(root, "beta"), filepath.Join(root, "b  x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-C", root, "count", "run", "task_id", "task_id=T-2"}, "project\ttask_id\tcount\nalpha\tT-2\t1\nb  x\tT-2\t1\n"},
+		{[]string{"-C", root, "list", "task", "task_id=T-2"}, "project\tkey\ttitle\nalpha\tT-2\t다른 일감\nb  x\tT-2\t다른 일감\n"},
+		{[]string{"-C", root, "-wide", "count", "run", "task_id,outcome", "task_id=T-2"}, "project\ttask_id\t\nalpha\tT-2\t1\nb  x\tT-2\t1\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+}
+
+// -csv는 글자 칸의 값이 =, +, -, @, 탭, CR로 시작하면 앞에 '를 붙여 스프레드시트가 수식으로 읽지 않게 한다.
+// 숫자 속성, 시각, count와 그 뒤의 칸(-stat, -ratio, -delta)은 그대로다. 탭 표는 바뀌지 않는다.
+func TestCSVEscapesFormulas(t *testing.T) {
+	db := newJournal(t, journalDDL+`UPDATE runs SET task_id = '=HYPERLINK("http://evil","x")', cause = '@SUM(1)', detail = '+cmd',
+		url = char(9)||'u', settled = char(13)||'s', merge_sha = '-m', attempts = -1 WHERE id = 1;`)
+	read := func(args ...string) [][]string {
+		t.Helper()
+		r := csv.NewReader(strings.NewReader(table(t, args...)))
+		r.FieldsPerRecord = -1
+		records, err := r.ReadAll()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return records
+	}
+	o := open(t, journalDDL).schema.Objects["run"]
+	cell := func(record []string, name string) string { return record[1+slices.Index(o.Properties, name)] }
+	got := read("-d", db, "-csv", "list", "run", "outcome=escalated")
+	for name, want := range map[string]string{
+		"task_id": `'=HYPERLINK("http://evil","x")`, "cause": "'@SUM(1)", "detail": "'+cmd", "url": "'\tu", "settled": "'\rs", "merge_sha": "'-m",
+		"attempts": "-1",
+	} {
+		if v := cell(got[1], name); v != want {
+			t.Errorf("list %s = %q, 원하는 것 %q", name, v, want)
+		}
+	}
+	if v := cell(got[1], "started_at"); v == "" || strings.HasPrefix(v, "'") {
+		t.Errorf("list started_at = %q", v)
+	}
+	if got := read("-d", db, "-csv", "list", "task", "title=hello 추가"); got[1][0] != `'=HYPERLINK("http://evil","x")` {
+		t.Errorf("list task의 key = %q", got[1])
+	}
+	for _, c := range []struct {
+		args []string
+		want [][]string
+	}{
+		{[]string{"count", "run", "cause"}, [][]string{{"cause", "count"}, {"", "2"}, {"'@SUM(1)", "1"}}},
+		{[]string{"count", "run", "attempts", "outcome=escalated"}, [][]string{{"attempts", "count"}, {"-1", "1"}}},
+		{[]string{"-wide", "count", "run", "outcome,cause", "outcome=escalated"}, [][]string{{"outcome", "'@SUM(1)"}, {"escalated", "1"}}},
+		{[]string{"-stat", "attempts", "count", "run", "cause", "outcome=escalated"}, [][]string{{"cause", "count", "min", "median", "max", "total"}, {"'@SUM(1)", "1", "-1", "-1", "-1", "-1"}}},
+	} {
+		if got := read(append([]string{"-d", db, "-csv"}, c.args...)...); !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("-csv %v = %q", c.args, got)
+		}
+	}
+	if got := table(t, "-d", db, "count", "run", "cause"); got != "cause\tcount\n\t2\n@SUM(1)\t1\n" {
+		t.Errorf("탭 표 = %q", got)
+	}
+
+	root := newProjects(t)
+	if err := os.Rename(filepath.Join(root, "beta"), filepath.Join(root, "=p")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("-C", root, "-csv", "count", "run", "task_id", "task_id=T-2"); !slices.EqualFunc(got, [][]string{{"project", "task_id", "count"}, {"'=p", "T-2", "1"}, {"alpha", "T-2", "1"}}, slices.Equal) {
+		t.Errorf("-C -csv = %q", got)
+	}
+}
+
+// 저장된 질의의 인자에 report를 넣지 않는다. report가 그 질의를 다시 돌려 끝없이 되부르다 스택이 넘쳐 종료 코드 2로 죽기 때문이다.
+// 매개변수로 펼친 인자도 같다.
+func TestQueryRejectsReport(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	for name, queries := range map[string]string{
+		"report":     "  - {name: loop, description: 가, args: [report]}\n",
+		"기본값 report": "  - {name: loop, description: 가, params: {cmd: report}, args: ['{cmd}']}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, head+queries)); err == nil || !strings.Contains(err.Error(), "질의 loop: ") || !strings.Contains(err.Error(), "report") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {cmd: list}, args: ['{cmd}', run]}\n")
+	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "cmd=report"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "질의 pick") || !strings.Contains(err.Error(), "report") {
+		t.Errorf("cmd=report 오류 = %v", err)
+	}
+}
+
+// -fail은 명령줄에서만 준다. 질의의 인자에 들면 report가 결과 있는 그 질의에서 멈추고 오류(1)로 끝나기 때문이다.
+func TestQueryRejectsFail(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	for _, arg := range []string{"-fail", "--fail", "-fail=true", "-fail=false"} {
+		_, err := LoadSchema(writeSchema(t, head+"  - {name: zfail, description: 가, args: ['"+arg+"', list, run]}\n"))
+		if err == nil || !strings.Contains(err.Error(), "질의 zfail: ") || !strings.Contains(err.Error(), "-fail") {
+			t.Errorf("%s: 오류 = %v", arg, err)
+		}
+	}
+	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {opt: -json}, args: ['{opt}', list, run]}\n")
+	err := run([]string{"-s", path, "-C", newProjects(t), "q", "pick", "opt=-fail"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "질의 pick") || exitCode(err) != 1 {
+		t.Errorf("opt=-fail 오류 = %v", err)
+	}
+}
+
+// -ratio에 빈 조건을 주면 사용법 오류다. 셸 변수가 빈 채로 넘어간 스크립트가 비율 없는 count를 받고 성공으로 끝나지 않게 한다.
+func TestRatioRejectsEmptyCondition(t *testing.T) {
+	db := newJournal(t, journalDDL)
+	for _, args := range [][]string{
+		{"-d", db, "-ratio", "", "count", "run", "outcome"},
+		{"-d", db, "-ratio=", "count", "run", "outcome"},
+	} {
+		var out bytes.Buffer
+		err := run(args, &out, testNow)
+		if err == nil || !strings.Contains(err.Error(), "-ratio") || exitCode(err) != 1 || out.Len() != 0 {
+			t.Errorf("%v 오류 = %v, 출력 = %q", args, err, out.String())
+		}
+	}
+}
+
+// shellQuote는 셸에서 뜻이 있는 글자가 하나만 든 값도 작은따옴표로 감싼다. sh가 받은 낱말은 값 그대로다.
+func TestShellQuoteSingleCharacters(t *testing.T) {
+	for v, want := range map[string]string{
+		"a;b": "'a;b'", "a$b": "'a$b'", "a(b": "'a(b'", "a)b": "'a)b'", "a'b": `'a'\''b'`, "~x": "'~x'",
+		"a`b": "'a`b'", "a|b": "'a|b'", "a&b": "'a&b'", "a*b": "'a*b'", "a\\b": `'a\b'`, "a b": "'a b'", "": "''",
+		"T-1": "T-1", "a.b/c:d@e%f+g=h,i_j": "a.b/c:d@e%f+g=h,i_j",
+	} {
+		if got := shellQuote(v); got != want {
+			t.Errorf("shellQuote(%q) = %s, 원하는 것 %s", v, got, want)
+		}
+		out, err := exec.Command("sh", "-c", "printf '%s' "+shellQuote(v)).Output()
+		if err != nil || string(out) != v {
+			t.Errorf("sh가 받은 %s = %q, %v", shellQuote(v), out, err)
+		}
+	}
+}
+
+// failWriter는 쓰기마다 오류를 내는 표준 오류 자리다.
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("쓰기 실패") }
+
+// act가 건너뛴 객체의 알림을 쓰지 못하면 그 사실이 사라지므로 오류(종료 코드 1)로 끝난다.
+func TestActFailsWhenNoticeIsLost(t *testing.T) {
+	saved := notices
+	notices = failWriter{}
+	t.Cleanup(func() { notices = saved })
+	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [task_id, outcome]}\nactions:\n"+
+		"  - {name: a, description: 가, on: run, when: ['outcome!=zzz'], command: 'factory run {task_id}'}\n")
+	db := newJournal(t, journalDDL+"UPDATE runs SET task_id = '--help' WHERE id = 1;")
+	err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "쓰기 실패") || exitCode(err) != 1 {
+		t.Errorf("오류 = %v", err)
+	}
+	captureNotices(t)
+	if err := run([]string{"-s", path, "-d", db, "act", "a"}, new(bytes.Buffer), testNow); err != nil {
+		t.Errorf("알림을 쓸 수 있을 때의 오류 = %v", err)
 	}
 }
