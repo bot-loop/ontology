@@ -1324,3 +1324,81 @@ func TestCountShare(t *testing.T) {
 		}
 	}
 }
+
+// -stat은 줄마다 count 뒤에 숫자 속성의 최소, 중앙값, 최대, 합을 낸다.
+func TestCountStat(t *testing.T) {
+	one := newJournal(t, journalDDL)
+	even := newJournal(t, journalDDL+"UPDATE runs SET attempts = 2 WHERE id = 1;")
+	weeks := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 published"))
+	root := newProjects(t)
+	head := "\tcount\tmin\tmedian\tmax\ttotal\n"
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", one, "-stat", "attempts", "count", "run", "task_id"}, "task_id" + head + "T-1\t2\t1\t2\t3\t4\nT-2\t1\t0\t0\t0\t0\n"},
+		// 값이 짝수 개면 중앙값은 가운데 둘의 평균이다.
+		{[]string{"-d", even, "-stat", "attempts", "count", "run", "task_id"}, "task_id" + head + "T-1\t2\t1\t1.5\t2\t3\nT-2\t1\t0\t0\t0\t0\n"},
+		// 객체가 없는 묶음은 count가 0이고 네 칸은 빈 칸이다.
+		{[]string{"-d", weeks, "-stat", "attempts", "count", "run", "started_at:week", "started_at>=2w"},
+			"started_at:week" + head + "2026-11-23\t1\t0\t0\t0\t0\n2026-11-30\t0\t\t\t\t\n2026-12-07\t1\t0\t0\t0\t0\n"},
+		// -sum은 모든 프로젝트의 값을 모은 뒤에 요약한다.
+		{[]string{"-C", root, "-sum", "-stat", "attempts", "count", "run", "task_id"}, "task_id" + head + "T-1\t4\t1\t2\t3\t8\nT-2\t2\t0\t0\t0\t0\n"},
+		{[]string{"-C", root, "-stat", "attempts", "count", "run", "task_id", "outcome!="},
+			"project\ttask_id" + head + "alpha\tT-1\t2\t1\t2\t3\t4\nbeta\tT-1\t2\t1\t2\t3\t4\n"},
+		{[]string{"-d", one, "-stat", "attempt", "count", "step", "run_id,name"}, "run_id\tname" + head + "2\tagent\t1\t1\t1\t1\t1\n2\tverify\t1\t1\t1\t1\t1\n3\tagent\t1\t1\t1\t1\t1\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	// -json은 원소에 네 값을 숫자로 더한다. 값이 없는 묶음은 null이다.
+	var out bytes.Buffer
+	if err := run([]string{"-json", "-d", weeks, "-stat", "attempts", "count", "run", "started_at:week", "started_at>=2w"}, &out, testNow); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(out.Bytes(), &rows); err != nil || len(rows) != 3 {
+		t.Fatalf("-json = %s, 오류 = %v", out.String(), err)
+	}
+	for i, want := range []any{0.0, nil, 0.0} {
+		for _, k := range []string{"min", "median", "max", "total"} {
+			if v, ok := rows[i][k]; !ok || v != want {
+				t.Errorf("%d번째 원소의 %s = %v (%v)", i, k, v, ok)
+			}
+		}
+	}
+	out.Reset()
+	if err := run([]string{"-json", "-d", even, "-stat", "attempts", "count", "run", "task_id,outcome"}, &out, testNow); err != nil {
+		t.Fatal(err)
+	}
+	rows = nil
+	if err := json.Unmarshal(out.Bytes(), &rows); err != nil || len(rows) != 3 || rows[0]["median"] != 2.0 || rows[0]["total"] != 2.0 {
+		t.Errorf("-json = %s, 오류 = %v", out.String(), err)
+	}
+	// -stat을 주지 않은 -json에는 네 키가 없다.
+	out.Reset()
+	if err := run([]string{"-json", "-d", one, "count", "run", "task_id"}, &out, testNow); err != nil || strings.Contains(out.String(), "median") {
+		t.Errorf("-stat 없는 -json = %s, 오류 = %v", out.String(), err)
+	}
+
+	for _, bad := range [][]string{
+		{"-d", one, "-stat", "bug", "count", "run", "outcome"},
+		{"-d", one, "-stat", "nope", "count", "run", "outcome"},
+		{"-d", one, "-stat", "attempts", "list", "run"},
+		{"-d", one, "-stat", "attempts", "show", "run", "1"},
+		{"-d", one, "-stat", "attempts", "-wide", "count", "run", "task_id,outcome"},
+		{"-d", one, "-stat", "attempts", "-share", "count", "run", "task_id,outcome"},
+		{"-d", one, "-stat", "attempt", "count", "run", "outcome"},
+	} {
+		if err := run(bad, new(bytes.Buffer), testNow); err == nil {
+			t.Errorf("%v에 오류가 없음", bad)
+		}
+	}
+	err := run([]string{"-d", one, "-stat", "bug", "count", "run", "outcome"}, new(bytes.Buffer), testNow)
+	if err == nil || !strings.Contains(err.Error(), "-stat은 숫자 속성(attempts)에만 씁니다") {
+		t.Errorf("숫자 속성이 아닌 -stat의 오류 = %v", err)
+	}
+}

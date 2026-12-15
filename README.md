@@ -39,6 +39,7 @@ bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=4
 bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started_at>=4w'  # 같은 수를 주마다 한 줄에 결과별 칸으로
 bin/ontology -C ~/projects -sum -share count run started_at:week,settled outcome=published 'settled!='  # 주마다 결말이 난 검토 요청 가운데 병합된 비율
 bin/ontology -C ~/projects -sum -share count step started_at:week,ok name=verify attempt=1 'started_at>=4w'  # 주마다 첫 시도 검증의 통과율
+bin/ontology -C ~/projects -sum -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'  # 주마다 실행당 시도 수의 최소, 중앙값, 최대, 합
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=1w' 'started_at<0w'  # 지난주에 시작해 사람에게 넘어간 실행
 bin/ontology -C ~/projects count run started_at:day outcome=escalated 'started_at>=7d'  # 프로젝트별로 날마다 사람에게 넘어간 수
 bin/ontology -d <저널> count run settled_at:week settled=merged  # 주마다 병합이 확인된 수
@@ -154,6 +155,29 @@ started_at:week	total	0	1
 - 줄과 칸의 순서, `-C`에서 칸을 모든 프로젝트의 값으로 맞추는 것, 저널을 다 읽은 뒤에 찍는 것은 `-wide`와 같다. `-C -sum`은 합친 수의 비율이다.
 - 열 하나인 `count`, 다른 명령, `-json`, `-wide`와 함께 주면 오류로 끝나고 표준 출력에 아무것도 쓰지 않는다. 다른 도구는 `-json`의 `values`와 `count`로 계산한다.
 
+### 묶음마다 숫자 속성 요약
+
+`count`에 `-stat <숫자 속성>`을 주면 줄마다 `count` 뒤에 그 줄의 객체들이 가진 값의 최소(`min`), 중앙값(`median`), 최대(`max`), 합(`total`)을 낸다.
+
+```
+$ bin/ontology -C ~/projects -sum -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'
+started_at:week	count	min	median	max	total
+2026-11-09	1	1	1	1	1
+2026-11-16	1	2	2	2	2
+2026-11-23	1	1	1	1	1
+2026-11-30	2	1	1	1	2
+2026-12-07	4	1	1	2	5
+```
+
+(2026-12-10 목요일에 돌린 것)
+
+- 받는 속성은 스키마의 `numbers`에 든 것이다. 지금은 실행의 `attempts`와 단계의 `attempt`이고 다른 이름은 오류로 끝난다.
+- 값이 짝수 개면 중앙값은 가운데 둘의 평균이다. 넷 모두 소수 첫째 자리까지 반올림하고 끝의 `.0`은 뗀다(`2`, `1.5`). 평균은 `total`을 `count`로 나눠 얻는다.
+- `count`는 전과 같이 객체의 수다. 값이 빈 객체는 네 칸의 계산에서만 빠진다. 객체가 없는 묶음은 `count`가 0이고 네 칸은 빈 칸이다.
+- `-C -sum`은 모든 프로젝트의 값을 모은 뒤에 요약한다. 프로젝트별 중앙값의 중앙값과 다르다.
+- `-json`은 원소마다 `count` 뒤에 `min`, `median`, `max`, `total`을 수로 붙인다. 값이 없는 묶음은 네 키가 `null`이다.
+- `count`가 아닌 명령, `-wide`, `-share`와 함께 주면 오류로 끝난다.
+
 ### 조건
 
 `list`와 `count`의 조건은 `속성=값`, `속성!=값`이거나, 시각 속성(스키마의 `times`)과 숫자 속성(스키마의 `numbers`)을 `>=`, `<=`, `>`, `<`로 견주는 `started_at>=2026-12-01`, `attempts>=2`다. 여러 개를 주면 모두 맞는 객체만 남는다.
@@ -260,6 +284,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, `-wide`의 합계 칸, 전체 합이나 칸의 합에 대한 비율, 소수 자리 백분율.
+- `-stat`의 평균, 백분위수, 표준편차, 숫자 속성 둘 이상을 한 번에 요약하기, 펼친 표의 요약.
 - 링크를 건너는 조건, 조건의 "또는", 값 여럿을 한 번에 빼는 표기, 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 

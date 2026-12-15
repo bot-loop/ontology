@@ -289,9 +289,35 @@ func (st *Store) list(o Object, conditions []string) ([]Instance, []filter, erro
 }
 
 // Tally는 열마다의 값 하나씩과, 그 값들을 가진 객체의 수다.
+// Measures는 Measure로 셌을 때 그 객체들이 가진 요약할 값이다. 값이 빈 객체는 들지 않는다.
 type Tally struct {
-	Values []string
-	Count  int
+	Values   []string
+	Count    int
+	Measures []float64
+}
+
+// Summary는 Measures의 최소, 중앙값, 최대, 합이다. 값이 짝수 개면 중앙값은 가운데 둘의 평균이다.
+// 넷 모두 소수 첫째 자리까지 반올림한다. 값이 없으면 ok가 거짓이다.
+func (t Tally) Summary() (summary [4]float64, ok bool) {
+	if len(t.Measures) == 0 {
+		return summary, false
+	}
+	sorted := slices.Sorted(slices.Values(t.Measures))
+	n := len(sorted)
+	median := sorted[n/2]
+	if n%2 == 0 {
+		median = (sorted[n/2-1] + sorted[n/2]) / 2
+	}
+	total := 0.0
+	for _, m := range sorted {
+		total += m
+	}
+	summary = [4]float64{sorted[0], median, sorted[n-1], total}
+	for i, v := range summary {
+		// 0을 더해 -0을 0으로 찍는다.
+		summary[i] = math.Round(v*10)/10 + 0
+	}
+	return summary, true
 }
 
 // periods는 시각 속성을 묶는 단위와, 묶음 하나의 길이인 달수와 날수다.
@@ -326,9 +352,17 @@ type Counted struct {
 // Count는 conditions에 맞는 객체를 columns의 값별로 센다. columns는 쉼표로 나눈 열들이고, 시각 속성 하나는 "started_at:week"처럼 날, 주, 달로 묶을 수 있다.
 // List가 돌려주는 객체를 세므로 수의 합은 List의 길이와 같다.
 func (st *Store) Count(typ, columns string, conditions ...string) (Counted, error) {
+	return st.Measure(typ, columns, "", conditions...)
+}
+
+// Measure는 Count처럼 세면서 줄마다 그 객체들의 숫자 속성 number의 값을 Tally.Measures에 모은다. number가 비면 Count와 같다.
+func (st *Store) Measure(typ, columns, number string, conditions ...string) (Counted, error) {
 	o, err := st.object(typ)
 	if err != nil {
 		return Counted{}, err
+	}
+	if number != "" && !slices.Contains(o.Numbers, number) {
+		return Counted{}, fmt.Errorf("-stat은 숫자 속성(%s)에만 씁니다", strings.Join(o.Numbers, ", "))
 	}
 	c := Counted{Columns: strings.Split(columns, ",")}
 	names := make([]string, len(c.Columns))
@@ -385,7 +419,16 @@ func (st *Store) Count(typ, columns string, conditions ...string) (Counted, erro
 			}
 			values[i] = p.Format(time.DateOnly)
 		}
-		c.tallies = append(c.tallies, Tally{Values: values, Count: 1})
+		t := Tally{Values: values, Count: 1}
+		if number != "" && in.value(o, number) != "" {
+			// 숫자 속성은 check가 정수 열임을 확인한 열이다.
+			m, err := strconv.ParseFloat(in.value(o, number), 64)
+			if err != nil {
+				return Counted{}, fmt.Errorf("%s %s의 %s: %w", typ, in.Key, number, err)
+			}
+			t.Measures = []float64{m}
+		}
+		c.tallies = append(c.tallies, t)
 	}
 	c.tallies = merge(c.tallies)
 	return c, nil
@@ -398,6 +441,8 @@ func merge(rows []Tally) []Tally {
 	for _, r := range rows {
 		if n := len(out); n > 0 && slices.Equal(out[n-1].Values, r.Values) {
 			out[n-1].Count += r.Count
+			// 새 배열로 이어 붙인다. 다른 Tally와 배열을 나눠 쓰지 않는다.
+			out[n-1].Measures = slices.Concat(out[n-1].Measures, r.Measures)
 			continue
 		}
 		out = append(out, r)

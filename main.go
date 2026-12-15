@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -stat <숫자 속성>] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
@@ -37,6 +37,8 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
 -share를 주면 -wide처럼 펼친 줄마다 합(total)과, 칸마다 그 합에 대한 백분율을 낸다. 분모는 조건이 정한다.
   -share count run started_at:week,settled outcome=published 'settled!='  주마다 결말이 난 검토 요청 가운데 병합(merged)된 비율
   -share count step started_at:week,ok name=verify attempt=1         주마다 첫 시도 검증의 통과(1) 비율
+-stat attempts를 주면 count가 줄마다 count 뒤에 그 숫자 속성의 min, median, max, total을 낸다. 값이 없는 묶음은 네 칸이 빈 칸이다.
+  -stat attempts count run started_at:week 'outcome!=' 'started_at>=4w'  주마다 실행당 시도 수의 중앙값과 최대
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -67,6 +69,44 @@ type talliesJSON struct {
 	Project string   `json:"project,omitempty"`
 	Values  []string `json:"values"`
 	Count   int      `json:"count"`
+}
+
+// statJSON은 -stat을 준 count의 줄에 붙는 요약이다. 값이 없는 묶음은 넷 모두 null이다.
+type statJSON struct {
+	Min    *float64 `json:"min"`
+	Median *float64 `json:"median"`
+	Max    *float64 `json:"max"`
+	Total  *float64 `json:"total"`
+}
+
+func newStatJSON(t Tally) statJSON {
+	s, ok := t.Summary()
+	if !ok {
+		return statJSON{}
+	}
+	return statJSON{&s[0], &s[1], &s[2], &s[3]}
+}
+
+// tallyStatJSON과 talliesStatJSON은 -stat을 준 count의 줄이다. JSON에서는 요약의 네 키가 count 뒤에 붙는다.
+type tallyStatJSON struct {
+	tallyJSON
+	statJSON
+}
+
+type talliesStatJSON struct {
+	talliesJSON
+	statJSON
+}
+
+// statCells는 -stat을 준 count의 표에서 count 뒤에 붙는 네 칸이다. 값이 없는 묶음은 빈 칸이다.
+func statCells(t Tally) []string {
+	cells := make([]string, 4)
+	if s, ok := t.Summary(); ok {
+		for i, v := range s {
+			cells[i] = strconv.FormatFloat(v, 'f', -1, 64)
+		}
+	}
+	return cells
 }
 
 func writeJSON(out io.Writer, rows any) error {
@@ -116,6 +156,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
 	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
 	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
+	stat := fs.String("stat", "", "count에서 줄마다 이 숫자 속성의 최소, 중앙값, 최대, 합을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -135,6 +176,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *share && (fs.Arg(0) != "count" || *asJSON || *wide || !strings.Contains(fs.Arg(2), ",")) {
 		return errors.New("-share는 열을 둘 이상 준 count의 표에만 씁니다 (-json, -wide와 함께 쓰지 않습니다)")
+	}
+	if *stat != "" && (fs.Arg(0) != "count" || *wide || *share) {
+		return errors.New("-stat은 count에만 씁니다 (-wide, -share와 함께 쓰지 않습니다)")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -209,7 +253,11 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		spreads := *wide || *share
 		if !*asJSON && !spreads {
-			fmt.Fprintln(out, lead+strings.Join(columns, "\t")+"\tcount")
+			head := lead + strings.Join(columns, "\t") + "\tcount"
+			if *stat != "" {
+				head += "\tmin\tmedian\tmax\ttotal"
+			}
+			fmt.Fprintln(out, head)
 		}
 		rows := []any{}
 		// 펼친 표는 칸이 될 값을 모든 저널에서 모은 뒤에 찍는다.
@@ -226,9 +274,17 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			for _, t := range counted.Tallies() {
 				switch {
 				case !*asJSON:
-					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine(append(slices.Clone(t.Values), strconv.Itoa(t.Count))), "\t"))
+					line := append(slices.Clone(t.Values), strconv.Itoa(t.Count))
+					if *stat != "" {
+						line = append(line, statCells(t)...)
+					}
+					fmt.Fprintln(out, prefix(j)+strings.Join(oneLine(line), "\t"))
+				case len(t.Values) == 1 && *stat != "":
+					rows = append(rows, tallyStatJSON{tallyJSON{j.project, t.Values[0], t.Count}, newStatJSON(t)})
 				case len(t.Values) == 1:
 					rows = append(rows, tallyJSON{Project: j.project, Value: t.Values[0], Count: t.Count})
+				case *stat != "":
+					rows = append(rows, talliesStatJSON{talliesJSON{j.project, t.Values, t.Count}, newStatJSON(t)})
 				default:
 					rows = append(rows, talliesJSON{Project: j.project, Values: t.Values, Count: t.Count})
 				}
@@ -237,7 +293,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		var summed Counted
 		for _, j := range targets {
 			err := each(j, schema, now, func(store *Store) error {
-				counted, err := store.Count(fs.Arg(1), fs.Arg(2), fs.Args()[3:]...)
+				counted, err := store.Measure(fs.Arg(1), fs.Arg(2), *stat, fs.Args()[3:]...)
 				if err != nil {
 					return err
 				}
