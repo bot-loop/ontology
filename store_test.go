@@ -89,6 +89,15 @@ func TestCheckReportsJournalWithoutRemindedAt(t *testing.T) {
 	}
 }
 
+// 스키마가 숫자 속성이라고 적은 열이 저널에서 글자 열이면 check가 알린다.
+func TestCheckReportsNumberDeclaredAsText(t *testing.T) {
+	store := open(t, strings.Replace(journalDDL, "attempts INTEGER", "attempts TEXT", 1))
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 run: numbers의 attempts") || strings.Contains(err.Error(), "객체 step") {
+		t.Fatalf("오류 = %v", err)
+	}
+}
+
 func TestRemindedAtIsEmptyUntilReminded(t *testing.T) {
 	store := open(t, journalDDL+"UPDATE runs SET reminded_at = 4500 WHERE id = 2;")
 	o := store.schema.Objects["run"]
@@ -183,6 +192,8 @@ func TestLoadSchemaRejectsBadNames(t *testing.T) {
 		"없는 객체로 가는 링크": "objects:\n  a: {table: runs, key: id}\nlinks:\n  - {name: x, from: a, column: id, to: b}\n",
 		"속성에 없는 링크 열":  "objects:\n  a: {table: runs, key: id}\nlinks:\n  - {name: x, from: a, column: other, to: a}\n",
 		"속성에 없는 시각 이름": "objects:\n  a: {table: runs, key: id, times: [started_at]}\n",
+		"속성에 없는 숫자 이름": "objects:\n  a: {table: runs, key: id, numbers: [attempts]}\n",
+		"시각이면서 숫자":     "objects:\n  a: {table: runs, key: id, properties: [started_at], times: [started_at], numbers: [started_at]}\n",
 		"모르는 항목":       "objects:\n  a: {table: runs, key: id, extra: 1}\n",
 		"객체가 하나도 없음":   "links: []\n",
 	} {
@@ -250,7 +261,7 @@ func TestListComparesTimes(t *testing.T) {
 		}
 	}
 	// 시각이 아닌 속성은 견주지 않는다. 값이 SQL로 읽히는 일도 없다.
-	for _, bad := range []string{"nope>=1", "attempts>=1", "task_id<T-2", "started_at>=어제", "started_at>=2026-13-01", "started_at>=",
+	for _, bad := range []string{"nope>=1", "bug>=1", "task_id<T-2", "started_at>=어제", "started_at>=2026-13-01", "started_at>=",
 		"started_at<1 OR 1=1", "started_at>=2026-12-01; DROP TABLE runs", ">=1",
 		// 날수는 1 이상의 수에 d를 붙인 것만 받는다.
 		"started_at>=0d", "started_at>=7", "started_at>=7h", "started_at>=1w", "started_at>=7D", "started_at>=d", "started_at>=-3d", "started_at>=+3d",
@@ -295,6 +306,44 @@ func TestListComparesTimesInLocalZone(t *testing.T) {
 		got, err := store.List("run", c.conditions...)
 		if err != nil || !slices.Equal(keys(got), c.want) {
 			t.Errorf("list run %v = %v, 오류 = %v", c.conditions, keys(got), err)
+		}
+	}
+}
+
+func TestListComparesNumbers(t *testing.T) {
+	// 실행 1, 2, 3의 시도는 3, 1, 0번이다. 글자로 견주면 "10"이 "9"보다 앞서므로 10번인 실행을 더한다.
+	store := open(t, journalDDL+"INSERT INTO runs (id, task_id, title, started_at, attempts) VALUES (4, 'T-3', '셋째 일감', 7000, 10);")
+
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		{"run", []string{"attempts>=3"}, []string{"1", "4"}},
+		{"run", []string{"attempts>3"}, []string{"4"}},
+		{"run", []string{"attempts<=1"}, []string{"2", "3"}},
+		{"run", []string{"attempts<1"}, []string{"3"}},
+		{"run", []string{"attempts>=9"}, []string{"4"}},
+		{"run", []string{"attempts<9"}, []string{"1", "2", "3"}},
+		{"run", []string{"attempts>=-1", "attempts<=+3"}, []string{"1", "2", "3"}},
+		{"run", []string{"attempts>=2", "outcome=escalated", "started_at<1970-01-01T00:00:03Z"}, []string{"1"}},
+		{"step", []string{"attempt>=1", "ok=0"}, []string{"3"}},
+		{"step", []string{"attempt>1"}, nil},
+	} {
+		got, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(got), err)
+		}
+	}
+	counted, err := store.Count("run", "outcome", "attempts>=1")
+	if err != nil || !slices.Equal(counted, []Tally{{"", 1}, {"escalated", 1}, {"published", 1}}) {
+		t.Errorf("count = %+v, 오류 = %v", counted, err)
+	}
+	// 숫자 속성은 정수와만 견준다. 날짜와 날수는 시각 속성의 값이다.
+	for _, bad := range []string{"attempts>=", "attempts>=abc", "attempts>=3.5", "attempts>=3d", "attempts>=2026-12-01", "attempts>=1 OR 1=1",
+		"attempts>=3; DROP TABLE runs", "attempts>=99999999999999999999", "started_at>=3"} {
+		if _, err := store.List("run", bad); err == nil {
+			t.Errorf("조건 %q인데 오류가 없음", bad)
 		}
 	}
 }

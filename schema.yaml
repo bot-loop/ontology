@@ -11,11 +11,13 @@ objects:
     key: id
     properties: [task_id, outcome, attempts, url, detail, bug, settled, reminded_at, started_at, ended_at]
     times: [reminded_at, started_at, ended_at]
+    numbers: [attempts]
   step:
     table: steps
     key: id
     properties: [run_id, attempt, name, ok, detail, started_at, ended_at]
     times: [started_at, ended_at]
+    numbers: [attempt]
   check:
     table: checks
     key: name

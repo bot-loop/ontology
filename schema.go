@@ -15,7 +15,8 @@ type Object struct {
 	Table      string   `yaml:"table"`
 	Key        string   `yaml:"key"`
 	Properties []string `yaml:"properties"`
-	Times      []string `yaml:"times"` // 밀리초 시각으로 읽을 속성
+	Times      []string `yaml:"times"`   // 밀리초 시각으로 읽을 속성
+	Numbers    []string `yaml:"numbers"` // 정수로 견줄 속성. 저장소에서 정수로 선언된 열이어야 한다
 }
 
 // Columns는 조건과 집계에 쓸 수 있는 열, 곧 key와 속성이다. 이 이름만 SQL에 들어간다.
@@ -69,6 +70,11 @@ func (s Schema) validate() error {
 		for _, t := range o.Times {
 			if !slices.Contains(o.Properties, t) {
 				return fmt.Errorf("객체 %s: times의 %q가 properties에 없습니다", name, t)
+			}
+		}
+		for _, n := range o.Numbers {
+			if !slices.Contains(o.Properties, n) || slices.Contains(o.Times, n) {
+				return fmt.Errorf("객체 %s: numbers의 %q는 properties에 있고 times에 없어야 합니다", name, n)
 			}
 		}
 	}
