@@ -1025,3 +1025,90 @@ func TestCountGroupsByMonth(t *testing.T) {
 		t.Errorf("-sum = %q", got)
 	}
 }
+
+// -wide는 마지막 열의 값을 칸으로 펼친다. 수는 펼치지 않은 count와 같다.
+func TestCountWide(t *testing.T) {
+	root := newProjects(t)
+	for name, ddl := range map[string]string{
+		"alpha": weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 published", "2026-12-09T09:00 published"),
+		"beta":  weeksDDL("2026-11-17T10:00 escalated", "2026-12-08T10:00 published", "2026-12-09T10:00 "),
+	} {
+		if err := os.Rename(newJournal(t, ddl), filepath.Join(root, name, ".factory", "journal.db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beta := filepath.Join(root, "beta", ".factory", "journal.db")
+	steps := newJournal(t, journalDDL)
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		// 주마다 한 줄이다. 짝이 없는 칸은 0이고 칸은 값의 순서다. 값이 빈 글자면 머리줄의 그 칸도 비어 있다.
+		{[]string{"-C", root, "-sum", "-wide", "count", "run", "started_at:week,outcome", "started_at>=2w"},
+			"started_at:week\t\tpublished\n2026-11-23\t0\t1\n2026-11-30\t0\t0\n2026-12-07\t1\t3\n"},
+		{[]string{"-C", root, "-sum", "-wide", "count", "run", "started_at:week,outcome", "started_at>=4w", "started_at<0w"},
+			"started_at:week\tescalated\tpublished\n2026-11-09\t0\t0\n2026-11-16\t1\t0\n2026-11-23\t0\t1\n2026-11-30\t0\t0\n"},
+		// -C는 프로젝트마다 줄을 내고 칸은 모든 프로젝트에 나온 값이다.
+		{[]string{"-C", root, "-wide", "count", "run", "started_at:week,outcome", "started_at>=1w", "started_at<=2026-12-08"},
+			"project\tstarted_at:week\tpublished\nalpha\t2026-11-30\t0\nalpha\t2026-12-07\t1\nbeta\t2026-11-30\t0\nbeta\t2026-12-07\t1\n"},
+		{[]string{"-C", root, "-wide", "count", "run", "started_at:week,outcome", "started_at>=3w", "started_at<1w"},
+			"project\tstarted_at:week\tescalated\tpublished\nalpha\t2026-11-16\t0\t0\nalpha\t2026-11-23\t0\t1\nbeta\t2026-11-16\t1\t0\nbeta\t2026-11-23\t0\t0\n"},
+		{[]string{"-d", beta, "-wide", "count", "run", "started_at:month,outcome"}, "started_at:month\t\tescalated\tpublished\n2026-11-01\t0\t1\t0\n2026-12-01\t1\t0\t1\n"},
+		// 앞에 쓴 열이 줄이 된다. 결과마다 한 줄에 주별 칸이다.
+		{[]string{"-d", beta, "-wide", "count", "run", "outcome,started_at:week", "started_at>=2026-11-16", "started_at<=2026-11-29"},
+			"outcome\t2026-11-16\t2026-11-23\nescalated\t1\t0\n"},
+		// 묶지 않은 열도 펼친다. 줄은 나머지 값의 순서다.
+		{[]string{"-d", steps, "-wide", "count", "step", "name,ok"}, "name\t0\t1\nagent\t1\t1\nverify\t0\t1\n"},
+		{[]string{"-d", steps, "-wide", "count", "step", "run_id,name,ok"}, "run_id\tname\t0\t1\n2\tagent\t0\t1\n2\tverify\t0\t1\n3\tagent\t1\t0\n"},
+		// 맞는 객체가 없으면 칸이 없다.
+		{[]string{"-d", steps, "-wide", "count", "step", "name,ok", "name=없음"}, "name\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	// 펼친 표의 칸마다 수는 같은 명령의 펼치지 않은 count와 같다. 그 프로젝트에 나오지 않은 값의 칸만 더 있고 모두 0이다.
+	var long []talliesJSON
+	runJSON(t, &long, "-C", root, "count", "run", "started_at:week,outcome")
+	lines := strings.Split(strings.TrimSuffix(table(t, "-C", root, "-wide", "count", "run", "started_at:week,outcome"), "\n"), "\n")
+	heads := strings.Split(lines[0], "\t")[2:]
+	cells := map[string]string{}
+	for _, line := range lines[1:] {
+		f := strings.Split(line, "\t")
+		for i, head := range heads {
+			cells[f[0]+" "+f[1]+" "+head] = f[2+i]
+		}
+	}
+	if len(long) != 15 || len(cells) != 21 {
+		t.Errorf("펼친 칸 %d개, 펼치지 않은 줄 %d개", len(cells), len(long))
+	}
+	for _, row := range long {
+		cell := row.Project + " " + row.Values[0] + " " + row.Values[1]
+		if cells[cell] != fmt.Sprint(row.Count) {
+			t.Errorf("%+v의 칸 = %q", row, cells[cell])
+		}
+		delete(cells, cell)
+	}
+	for cell, count := range cells {
+		if count != "0" {
+			t.Errorf("펼치지 않은 count에 없는 칸 %q = %s", cell, count)
+		}
+	}
+
+	for _, bad := range [][]string{
+		{"-d", steps, "-wide", "count", "step", "name"},
+		{"-json", "-d", steps, "-wide", "count", "step", "name,ok"},
+		{"-d", steps, "-wide", "list", "step"},
+		{"-d", steps, "-wide", "show", "run", "1"},
+		{"-d", steps, "-wide", "check"},
+		{"-wide", "types"},
+		{"-d", steps, "-wide", "count", "step", "name,nope"},
+	} {
+		var out bytes.Buffer
+		if err := run(bad, &out, testNow); err == nil || out.Len() != 0 {
+			t.Errorf("%v = %q, 오류 = %v", bad, out.String(), err)
+		}
+	}
+}

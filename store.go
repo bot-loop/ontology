@@ -437,6 +437,22 @@ func (c Counted) Tallies() []Tally {
 	return merge(out)
 }
 
+// spread는 마지막 값을 뺀 나머지 값이 같은 줄들을 한 줄로 모으고, 그 뒤에 heads의 값마다 그 수를 칸으로 늘어놓는다.
+// 짝이 없는 칸은 0이다. heads에는 tallies의 마지막 값이 모두 들어 있어야 한다. 줄은 나머지 값의 순서다.
+func spread(tallies []Tally, heads []string) [][]string {
+	rest := func(t Tally) []string { return t.Values[:len(t.Values)-1] }
+	sorted := slices.Clone(tallies)
+	slices.SortStableFunc(sorted, func(a, b Tally) int { return slices.Compare(rest(a), rest(b)) })
+	var lines [][]string
+	for i, t := range sorted {
+		if i == 0 || !slices.Equal(rest(sorted[i-1]), rest(t)) {
+			lines = append(lines, slices.Concat(rest(t), slices.Repeat([]string{"0"}, len(heads))))
+		}
+		lines[len(lines)-1][len(rest(t))+slices.Index(heads, t.Values[len(t.Values)-1])] = strconv.Itoa(t.Count)
+	}
+	return lines
+}
+
 // Related는 객체에서 링크 하나를 따라간 결과다. Out이면 이 객체가 가리키는 쪽이고, 아니면 이 객체를 가리키는 쪽이다.
 type Related struct {
 	Link string   `json:"link"`

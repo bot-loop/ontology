@@ -36,6 +36,7 @@ bin/ontology -C ~/projects -sum count run outcome 'started_at>=7d'  # 지난 7�
 bin/ontology -C ~/projects count run outcome 'started_at>=2026-12-01'  # 12월 1일부터 시작한 실행을 결과별로
 bin/ontology -d <저널> count step name,ok            # 단계 이름과 성공 여부의 짝마다
 bin/ontology -C ~/projects -sum count run started_at:week,outcome 'started_at>=4w'  # 온 주 넷과 이번 주의 주마다 결과별 수를 모든 프로젝트에서 합쳐서
+bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started_at>=4w'  # 같은 수를 주마다 한 줄에 결과별 칸으로
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=1w' 'started_at<0w'  # 지난주에 시작해 사람에게 넘어간 실행
 bin/ontology -C ~/projects count run started_at:day outcome=escalated 'started_at>=7d'  # 프로젝트별로 날마다 사람에게 넘어간 수
 bin/ontology -d <저널> count run settled_at:week settled=merged  # 주마다 병합이 확인된 수
@@ -103,6 +104,29 @@ started_at:week	outcome	count
 - 조건이 주의 가운데를 자르면 그 주는 잘린 만큼만 센다. 위의 `28d`는 11월 11일 수요일 이 시각부터라서 `2026-11-09` 줄은 수요일부터의 수다. 온 주를 보려면 `'started_at>=4w'`로 적는다. 11월 9일 월요일 0시부터라서 같은 다섯 줄이 모두 온 주(마지막은 이번 주의 지금까지)다.
 - 시각이 빈 객체(끝나지 않은 실행의 `ended_at`)는 빈 칸 한 줄로 세고 어느 묶음에도 넣지 않는다. 수의 합은 묶어 세어도 같은 조건의 `list` 줄 수와 같다.
 - 묶는 열은 하나만 적는다. 단위는 `day`, `week`, `month`뿐이고 시각 속성이 아닌 열에 적으면 오류로 끝난다.
+
+### 값을 칸으로 펼친 표
+
+열을 둘 이상 준 `count`에 `-wide`를 주면 마지막 열의 값을 칸으로 펼치고 나머지 열의 값마다 한 줄을 낸다. 주마다 결과별 수가 주마다 한 줄이 된다.
+
+```
+$ bin/ontology -C ~/projects -sum -wide count run started_at:week,outcome 'started_at>=4w'
+started_at:week	escalated	published
+2026-11-09	0	1
+2026-11-16	1	0
+2026-11-23	0	1
+2026-11-30	0	2
+2026-12-07	1	3
+```
+
+(2026-12-10 목요일에 돌린 것)
+
+- 수는 `-wide`를 뺀 같은 명령과 같다. 세는 규칙과 0을 채우는 구간은 그대로이고 찍는 모양만 다르다.
+- 펼치는 것은 마지막에 쓴 열이다. `outcome,started_at:week`로 쓰면 결과마다 한 줄에 주별 칸이 된다.
+- 칸은 결과에 나온 값이고 값의 순서로 놓인다. 짝이 없는 칸은 0이다. 값이 빈 글자(결과가 아직 없는 실행의 `outcome`)면 머리줄의 그 칸도 비어 있다.
+- 줄은 나머지 열의 값의 순서다. 묶지 않은 열에서도 많은 값부터가 되지 않는다.
+- `-C`는 프로젝트마다 줄을 내고 칸은 모든 프로젝트에 나온 값이다. 칸을 정하려면 저널을 모두 읽어야 해서 머리줄도 그 뒤에 찍는다. 저널 하나라도 읽지 못하면 표준 출력에 아무것도 쓰지 않는다.
+- 열 하나인 `count`, 다른 명령, `-json`에 주면 오류로 끝난다. 다른 도구는 `-json`의 `values`를 받아 쓴다.
 
 ### 조건
 
@@ -201,7 +225,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
-- 프로젝트별 수와 합친 수를 한 번에 내기, 값을 가로로 펼친 표(주마다 한 줄에 결과별 칸), 해 단위로 묶어 세기.
+- 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, 펼친 표의 줄마다 합계와 비율.
 - 링크를 건너는 조건, 조건의 "또는"과 "아님", 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 
@@ -219,6 +243,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 날과 주로 묶어 세기는 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 아홉을 돌린 뒤 여섯의 시각을 저널에서 2일 전부터 23일 전까지로 옮긴 저널에 돌려 보았다: `-sum count run started_at:week,outcome 'started_at>=28d'`가 위 「날, 주, 달로 묶어 세기」의 표를 냈고, 주별 수를 더하면 published 7, escalated 2로 같은 때 돌린 `factory stats -since 28d`의 프로젝트별 수를 더한 것과 같았다. `-C`만 주면 프로젝트마다 자기 값으로 다섯 주를 채웠고, `started_at:day`, 숫자 조건, `-json`과 함께 돌려도 같은 식이었다. `outcome:week`, `started_at:month`, 묶는 열 둘은 오류로 끝났다. 한국 시간대인 기계 한 대에서만 돌렸다.
 - 주의 수(`4w`)는 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 열을 돌린 뒤 일곱의 시각을 저널에서 2일 전부터 45일 전까지로 옮긴 저널에 2026-12-10 목요일에 돌려 보았다: `-sum count run started_at:week 'started_at>=4w'`가 11월 9일 주부터 다섯 줄(1, 1, 1, 2, 4)을 냈고 합 9는 같은 때 돌린 `factory stats -since 2026-11-09`의 프로젝트별 수를 더한 것과 같았다. 같은 때의 `28d`는 11월 10일 화요일의 실행이 빠져 첫 줄이 0이었다. `'started_at>=1w' 'started_at<0w'`는 지난주의 실행 둘을 골랐고 `1.5w`, `-1w`는 오류로 끝났다. 그 빌드의 `stats -since`는 `4w`를 아직 읽지 못해 같은 표기로는 견주지 못했다.
 - 달로 묶어 세기는 위의 주의 수와 같은 저널에 돌려 보았다: `-sum count run started_at:month,outcome`이 10월(published 1), 11월(escalated 1, published 2), 12월(escalated 1, published 5)을 냈고 11월과 12월의 합 9는 같은 때 돌린 `factory stats -since 2026-11-01`의 프로젝트별 수를 더한 것과 같았다. 찍힌 `2026-11-01`을 조건에 쓴 `list run 'started_at>=2026-11-01' 'started_at<2026-12-01'`은 11월의 실행 셋을 골랐다. 실행이 없는 9월은 0으로 나왔고 `started_at:year`는 오류로 끝났다.
+- 펼친 표(`-wide`)도 같은 저널에 돌려 보았다: `-sum -wide count run started_at:week,outcome 'started_at>=4w'`가 위 「값을 칸으로 펼친 표」의 다섯 줄을 냈고 칸마다 수가 `-wide`를 뺀 명령의 줄과 같았다. `-C`만 주면 프로젝트 셋이 저마다 다섯 줄을 같은 두 칸으로 냈고, 묶지 않은 `outcome,attempts`와 열 셋(`started_at:month,name,ok`)도 펼쳐졌다. 열 하나, `-json`, `list`에 주면 오류로 끝났다.
 - `settled_at`은 software-factory의 요약 알림(그쪽 PR #21)이 들어간 빌드로 확인했다: 그 전 빌드가 만든 저널에서는 `check`가 열이 없다는 오류로 끝나고, 새 빌드로 저널을 한 번 연 뒤에는 통과한다. 결말이 나지 않은 실행은 빈 칸이고 `'settled_at>=7d'`에 잡히지 않았다. 병합 결말과 시각은 저널에 직접 적어 넣고 조회했다(실제로 병합된 GitHub PR의 저널은 아니다).
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
