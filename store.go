@@ -144,6 +144,72 @@ func (st *Store) Check() error {
 	return errors.Join(problems...)
 }
 
+// Notices는 조회를 틀리게 하지는 않지만 스키마를 고칠 거리를 돌려준다.
+// 스키마의 어느 객체도 읽지 않는 열과, 이름이 _at으로 끝나는 정수 열인데 times에 없는 속성이다.
+// 읽는 열은 같은 표를 읽는 모든 객체의 key와 속성을 합친 것이다. 읽다가 실패한 객체의 표는 Check가 알리므로 여기서 뺀다.
+func (st *Store) Notices() ([]string, error) {
+	var notices, tables []string
+	read := map[string][]string{}
+	failed := map[string]bool{}
+	for _, typ := range st.schema.Types() {
+		o := st.schema.Objects[typ]
+		if _, err := st.query(o, " WHERE 0"); err != nil {
+			failed[o.Table] = true
+			continue
+		}
+		if _, seen := read[o.Table]; !seen {
+			tables = append(tables, o.Table)
+		}
+		read[o.Table] = append(read[o.Table], o.Columns()...)
+		for _, p := range o.Properties {
+			if !strings.HasSuffix(p, "_at") || slices.Contains(o.Times, p) {
+				continue
+			}
+			var declared string
+			if err := st.db.QueryRow("SELECT type FROM pragma_table_info(?) WHERE name = ?", o.Table, p).Scan(&declared); err != nil {
+				return nil, fmt.Errorf("객체 %s: %s: %w", typ, p, err)
+			}
+			if strings.Contains(strings.ToUpper(declared), "INT") {
+				notices = append(notices, fmt.Sprintf("객체 %s, 속성 %s: 이름이 _at으로 끝나는 정수 열인데 times에 없습니다", typ, p))
+			}
+		}
+	}
+	slices.Sort(tables)
+	for _, table := range tables {
+		if failed[table] {
+			continue
+		}
+		columns, err := st.tableColumns(table)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range columns {
+			if !slices.Contains(read[table], c) {
+				notices = append(notices, fmt.Sprintf("표 %s, 열 %s: 어느 객체의 key나 속성도 아닙니다", table, c))
+			}
+		}
+	}
+	return notices, nil
+}
+
+// tableColumns는 표의 열 이름을 선언 순서로 돌려준다.
+func (st *Store) tableColumns(table string) ([]string, error) {
+	rows, err := st.db.Query("SELECT name FROM pragma_table_info(?) ORDER BY cid", table)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // 오류는 rows.Err로 본다
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
 // 조건의 연산자다. >=를 >로 읽지 않게 긴 것부터 맞춘다.
 var operators = []string{">=", "<=", "!=", "=", ">", "<"}
 
