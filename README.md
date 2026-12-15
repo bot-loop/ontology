@@ -756,7 +756,7 @@ step	steps.id	run_id, attempt, name, ok, detail, cost_micros, turns, model, prom
 
 `times`나 `numbers`에 글자 열을 적으면 조건이 오류 없이 틀린 답을 낸다. SQLite가 글자 값을 어떤 정수보다 크다고 견주기 때문이다. `check`는 두 목록의 속성이 저널에서 정수로 선언된 열인지 보고, 아니면 그 객체와 속성을 알리고 종료 코드 1로 끝난다.
 
-software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `schema.yaml`과 `store_test.go`의 표 정의를 함께 고친다.
+software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 테스트는 팩토리의 고정 커밋이 실제로 만든 표 정의(`testdata/factory-journal.sql`, 커밋과 만든 방법은 파일 머리 주석)로 빈 저널을 만들어 `check`를 돌리고, 스키마의 객체마다 key와 속성이 그 표에 있는지, `store_test.go`가 손으로 옮긴 표 정의(`journalDDL`)가 그것과 열 이름과 선언 형까지 같은지 본다. 팩토리를 올리면 그 파일을 새 커밋으로 다시 뽑고 테스트가 알리는 곳(`schema.yaml`, `journalDDL`)을 고친다. ontology는 software-factory를 Go 의존성으로 들이지 않는다.
 
 software-factory가 열을 더하기만 하면 조회는 그대로 맞게 돌고 `check`가 `알림:` 줄로 알린다. 종료 코드는 0 그대로다.
 
