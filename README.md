@@ -246,6 +246,41 @@ bin/ontology -d <저널> count run settled outcome=published 'settled!='  # 결�
 
 조건의 속성 이름은 그 종류의 key와 속성만 받고, 값은 SQL 문장에 넣지 않고 따로 묶어 보낸다.
 
+#### 파생 속성
+
+`schema.yaml`의 `derived`에 적은 파생 속성은 그 객체를 가리키는 객체들의 수, 합, 최소, 최대다. 저널에는 없고 질의할 때 계산한다. 정수라서 숫자 속성처럼 조건(`=`, `!=`, 크기 비교), `count`의 열, `-stat`에 쓴다.
+
+| 객체 | 파생 속성 | 뜻 |
+|---|---|---|
+| task | `runs` | 그 일감의 실행 수 |
+| run | `steps` | 그 실행의 단계 수 |
+| run | `failed_steps` | 실패한(`ok=0`) 단계 수 |
+| run | `verify_tries` | 검증(`name=verify`) 단계의 가장 큰 시도 번호. 검증 단계가 없으면 빈 값 |
+
+```sh
+bin/ontology -d <저널> list task 'runs>=2'            # 실행이 둘 이상인 일감
+bin/ontology -d <저널> list task runs=1 'run.outcome=escalated'  # 한 번 돌고 사람에게 넘어간 일감
+bin/ontology -C ~/projects -sum count run failed_steps  # 실패한 단계 수별 실행 수
+bin/ontology -C ~/projects -sum -stat verify_tries count run outcome  # 결과별 검증 시도 수
+bin/ontology -d <저널> count run id,failed_steps       # 실행마다의 값
+```
+
+- `list`, `show`, `-json`에는 나오지 않는다. 실행마다의 값은 `count run id,<파생 속성>`으로 본다.
+- `count`는 이어진 객체가 없으면 0이다. `sum`도 0이고 `min`, `max`는 빈 값이다.
+- `types`가 링크 줄 뒤에 `run.failed_steps = count(step) where ok=0`처럼 정의를 낸다. `check`는 파생 속성의 질의도 저널에 돌려 본다.
+
+```yaml
+objects:
+  run:
+    derived:
+      - {name: failed_steps, of: step, agg: count, where: [ok=0]}                    # of: 이 객체를 가리키는 종류
+      - {name: verify_tries, of: step, agg: max, property: attempt, where: [name=verify]}  # agg: count, sum, min, max
+```
+
+- `of`는 이 객체를 가리키는 링크의 출발 종류다. 이 객체가 가리키는 쪽(`run`의 `task`)은 하나뿐이라 받지 않는다. 그쪽 값은 링크 조건으로 고른다.
+- `property`는 `sum`, `min`, `max`에만 적고 `of` 종류의 숫자 속성이어야 한다. `where`는 `of` 종류의 조건이다.
+- 이름은 그 객체의 key, 속성, 다른 파생 속성과 겹치지 않는다. `where`와 `property`는 다른 파생 속성과 링크 조건을 쓰지 않는다. 틀리면 스키마를 읽을 때 오류로 끝난다.
+
 #### 링크로 이어진 객체의 조건
 
 속성 이름 앞에 링크로 이어진 종류의 이름과 `.`을 붙이면 그 종류의 객체에 조건을 건다. 조건에 맞는 이어진 객체가 하나라도 있는 객체를 고른다.
@@ -261,7 +296,7 @@ bin/ontology -d <저널> count context page 'run.settled=merged'     # 병합된
 - 같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 한다. `'step.name=verify' 'step.ok=0'`은 실패한 검증 단계가 있는 실행이다. 검증 단계가 있고 다른 단계가 실패한 실행은 들지 않는다.
 - 조건의 규칙(`!=`, 빈 시각, 시각과 숫자의 크기 비교, `7d`, `4w`)은 이어진 종류의 속성에 그대로 쓴다. 시각 조건은 `count`가 0을 채울 구간을 정하지 않는다.
 - 링크는 한 번만 건넌다(`'run.step.ok=0'`은 오류). 링크로 이어지지 않은 종류, 모르는 종류, 그 종류에 없는 속성도 오류로 끝난다.
-- `count`의 열 자리와 `-stat`에는 쓰지 않는다. "이어진 객체가 하나도 없는 것"은 고르지 못한다.
+- `count`의 열 자리와 `-stat`에는 쓰지 않는다. 이어진 객체가 하나도 없는 것은 파생 속성(`'runs=0'`)으로 고른다.
 
 ### 다른 도구가 받아 쓰기
 
@@ -514,8 +549,9 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, `-wide`의 합계 칸, 전체 합이나 칸의 합에 대한 비율, 소수 자리 백분율.
 - `-stat`의 평균, 백분위수, 표준편차, 숫자 속성 둘 이상을 한 번에 요약하기, 펼친 표의 요약.
+- 파생 속성의 평균과 시각의 최소, 최대(일감의 첫 실행 시작), 두 번 건너는 집계.
 - 두 시각의 차이를 조건에 쓰기, 지금과 시각의 차이(아직 기다리는 것의 나이), 초 아래 정밀도.
-- 링크를 두 번 건너는 조건, 이어진 객체가 없는 것 고르기, 조건의 "또는", 값 여럿을 한 번에 빼는 표기, 소수와 견주기, key(`id`)의 크기 비교.
+- 링크를 두 번 건너는 조건, 조건의 "또는", 값 여럿을 한 번에 빼는 표기, 소수와 견주기, key(`id`)의 크기 비교.
 - 상대 시각의 날보다 작은 단위(`12h`)와 달의 시작에 맞춘 값.
 
 객체를 늘리는 순서는 software-factory를 실제 레포에 붙여 쓰면서 무엇을 자주 묻는지 보고 정한다.

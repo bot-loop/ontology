@@ -31,6 +31,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share | -s
 7d처럼 날수를 적으면 지금부터 7일 전의 이 시각이다. 'started_at>=7d'는 지난 7일에 시작한 것이다.
 4w처럼 주의 수를 적으면 28일 전이 든 주의 월요일 0시다. 'started_at>=4w'는 온 주 넷과 이번 주에 시작한 것이고 0w는 이번 주 월요일 0시다.
 숫자 속성(스키마의 numbers)은 정수와 견준다.
+파생 속성(스키마의 derived)은 링크로 이어진 객체의 수, 합, 최소, 최대다. 숫자 속성처럼 조건, count의 열, -stat에 쓴다. list task 'runs>=2'는 실행이 둘 이상인 일감이다.
 조건의 속성 앞에 링크로 이어진 종류와 .을 붙이면 그 종류의 객체에 건다. list task 'run.outcome=escalated'는 사람에게 넘어간 실행이 있는 일감이다.
   같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 한다. list run 'step.name=verify' 'step.ok=0'은 검증 단계가 실패한 실행이다. 링크는 한 번만 건넌다.
 count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, started_at:month처럼 날, 주(월요일부터), 달로 묶는다. 이때는 날짜 순서로 나오고 객체가 없는 묶음도 0으로 나온다.
@@ -189,7 +190,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		for _, typ := range schema.Types() {
 			o := schema.Objects[typ]
 			fmt.Fprintf(out, "%s\t%s.%s\t%s\n", typ, o.Table, o.Key, strings.Join(o.Properties, ", "))
-			for _, c := range o.Columns() {
+			for _, c := range o.fields() {
 				if text, ok := o.Descriptions[c]; ok {
 					fmt.Fprintf(out, "  %s: %s\n", c, text)
 				}
@@ -197,6 +198,20 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		for _, l := range schema.Links {
 			fmt.Fprintf(out, "%s --%s--> %s\n", l.From, l.Name, l.To)
+		}
+		// 파생 속성은 링크로 정의하므로 링크 뒤에 적는다.
+		for _, typ := range schema.Types() {
+			for _, d := range schema.Objects[typ].Derived {
+				of := d.Of
+				if d.Property != "" {
+					of += "." + d.Property
+				}
+				line := fmt.Sprintf("%s.%s = %s(%s)", typ, d.Name, d.Agg, of)
+				if len(d.Where) > 0 {
+					line += " where " + strings.Join(d.Where, " ")
+				}
+				fmt.Fprintln(out, line)
+			}
 		}
 		return nil
 	}

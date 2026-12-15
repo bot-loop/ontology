@@ -6,6 +6,8 @@ objects:
     table: runs
     key: task_id
     properties: [title]
+    derived:
+      - {name: runs, of: run, agg: count}
   run:
     table: runs
     key: id
@@ -22,6 +24,10 @@ objects:
       cost_micros: 비용. 미국 달러 × 1,000,000의 정수이고 그 실행의 단계 비용 합. 적기 전의 행은 0
       pushed_sha: 그 실행이 올린 커밋
       merged_head: 마지막으로 올린 커밋 그대로 병합됐으면 same, 사람 커밋이 더해진 뒤 병합됐으면 changed, 모르면 빈 값
+    derived:
+      - {name: steps, of: step, agg: count}
+      - {name: failed_steps, of: step, agg: count, where: [ok=0]}
+      - {name: verify_tries, of: step, agg: max, property: attempt, where: [name=verify]}
   step:
     table: steps
     key: id

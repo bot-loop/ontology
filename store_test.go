@@ -1788,3 +1788,96 @@ func TestLinkedConditionErrors(t *testing.T) {
 		t.Error("count의 열에 링크를 건너는 이름을 줬는데 오류가 없음")
 	}
 }
+
+// 파생 속성은 이 객체를 가리키는 객체를 모은 정수다. count의 열과 -stat에 숫자 속성처럼 쓴다.
+func TestDerivedCount(t *testing.T) {
+	path := newJournal(t, journalDDL)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"count", "task", "runs"}, "runs\tcount\n1\t1\n2\t1\n"},
+		{[]string{"count", "run", "failed_steps"}, "failed_steps\tcount\n0\t2\n1\t1\n"},
+		{[]string{"count", "run", "id,verify_tries"}, "id\tverify_tries\tcount\n1\t\t1\n2\t1\t1\n3\t\t1\n"},
+		{[]string{"-stat", "steps", "count", "run", "outcome"}, "outcome\tcount\tmin\tmedian\tmax\ttotal\n\t1\t1\t1\t1\t1\nescalated\t1\t0\t0\t0\t0\npublished\t1\t2\t2\t2\t2\n"},
+	} {
+		if got := table(t, append([]string{"-d", path}, c.args...)...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+	// list, show, -json에는 나오지 않는다.
+	if got := table(t, "-d", path, "list", "task"); got != "key\ttitle\nT-1\thello 추가\nT-2\t다른 일감\n" {
+		t.Errorf("list task = %q", got)
+	}
+	if got := table(t, "-json", "-d", path, "list", "run", "id=2"); strings.Contains(got, "steps") {
+		t.Errorf("-json list에 파생 속성이 나옴: %s", got)
+	}
+}
+
+func TestDerivedInConditionsAndStat(t *testing.T) {
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		{"task", []string{"runs>=2"}, []string{"T-1"}},
+		{"task", []string{"runs=1"}, []string{"T-2"}},
+		{"run", []string{"failed_steps>=1"}, []string{"3"}},
+		{"run", []string{"steps=0"}, []string{"1"}},
+		{"run", []string{"verify_tries=1"}, []string{"2"}},
+		{"run", []string{"verify_tries!=1"}, []string{"1", "3"}},
+		// 링크 조건 안쪽에서도 쓴다
+		{"task", []string{"run.steps>=2"}, []string{"T-1"}},
+		{"run", []string{"task.runs>=2", "outcome=published"}, []string{"2"}},
+	} {
+		items, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(items), err)
+		}
+	}
+	if _, err := store.List("task", "runs>=abc"); err == nil || !strings.Contains(err.Error(), `수 "abc"`) {
+		t.Errorf("정수가 아닌 값의 오류 = %v", err)
+	}
+}
+
+func TestLoadSchemaRejectsBadDerived(t *testing.T) {
+	head := "objects:\n  task: {table: runs, key: task_id, properties: [title]}\n  run: {table: runs, key: id, properties: [task_id, outcome, attempts], numbers: [attempts], derived: [%s]}\n" +
+		"  step: {table: steps, key: id, properties: [run_id, ok, name]}\n" +
+		"links:\n  - {name: task, from: run, column: task_id, to: task}\n  - {name: run, from: step, column: run_id, to: run}\n"
+	if _, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, "{name: n, of: step, agg: count, where: [ok=0]}"))); err != nil {
+		t.Fatalf("맞는 정의의 오류 = %v", err)
+	}
+	for name, derived := range map[string]string{
+		"속성과 겹치는 이름":         "{name: outcome, of: step, agg: count}",
+		"두 번 쓴 이름":           "{name: n, of: step, agg: count}, {name: n, of: step, agg: count}",
+		"가리키는 쪽 링크":          "{name: n, of: task, agg: count}",
+		"모르는 종류":             "{name: n, of: nope, agg: count}",
+		"모르는 agg":            "{name: n, of: step, agg: avg}",
+		"count에 property":    "{name: n, of: step, agg: count, property: ok}",
+		"숫자 속성이 아닌 property": "{name: n, of: step, agg: max, property: ok}",
+		"property 없는 sum":    "{name: n, of: step, agg: sum}",
+		"읽을 수 없는 where":      "{name: n, of: step, agg: count, where: [nope=1]}",
+		"where의 링크 조건":       "{name: n, of: step, agg: count, where: [run.outcome=x]}",
+	} {
+		_, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, derived)))
+		if err == nil || !strings.Contains(err.Error(), "객체 run: 파생 속성 n") && !strings.Contains(err.Error(), "객체 run: 파생 속성 outcome") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+	// where가 이어진 종류의 다른 파생 속성을 쓰면 오류다.
+	text := "objects:\n  task: {table: runs, key: task_id, properties: [title], derived: [{name: n, of: run, agg: count, where: ['m>=1']}]}\n" +
+		"  run: {table: runs, key: id, properties: [task_id], derived: [{name: m, of: step, agg: count}]}\n  step: {table: steps, key: id, properties: [run_id]}\n" +
+		"links:\n  - {name: task, from: run, column: task_id, to: task}\n  - {name: run, from: step, column: run_id, to: run}\n"
+	if _, err := LoadSchema(writeSchema(t, text)); err == nil || !strings.Contains(err.Error(), "다른 파생 속성") {
+		t.Errorf("파생 속성을 쓰는 where의 오류 = %v", err)
+	}
+}
+
+// check는 파생 속성의 질의도 저널에 돌려 본다.
+func TestCheckReportsDerivedOnMissingTable(t *testing.T) {
+	err := open(t, journalDDL+"DROP TABLE steps;").Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 run: 파생 속성 steps: SQL logic error: no such table: steps") {
+		t.Fatalf("오류 = %v", err)
+	}
+}
