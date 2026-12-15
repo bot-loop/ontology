@@ -58,7 +58,7 @@ func TestJSONErrorIsOneLine(t *testing.T) {
 	} {
 		var out, errs bytes.Buffer
 		code := cli(args, &out, &errs, testNow)
-		want := run(args, new(bytes.Buffer), testNow)
+		want := run(args, new(bytes.Buffer), quiet(), testNow)
 		var got map[string]string
 		if code != 1 || out.Len() != 0 || strings.Count(errs.String(), "\n") != 1 || want == nil ||
 			json.Unmarshal(errs.Bytes(), &got) != nil || len(got) != 1 || got["error"] != want.Error() {
@@ -148,7 +148,7 @@ func TestJSONTypes(t *testing.T) {
 
 	// -json 없는 types는 그대로 탭 글이다.
 	out.Reset()
-	if err := run([]string{"types"}, &out, testNow); err != nil || strings.HasPrefix(out.String(), "[") || !strings.HasPrefix(out.String(), "check\tchecks.name\t") {
+	if err := run([]string{"types"}, &out, quiet(), testNow); err != nil || strings.HasPrefix(out.String(), "[") || !strings.HasPrefix(out.String(), "check\tchecks.name\t") {
 		t.Errorf("types = %q, 오류 = %v", out.String(), err)
 	}
 }
@@ -160,7 +160,7 @@ func TestJSONQueryAndActionLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := run([]string{"-json", "q"}, &out, testNow); err != nil {
+	if err := run([]string{"-json", "q"}, &out, quiet(), testNow); err != nil {
 		t.Fatal(err)
 	}
 	var queries []struct {
@@ -182,7 +182,7 @@ func TestJSONQueryAndActionLists(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := run([]string{"-json", "act"}, &out, testNow); err != nil {
+	if err := run([]string{"-json", "act"}, &out, quiet(), testNow); err != nil {
 		t.Fatal(err)
 	}
 	var actions []map[string]any
@@ -193,13 +193,55 @@ func TestJSONQueryAndActionLists(t *testing.T) {
 	}
 
 	// 이름을 준 act에 -json은 지금처럼 오류다. -json 없는 목록은 탭 글 그대로다.
-	if err := run([]string{"-json", "-d", newJournal(t, journalDDL), "act", "retry-usage-limit"}, new(bytes.Buffer), testNow); err == nil {
+	if err := run([]string{"-json", "-d", newJournal(t, journalDDL), "act", "retry-usage-limit"}, new(bytes.Buffer), quiet(), testNow); err == nil {
 		t.Error("-json act <이름>이 오류 없이 끝남")
 	}
 	for _, args := range [][]string{{"q"}, {"act"}} {
 		out.Reset()
-		if err := run(args, &out, testNow); err != nil || strings.HasPrefix(out.String(), "[") || !strings.Contains(out.String(), "\t") {
+		if err := run(args, &out, quiet(), testNow); err != nil || strings.HasPrefix(out.String(), "[") || !strings.Contains(out.String(), "\t") {
 			t.Errorf("%v = %q, 오류 = %v", args, out.String(), err)
+		}
+	}
+}
+
+// -json을 준 명령이 결과를 다 만든 뒤 표준 출력에 쓰지 못해도 표준 오류는 {"error": ...} 한 줄이다. -fail과 겹쳐도 한 줄이고 종료 코드는 1이다.
+func TestJSONWriteErrorIsOneLine(t *testing.T) {
+	one := newJournal(t, journalDDL)
+	for _, args := range [][]string{
+		{"-json", "-d", one, "list", "run"},
+		{"-json", "-fail", "-d", one, "list", "run"},
+	} {
+		var errs bytes.Buffer
+		code := cli(args, failWriter{}, &errs, testNow)
+		var got map[string]string
+		if code != 1 || strings.Count(errs.String(), "\n") != 1 || json.Unmarshal(errs.Bytes(), &got) != nil ||
+			len(got) != 1 || !strings.HasSuffix(got["error"], "쓰기 실패") {
+			t.Errorf("%v 종료 코드 = %d, 표준 오류 = %q", args, code, errs.String())
+		}
+	}
+}
+
+// 사용법과 플래그 파서의 오류 줄은 cli가 받은 표준 오류로 간다. -json이면 그 표준 오류에 오류 JSON 한 줄만 남는다.
+func TestUsageGoesToStderrArg(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"-nope", "list", "run"}, []string{"flag provided but not defined: -nope\n사용법: ontology ", "\n오류: flag provided but not defined: -nope\n"}},
+		{[]string{"list", "run"}, []string{"사용법: ontology ", "\n오류: -d로 저널 파일을"}},
+		{[]string{"-h"}, []string{"사용법: ontology ", "\n오류: flag: help requested\n"}},
+	} {
+		var errs bytes.Buffer
+		code := cli(c.args, new(bytes.Buffer), &errs, testNow)
+		if code != 1 || !strings.HasPrefix(errs.String(), c.want[0]) || !strings.Contains(errs.String(), c.want[1]) {
+			t.Errorf("%v 종료 코드 = %d, 표준 오류 = %q", c.args, code, errs.String())
+		}
+	}
+	for _, args := range [][]string{{"-json", "-nope", "list", "run"}, {"-json", "list", "run"}, {"-json", "-h"}} {
+		var errs bytes.Buffer
+		if code := cli(args, new(bytes.Buffer), &errs, testNow); code != 1 || strings.Count(errs.String(), "\n") != 1 ||
+			!strings.HasPrefix(errs.String(), `{"error":`) {
+			t.Errorf("%v 종료 코드 = %d, 표준 오류 = %q", args, code, errs.String())
 		}
 	}
 }

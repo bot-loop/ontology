@@ -441,7 +441,7 @@ $ bin/ontology -json -d <저널> show run 3
 `types`와 이름 없이 부른 `q`, `act`도 `-json`을 받는다. 저널 없이 정의를 JSON 배열로 낸다. 에이전트가 README를 읽지 않고 쓸 수 있는 종류, 속성, 조건 묶음, 저장된 질의, 액션의 이름을 안다.
 
 ```
-$ bin/ontology -json types     (run 원소만 줄여 적음)
+$ bin/ontology -json types     # run 원소만 줄여 적음
 [
   {"type": "run", "table": "runs", "key": "id", "properties": ["task_id", "outcome", ...], "times": [...], "numbers": ["attempts", "cost_micros"],
    "descriptions": {"attempts": "그 실행의 시도 수", ...}, "segments": {"waiting": ["outcome=published", "settled_at="], ...},
@@ -542,6 +542,44 @@ go-style.md	2
 
 - `context_pages` 표가 없는 저널(software-factory가 이 표를 적기 전에 만든 것)에서는 `check`가 `객체 context: ... no such table: context_pages`로 끝나고, 링크를 따라 이 표를 읽는 `show run`도 `no such table: context_pages`로 끝난다. 실행과 단계의 `list`와 `count`는 그대로 된다.
 - 표는 있고 `id`나 `started_at`이 없는 저널(software-factory PR #72 전의 정의)에서도 `check`가 `no such column`으로 끝난다. 그 PR 뒤의 팩토리로 열면 `started_at`은 0으로 생기지만 `id`는 생기지 않는다. 그런 운영 저널은 없다.
+
+#### llm-wiki 규범 점검의 입력
+
+llm-wiki의 `python3 tools/lint.py --unused-norms <파일>`(승인했는데 지시에 들어가지 않은 규범)과 `--norm-effect <파일>`(규범이 들어간 실행과 빠진 실행의 결과 비교)은 저널에 있는 기록을 입력으로 받는다. 저널이 있는 호스트의 ontology 저장소에서(`schema.yaml`을 상대 경로로 읽는다) 아래로 두 파일을 만든다. llm-wiki처럼 `norms`를 문맥 폴더(`memory.dir`)로 두면 `page`가 곧 규범 파일 이름이다.
+
+```sh
+# --unused-norms: 한 줄에 규범 파일 이름 하나. since와 아래 --since-days는 같은 기간
+bin/ontology -C ~/projects q used-pages since=90d > used.tsv && tail -n +2 used.tsv | cut -f1 > used.txt
+
+# --norm-effect: 실행마다 문맥에 오른 페이지 한 줄씩의 TSV(project, run_id, page, dropped, outcome, attempts)
+bin/ontology -C ~/projects list run 'outcome!=' 'attempts>=1' 'started_at>=90d' > runs.txt
+bin/ontology -C ~/projects list context 'started_at>=90d' > pages.txt
+awk -F'\t' -v OFS='\t' '
+FNR == 1 {
+  split("", c); for (i = 1; i <= NF; i++) c[$i] = i
+  n = split(NR == FNR ? "project key outcome attempts" : "project run_id page dropped", need, " ")
+  for (i = 1; i <= n; i++) if (!(need[i] in c)) { print FILENAME ": 머리줄에 " need[i] " 열이 없습니다" | "cat 1>&2"; exit 1 }
+  if (NR != FNR) print "project", "run_id", "page", "dropped", "outcome", "attempts"; next
+}
+NR == FNR { run[$c["project"] FS $c["key"]] = $c["outcome"] OFS $c["attempts"]; next }
+($c["project"] FS $c["run_id"]) in run { print $c["project"], $c["run_id"], $c["page"], $c["dropped"], run[$c["project"] FS $c["run_id"]] }
+' runs.txt pages.txt > effect.tsv
+```
+
+`used.txt`와 `effect.tsv`를 위키 작업 폴더로 옮긴 뒤 그 폴더에서 돌린다.
+
+```sh
+python3 tools/lint.py --unused-norms used.txt --since-days 90
+python3 tools/lint.py --norm-effect effect.tsv
+```
+
+- `used-pages`는 저장된 질의다(`-sum count context page dropped=0 'started_at>={since}'`, 기본 90일). `count`의 첫 칸이 이름 목록이라 머리줄과 수 칸만 잘라 낸다. `used.tsv`를 거치는 것은 ontology가 실패하면(`-C` 경로 오타 등) 0이 아닌 종료 코드로 멈추게 하려는 것이다. 파이프로 바로 이으면 종료 코드가 `cut`의 것이라 빈 `used.txt`가 생기고, lint가 승인한 규범을 모두 "사용 기록에 없음"으로 적는다.
+- `--norm-effect`의 TSV는 문맥 페이지의 `page`, `dropped`와 그 실행의 `outcome`, `attempts`를 한 줄에 둔다. `list`는 한 종류의 속성만 내므로 두 목록을 `project`와 실행 key로 잇는다. llm-wiki가 다른 열을 허용해서 `project`, `run_id`는 그대로 둔다. 열 이름으로 칸을 찾으므로 스키마에 속성이 늘어도 그대로 돈다. 찾는 열 이름이 머리줄에 없으면(속성 이름이 바뀜, 앞 명령이 실패해 파일이 빔) 표준 오류에 적고 1로 끝난다. 이 확인이 없으면 macOS awk는 멈추지만 gawk, mawk, busybox awk는 머리줄만 있는 TSV를 내고 lint가 0으로 끝난다.
+- 끝나지 않은 실행(빈 `outcome`, 시도 0)은 `'outcome!='`, `'attempts>=1'`로 뺀다. llm-wiki가 그런 행을 읽지 못한 행으로 보고 1로 끝나기 때문이다.
+- 탭 표는 값 안의 탭과 줄바꿈을 공백으로 바꾸므로 TSV의 칸이 밀리지 않는다. 그 대신 탭이나 줄바꿈이 든 `page`(`리뷰<탭>규칙.md`)는 공백으로 바뀐 이름(`리뷰 규칙.md`)과 구별되지 않아 사용 기록과 효과 비교에 섞이고, `used-pages`에는 같은 이름 줄이 둘 찍힌다. `-C`로만 쓴다. `-d`의 표에는 `project` 칸이 없다.
+- `--norm-effect` 쪽을 저장된 질의로 두지 않은 것은 `report`가 모든 저장된 질의를 돌려 90일치 목록이 주간 보고에 섞이기 때문이다.
+
+(2026-12-14에 `testdata/factory-journal.sql`로 만든 프로젝트 둘의 저널과 llm-wiki `origin/99-orphan-links`의 `tools/lint.py`로 돌려 보았다: `--unused-norms`가 기록에 없는 규범 하나를 적고 1, `--norm-effect`가 규범마다 「판단 불가」 한 줄을 적고 0으로 끝났다. 실제로 팩토리를 돌린 저널로는 아직 해 보지 않았다. 같은 날 #106의 명령으로 llm-wiki `origin/101-raw-secrets` 사본에서 다시 돌려 같은 결과를 얻었다. `-C` 경로가 틀리면 1로 끝나고 `used.txt`가 생기지 않았고, awk는 macOS awk, GNU Awk 5.3.2, mawk, busybox awk에서 열 이름이 없을 때 1로 끝났다)
 
 ## 액션 제안
 
@@ -777,7 +815,7 @@ step	steps.id	run_id, attempt, name, ok, detail, cost_micros, turns, model, prom
 
 `times`나 `numbers`에 글자 열을 적으면 조건이 오류 없이 틀린 답을 낸다. SQLite가 글자 값을 어떤 정수보다 크다고 견주기 때문이다. `check`는 두 목록의 속성이 저널에서 정수로 선언된 열인지 보고, 아니면 그 객체와 속성을 알리고 종료 코드 1로 끝난다.
 
-software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 그때 `schema.yaml`과 `store_test.go`의 표 정의를 함께 고친다.
+software-factory가 저널의 표를 바꾸면 `check`가 실패한다. 테스트는 팩토리의 고정 커밋이 실제로 만든 표 정의(`testdata/factory-journal.sql`, 커밋과 만든 방법은 파일 머리 주석)로 빈 저널을 만들어 `check`를 돌리고, 스키마의 객체마다 key와 속성이 그 표에 있는지, `store_test.go`가 손으로 옮긴 표 정의(`journalDDL`)가 그것과 열 이름과 선언 형까지 같은지 본다. 팩토리를 올리면 그 파일을 새 커밋으로 다시 뽑고 테스트가 알리는 곳(`schema.yaml`, `journalDDL`)을 고친다. ontology는 software-factory를 Go 의존성으로 들이지 않는다.
 
 software-factory가 열을 더하기만 하면 조회는 그대로 맞게 돌고 `check`가 `알림:` 줄로 알린다. 종료 코드는 0 그대로다.
 
@@ -795,6 +833,8 @@ $ bin/ontology -d <저널> check
 ## 검사
 
 main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 돌린다: `test -z "$(gofmt -l .)"`, `go vet ./...`, golangci-lint, `go test ./...`. golangci-lint는 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 돌린다. 나머지 셋은 `.factory.yaml`의 verify와 같다. CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌린다. 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대다. Go 버전은 `go.mod`에서 읽는다.
+
+`readme_test.go`는 이 README의 코드 블록에서 `bin/ontology `나 `$ bin/ontology `로 시작하는 줄을 모두 뽑아 테스트의 고정 저널(두 프로젝트)로 돌린다. `<저널>`, `<프로젝트>/.factory/journal.db`, `~/projects`는 그 저널과 폴더로 바뀌고 `|`, `;`, `>` 뒤는 돌리지 않는다. 오류 없이 끝나는지만 보고 출력은 견주지 않는다. 출력 예시는 실제 저널에서 다른 날에 찍은 것이다. 예시 줄은 작은따옴표로만 감싼다. 따옴표 밖의 `"`, `$`, `\`, 백틱은 테스트가 읽지 못해 실패한다.
 
 새 이슈의 양식은 `.github/ISSUE_TEMPLATE/agent-task.md`(구현 세션용 일감)에 있다. 이슈만 보고 구현하는 세션에게 주는 일감의 소제목 구성이다.
 

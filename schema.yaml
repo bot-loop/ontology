@@ -127,6 +127,10 @@ queries:
     description: DORA 변경 실패율 근사. 되돌림을 지켜본 병합 가운데 되돌린 비율을 병합한 주마다
     params: {since: 4w}
     args: [-sum, -ratio, 'reverted_at!=', count, run, 'merged_at:week', 'merge_sha!=', 'merged_at>={since}']
+  - name: used-pages
+    description: 문맥 페이지별로 구현 지시에 들어간 실행 수. 첫 칸이 llm-wiki --unused-norms의 입력
+    params: {since: 90d}
+    args: [-sum, count, context, page, dropped=0, 'started_at>={since}']
 # 액션. ontology act <이름>은 when에 맞는 객체마다 command의 {이름}을 그 값으로 채운 줄을 찍기만 한다. 실행은 사람이 한다.
 actions:
   - name: retry-usage-limit
