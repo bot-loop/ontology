@@ -12,7 +12,8 @@ import (
 // software-factory의 internal/journal/journal.go에 있는 표 정의와 같아야 한다.
 const journalDDL = `
 CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, title TEXT NOT NULL, started_at INTEGER NOT NULL,
-	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '');
+	ended_at INTEGER, outcome TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, url TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+	bug INTEGER NOT NULL DEFAULT 0, settled TEXT NOT NULL DEFAULT '');
 CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), attempt INTEGER NOT NULL, name TEXT NOT NULL,
 	ok INTEGER NOT NULL, detail TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL);
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
@@ -112,7 +113,8 @@ func TestTimesAreFormattedAndNullIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started, ended := run.Values[5], run.Values[6]
+	n := len(run.Values) // 시각 둘은 속성 목록의 끝에 있다
+	started, ended := run.Values[n-2], run.Values[n-1]
 	if !strings.HasPrefix(started, "1970-01-01T") || ended != "" {
 		t.Errorf("시작 = %q, 끝 = %q", started, ended)
 	}

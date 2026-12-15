@@ -18,6 +18,8 @@ bin/ontology types                                   # 객체 종류와 링크
 bin/ontology -d <프로젝트>/.factory/journal.db check  # 스키마의 표와 열이 저널에 있는지
 bin/ontology -d <저널> list run                      # 실행 전부
 bin/ontology -d <저널> list run outcome=escalated    # 사람 확인이 필요해 멈춘 실행
+bin/ontology -d <저널> list run settled=closed       # 올렸지만 병합 없이 닫힌 실행
+bin/ontology -d <저널> list run bug=1 outcome=escalated  # 사람에게 넘어간 결함 일감
 bin/ontology -d <저널> list step name=verify ok=0    # 실패한 검증 단계
 bin/ontology -C ~/projects list run outcome=escalated  # 모든 프로젝트에서 사람 확인이 필요해 멈춘 실행
 bin/ontology -C ~/projects check                       # 모든 프로젝트의 저널이 스키마와 맞는지
