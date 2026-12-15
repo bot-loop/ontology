@@ -1701,3 +1701,90 @@ func TestLoadSchemaRejectsBadDescriptions(t *testing.T) {
 		}
 	}
 }
+
+// 이름 앞에 종류와 .을 붙인 조건은 링크로 이어진 그 종류의 객체에 건다. 링크의 방향은 어느 쪽이어도 된다.
+func TestListFiltersByLinkedObject(t *testing.T) {
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		// 이 객체가 가리키는 쪽
+		{"run", []string{"task.title=다른 일감"}, []string{"3"}},
+		{"check", []string{"task.title=다른 일감"}, []string{"테스트"}},
+		{"step", []string{"run.outcome=published"}, []string{"1", "2"}},
+		// 이 객체를 가리키는 쪽
+		{"task", []string{"run.outcome=escalated"}, []string{"T-1"}},
+		{"task", []string{"check.name=테스트"}, []string{"T-2"}},
+		{"run", []string{"step.ok=0"}, []string{"3"}},
+		{"run", []string{"step.name=agent", "outcome=published"}, []string{"2"}},
+		// 이어진 객체의 시각과 숫자도 같은 규칙으로 견준다
+		{"run", []string{"step.started_at<2000-01-01", "step.attempt>=1"}, []string{"2", "3"}},
+		{"task", []string{"run.outcome=nope"}, nil},
+	} {
+		items, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(items), err)
+		}
+	}
+	if got, want := table(t, "-d", newJournal(t, journalDDL), "count", "run", "outcome", "step.name=agent"), "outcome\tcount\n\t1\npublished\t1\n"; got != want {
+		t.Errorf("count = %q", got)
+	}
+	// 값에 든 .은 링크로 읽지 않는다.
+	if items, err := store.List("run", "url=https://example.test/pull/1"); err != nil || !slices.Equal(keys(items), []string{"2"}) {
+		t.Errorf("값에 .이 든 조건 = %v, 오류 = %v", keys(items), err)
+	}
+}
+
+// 같은 종류에 건 조건은 이어진 객체 하나가 모두 맞아야 한다. 실행 3은 verify가 통과했고 실패한 것은 agent다.
+func TestLinkedConditionsShareOneObject(t *testing.T) {
+	store := open(t, journalDDL+"INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) VALUES (4, 3, 1, 'verify', 1, '', 5100, 5200);")
+	for _, c := range []struct {
+		conditions []string
+		want       []string
+	}{
+		{[]string{"step.name=verify", "step.ok=0"}, nil},
+		{[]string{"step.name=verify", "step.ok=1"}, []string{"2", "3"}},
+		{[]string{"step.name=agent", "step.ok=0"}, []string{"3"}},
+	} {
+		items, err := store.List("run", c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list run %v = %v, 오류 = %v", c.conditions, keys(items), err)
+		}
+	}
+}
+
+// 이어진 객체의 시각 조건은 count가 0을 채울 구간을 바꾸지 않는다.
+func TestLinkedTimeConditionKeepsCountRange(t *testing.T) {
+	path := newJournal(t, weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 published")+
+		"INSERT INTO steps (id, run_id, attempt, name, ok, detail, started_at, ended_at) VALUES (1, 1, 1, 'agent', 1, '', 1000, 2000), (2, 2, 1, 'agent', 1, '', 1000, 2000);")
+	want := table(t, "-d", path, "count", "run", "started_at:week")
+	if want != "started_at:week\tcount\n2026-11-23\t1\n2026-11-30\t0\n2026-12-07\t1\n" {
+		t.Fatalf("링크 조건 없이 = %q", want)
+	}
+	if got := table(t, "-d", path, "count", "run", "started_at:week", "step.started_at<2026-01-01"); got != want {
+		t.Errorf("링크 조건과 함께 = %q", got)
+	}
+}
+
+func TestLinkedConditionErrors(t *testing.T) {
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		typ, condition, want string
+	}{
+		{"task", "step.ok=0", `조건 "step.ok=0": step는 task와 링크로 이어진 종류가 아닙니다 (check, run)`},
+		{"run", "nope.ok=0", `조건 "nope.ok=0": nope는 run와 링크로 이어진 종류가 아닙니다 (context, step, task)`},
+		{"task", "run.step.ok=0", `조건 "run.step.ok=0": 링크는 한 번만 건넙니다`},
+		{"task", "run.nope=1", `조건 "run.nope=1": run의 조건 "nope=1"를 읽을 수 없습니다`},
+		{"run", "task.task_id>=T-1", `조건 "task.task_id>=T-1": task의 조건 "task_id>=T-1": >=는 시각 속성과 숫자 속성()에만 씁니다`},
+	} {
+		if _, err := store.List(c.typ, c.condition); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("list %s %s 오류 = %v", c.typ, c.condition, err)
+		}
+	}
+	// count의 열 자리는 링크를 건너는 이름을 받지 않는다.
+	if _, err := store.Count("task", "run.outcome"); err == nil {
+		t.Error("count의 열에 링크를 건너는 이름을 줬는데 오류가 없음")
+	}
+}
