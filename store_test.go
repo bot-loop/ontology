@@ -347,8 +347,8 @@ func TestListComparesNumbers(t *testing.T) {
 		}
 	}
 	counted, err := store.Count("run", "outcome", "attempts>=1")
-	if err != nil || !slices.Equal(counted, []Tally{{"", 1}, {"escalated", 1}, {"published", 1}}) {
-		t.Errorf("count = %+v, 오류 = %v", counted, err)
+	if err != nil || lines(counted) != "=1 escalated=1 published=1" {
+		t.Errorf("count = %q, 오류 = %v", lines(counted), err)
 	}
 	// 숫자 속성은 정수와만 견준다. 날짜와 날수는 시각 속성의 값이다.
 	for _, bad := range []string{"attempts>=", "attempts>=abc", "attempts>=3.5", "attempts>=3d", "attempts>=2026-12-01", "attempts>=1 OR 1=1",
@@ -464,21 +464,26 @@ func TestCountTalliesObjectsByValue(t *testing.T) {
 	for _, c := range []struct {
 		typ, column string
 		conditions  []string
-		want        []Tally
+		want        string
 	}{
-		{"run", "outcome", nil, []Tally{{"", 1}, {"escalated", 1}, {"published", 1}}},
-		{"run", "task_id", nil, []Tally{{"T-1", 2}, {"T-2", 1}}},
-		{"step", "name", nil, []Tally{{"agent", 2}, {"verify", 1}}},
-		{"step", "name", []string{"ok=0"}, []Tally{{"agent", 1}}},
-		{"run", "settled", []string{"outcome=published"}, []Tally{{"", 1}}},
-		{"run", "outcome", []string{"task_id=없음"}, []Tally{}},
+		{"run", "outcome", nil, "=1 escalated=1 published=1"},
+		{"run", "task_id", nil, "T-1=2 T-2=1"},
+		{"step", "name", nil, "agent=2 verify=1"},
+		{"step", "name", []string{"ok=0"}, "agent=1"},
+		{"run", "settled", []string{"outcome=published"}, "=1"},
+		{"run", "outcome", []string{"task_id=없음"}, ""},
 		// 일감 T-1은 runs에 두 행이지만 객체로는 하나다.
-		{"task", "title", nil, []Tally{{"hello 추가", 1}, {"다른 일감", 1}}},
-		{"task", "task_id", nil, []Tally{{"T-1", 1}, {"T-2", 1}}},
+		{"task", "title", nil, "hello 추가=1 다른 일감=1"},
+		{"task", "task_id", nil, "T-1=1 T-2=1"},
+		// 열을 둘 주면 두 값의 짝마다 센다. 많은 짝부터, 수가 같으면 값의 순서다.
+		{"step", "name,ok", nil, "agent,0=1 agent,1=1 verify,1=1"},
+		{"run", "task_id,outcome", []string{"task_id=T-1"}, "T-1,escalated=1 T-1,published=1"},
+		{"step", "ok,name", nil, "0,agent=1 1,agent=1 1,verify=1"},
+		{"step", "run_id,ok", nil, "2,1=2 3,0=1"},
 	} {
 		got, err := store.Count(c.typ, c.column, c.conditions...)
-		if err != nil || !slices.Equal(got, c.want) {
-			t.Errorf("count %s %s %v = %+v, 오류 = %v", c.typ, c.column, c.conditions, got, err)
+		if err != nil || lines(got) != c.want {
+			t.Errorf("count %s %s %v = %q, 오류 = %v", c.typ, c.column, c.conditions, lines(got), err)
 		}
 	}
 	for _, bad := range [][]string{
@@ -487,11 +492,23 @@ func TestCountTalliesObjectsByValue(t *testing.T) {
 		{"run", "outcome; DROP TABLE runs"},
 		{"run", "COUNT(*)"},
 		{"run", "outcome", "nope=1"},
+		{"run", "outcome,nope"},
+		{"run", "outcome,"},
+		{"run", ",outcome"},
 	} {
 		if _, err := store.Count(bad[0], bad[1], bad[2:]...); err == nil {
 			t.Errorf("count %v인데 오류가 없음", bad)
 		}
 	}
+}
+
+// lines는 count의 줄을 찍히는 순서대로 "값,값=수"로 이어 적는다.
+func lines(c Counted) string {
+	var out []string
+	for _, t := range c.Tallies() {
+		out = append(out, fmt.Sprintf("%s=%d", strings.Join(t.Values, ","), t.Count))
+	}
+	return strings.Join(out, " ")
 }
 
 func TestCountCommandPrintsTable(t *testing.T) {
@@ -507,6 +524,10 @@ func TestCountCommandPrintsTable(t *testing.T) {
 			"project\tname\tcount\nalpha\tagent\t1\nalpha\tverify\t1\nbeta\tagent\t1\nbeta\tverify\t1\n"},
 		{[]string{"-C", root, "count", "run", "outcome", "started_at>=1970-01-01T00:00:03Z"},
 			"project\toutcome\tcount\nalpha\t\t1\nalpha\tpublished\t1\nbeta\t\t1\nbeta\tpublished\t1\n"},
+		{[]string{"-d", one, "count", "step", "name,ok"}, "name\tok\tcount\nagent\t0\t1\nagent\t1\t1\nverify\t1\t1\n"},
+		{[]string{"-C", root, "-sum", "count", "step", "name,ok", "ok=1"}, "name\tok\tcount\nagent\t1\t2\nverify\t1\t2\n"},
+		{[]string{"-json", "-d", one, "count", "step", "name,ok", "ok=0"},
+			"[\n  {\n    \"values\": [\n      \"agent\",\n      \"0\"\n    ],\n    \"count\": 1\n  }\n]\n"},
 	} {
 		var out bytes.Buffer
 		if err := run(c.args, &out, testNow); err != nil || out.String() != c.want {
@@ -682,5 +703,176 @@ func TestSettledAtIsEmptyUntilSettled(t *testing.T) {
 	got, err := store.List("run", "settled_at>=1970-01-01T00:00:04Z")
 	if err != nil || len(got) != 1 || got[0].Key != "2" {
 		t.Fatalf("got = %+v, 오류 = %v", got, err)
+	}
+}
+
+// weeksDDL은 실행의 시작을 testNow(12월 9일 수요일) 앞의 여러 주에 흩어 놓는다. 시각은 이 기계의 시간대로 적는다.
+func weeksDDL(runs ...string) string {
+	ddl := journalDDL + "DELETE FROM steps; DELETE FROM runs;\n"
+	for i, r := range runs {
+		started, outcome, _ := strings.Cut(r, " ")
+		at, err := time.ParseInLocation("2006-01-02T15:04", started, time.Local)
+		if err != nil {
+			panic(err)
+		}
+		ended := fmt.Sprint(at.Add(time.Minute).UnixMilli())
+		if outcome == "" {
+			ended = "NULL" // 결과가 없는 실행은 아직 돌고 있다
+		}
+		ddl += fmt.Sprintf("INSERT INTO runs (id, task_id, title, started_at, ended_at, outcome) VALUES (%d, 'T-%d', '가', %d, %s, '%s');\n",
+			i+1, i+1, at.UnixMilli(), ended, outcome)
+	}
+	return ddl
+}
+
+// table은 명령을 돌려 찍힌 표를 돌려준다.
+func table(t *testing.T, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := run(args, &out, testNow); err != nil {
+		t.Fatalf("%v: %v", args, err)
+	}
+	return out.String()
+}
+
+func TestCountGroupsByWeekAndDay(t *testing.T) {
+	one := newJournal(t, weeksDDL(
+		"2026-10-20T10:00 published",
+		"2026-11-15T23:59 published", // 일요일의 끝은 11월 9일 주
+		"2026-11-16T00:00 escalated", // 월요일의 처음은 11월 16일 주
+		"2026-11-18T10:00 published",
+		"2026-12-01T10:00 escalated",
+		"2026-12-07T09:00 published",
+		"2026-12-09T10:00 ", // 결과 없이 돌고 있는 실행. ended_at이 비어 있다
+	))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		// 28일 전은 11월 11일 수요일이다. 그날이 든 주부터 지금이 든 주까지, 실행이 없는 11월 23일 주도 0으로 나온다.
+		{[]string{"run", "started_at:week", "started_at>=28d"},
+			"started_at:week\tcount\n2026-11-09\t1\n2026-11-16\t2\n2026-11-23\t0\n2026-11-30\t1\n2026-12-07\t2\n"},
+		// 다른 열과 함께 주면 결과에 나온 그 열의 값마다 주를 채운다. 주의 순서, 그 안에서 값의 순서다.
+		{[]string{"run", "started_at:week,outcome", "started_at>=2026-11-16", "started_at<=2026-12-06"},
+			"started_at:week\toutcome\tcount\n2026-11-16\tescalated\t1\n2026-11-16\tpublished\t1\n2026-11-23\tescalated\t0\n2026-11-23\tpublished\t0\n" +
+				"2026-11-30\tescalated\t1\n2026-11-30\tpublished\t0\n"},
+		{[]string{"run", "outcome,started_at:week", "outcome=published", "started_at>=2026-11-30"},
+			"outcome\tstarted_at:week\tcount\npublished\t2026-11-30\t0\npublished\t2026-12-07\t1\n"},
+		// 시작을 정한 조건이 없으면 실행이 있는 첫 주부터, 끝을 정한 조건이 없으면 지금이 든 주까지다.
+		{[]string{"run", "started_at:week", "outcome=escalated"},
+			"started_at:week\tcount\n2026-11-16\t1\n2026-11-23\t0\n2026-11-30\t1\n2026-12-07\t0\n"},
+		{[]string{"run", "started_at:week", "started_at<2026-11-09"},
+			"started_at:week\tcount\n2026-10-19\t1\n2026-10-26\t0\n2026-11-02\t0\n"},
+		{[]string{"run", "started_at:week", "started_at>2026-11-22", "started_at<=2026-11-29"}, "started_at:week\tcount\n2026-11-23\t0\n"},
+		// 다른 열의 값을 알 수 없으면 채울 줄이 없다.
+		{[]string{"run", "started_at:week,outcome", "started_at>2026-11-22", "started_at<=2026-11-29"}, "started_at:week\toutcome\tcount\n"},
+		{[]string{"run", "started_at:week", "outcome=없음"}, "started_at:week\tcount\n"},
+		{[]string{"run", "started_at:day", "started_at>=2026-11-15", "started_at<=2026-11-18"},
+			"started_at:day\tcount\n2026-11-15\t1\n2026-11-16\t1\n2026-11-17\t0\n2026-11-18\t1\n"},
+		// 빈 시각은 빈 칸 한 줄로 세고 어느 주에도 넣지 않는다. 다른 속성에 건 시각 조건은 채울 구간을 정하지 않는다.
+		{[]string{"run", "ended_at:week", "started_at>=2026-11-30"}, "ended_at:week\tcount\n\t1\n2026-11-30\t1\n2026-12-07\t1\n"},
+		{[]string{"run", "ended_at:week,outcome", "started_at>=2026-12-07"}, "ended_at:week\toutcome\tcount\n\t\t1\n2026-12-07\tpublished\t1\n"},
+		// 단위를 적지 않은 시각 속성은 전처럼 찍히는 값 그대로 센다.
+		{[]string{"run", "started_at", "started_at>=2026-12-08"},
+			"started_at\tcount\n" + time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local).Format(time.RFC3339) + "\t1\n"},
+	} {
+		if got := table(t, append([]string{"-d", one, "count"}, c.args...)...); got != c.want {
+			t.Errorf("count %v = %q", c.args, got)
+		}
+	}
+
+	// 묶어 센 수의 합은 같은 조건의 list가 보여 주는 객체 수와 같다.
+	var listed []objectJSON
+	runJSON(t, &listed, "-d", one, "list", "run", "started_at>=28d")
+	var counted []talliesJSON
+	runJSON(t, &counted, "-d", one, "count", "run", "started_at:week,outcome", "started_at>=28d")
+	total := 0
+	for _, row := range counted {
+		total += row.Count
+	}
+	if total != len(listed) || len(counted) != 15 || !slices.Equal(counted[0].Values, []string{"2026-11-09", ""}) {
+		t.Errorf("합 = %d, list = %d줄, count = %+v", total, len(listed), counted)
+	}
+
+	for _, bad := range [][]string{
+		{"run", "outcome:week"},
+		{"run", "attempts:day"},
+		{"run", "started_at:month"},
+		{"run", "started_at:"},
+		{"run", "started_at:week:day"},
+		{"run", "started_at:week,ended_at:day"},
+		{"run", "nope:week"},
+		{"task", "title:week"},
+	} {
+		var out bytes.Buffer
+		if err := run(append([]string{"-json", "-d", one, "count"}, bad...), &out, testNow); err == nil || out.Len() != 0 {
+			t.Errorf("count %v = %q, 오류 = %v", bad, out.String(), err)
+		}
+	}
+}
+
+// -C는 프로젝트마다 따로 채우고, -sum은 합친 뒤에 채운다.
+func TestCountGroupsAcrossProjects(t *testing.T) {
+	root := newProjects(t)
+	for name, ddl := range map[string]string{
+		"alpha": weeksDDL("2026-11-24T10:00 published", "2026-12-08T10:00 published"),
+		"beta":  weeksDDL("2026-11-17T10:00 escalated", "2026-12-08T10:00 escalated"),
+	} {
+		if err := os.Rename(newJournal(t, ddl), filepath.Join(root, name, ".factory", "journal.db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summed := "started_at:week\toutcome\tcount\n2026-11-16\tescalated\t1\n2026-11-16\tpublished\t0\n2026-11-23\tescalated\t0\n2026-11-23\tpublished\t1\n" +
+		"2026-11-30\tescalated\t0\n2026-11-30\tpublished\t0\n2026-12-07\tescalated\t1\n2026-12-07\tpublished\t1\n"
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-C", root, "count", "run", "started_at:week,outcome", "started_at>=2026-11-16"},
+			"project\tstarted_at:week\toutcome\tcount\n" +
+				"alpha\t2026-11-16\tpublished\t0\nalpha\t2026-11-23\tpublished\t1\nalpha\t2026-11-30\tpublished\t0\nalpha\t2026-12-07\tpublished\t1\n" +
+				"beta\t2026-11-16\tescalated\t1\nbeta\t2026-11-23\tescalated\t0\nbeta\t2026-11-30\tescalated\t0\nbeta\t2026-12-07\tescalated\t1\n"},
+		// 조건이 시작을 정하지 않으면 프로젝트마다 자기 첫 주부터다.
+		{[]string{"-C", root, "count", "run", "started_at:week"},
+			"project\tstarted_at:week\tcount\nalpha\t2026-11-23\t1\nalpha\t2026-11-30\t0\nalpha\t2026-12-07\t1\n" +
+				"beta\t2026-11-16\t1\nbeta\t2026-11-23\t0\nbeta\t2026-11-30\t0\nbeta\t2026-12-07\t1\n"},
+		// 합치면 모든 프로젝트에서 가장 앞선 주부터, 어느 프로젝트에든 나온 값마다 채운다.
+		{[]string{"-C", root, "-sum", "count", "run", "started_at:week,outcome", "started_at>=2026-11-16"}, summed},
+		{[]string{"-C", root, "-sum", "count", "run", "started_at:week,outcome"}, summed},
+		{[]string{"-C", root, "-sum", "count", "run", "started_at:week", "started_at>=2026-11-30"}, "started_at:week\tcount\n2026-11-30\t0\n2026-12-07\t2\n"},
+		{[]string{"-json", "-C", root, "-sum", "count", "run", "started_at:week", "started_at>=2026-11-30"},
+			"[\n  {\n    \"value\": \"2026-11-30\",\n    \"count\": 0\n  },\n  {\n    \"value\": \"2026-12-07\",\n    \"count\": 2\n  }\n]\n"},
+		{[]string{"-json", "-C", root, "count", "run", "started_at:day,outcome", "started_at>=2026-12-08", "started_at<=2026-12-08"},
+			"[\n  {\n    \"project\": \"alpha\",\n    \"values\": [\n      \"2026-12-08\",\n      \"published\"\n    ],\n    \"count\": 1\n  },\n" +
+				"  {\n    \"project\": \"beta\",\n    \"values\": [\n      \"2026-12-08\",\n      \"escalated\"\n    ],\n    \"count\": 1\n  }\n]\n"},
+	} {
+		if got := table(t, c.args...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+}
+
+// 날과 주는 달력의 날짜로 가른다. 서머타임이 바뀌는 날은 하루가 23시간이나 25시간이다 (TZ=America/Los_Angeles에서 2026년 3월 8일과 11월 1일).
+func TestCountGroupsByCalendarDate(t *testing.T) {
+	one := newJournal(t, weeksDDL("2026-03-08T00:30 published", "2026-03-08T23:30 published", "2026-03-09T00:30 published",
+		"2026-10-31T12:00 published", "2026-11-01T00:30 published", "2026-11-01T23:30 published", "2026-11-02T00:30 published"))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"started_at:day", "started_at>=2026-03-07", "started_at<=2026-03-10"},
+			"started_at:day\tcount\n2026-03-07\t0\n2026-03-08\t2\n2026-03-09\t1\n2026-03-10\t0\n"},
+		{[]string{"started_at:day", "started_at>=2026-10-31", "started_at<=2026-11-03"},
+			"started_at:day\tcount\n2026-10-31\t1\n2026-11-01\t2\n2026-11-02\t1\n2026-11-03\t0\n"},
+		{[]string{"started_at:week", "started_at>=2026-03-01", "started_at<=2026-03-15"},
+			"started_at:week\tcount\n2026-02-23\t0\n2026-03-02\t2\n2026-03-09\t1\n"},
+		{[]string{"started_at:week", "started_at>=2026-10-26", "started_at<=2026-11-08"}, "started_at:week\tcount\n2026-10-26\t3\n2026-11-02\t1\n"},
+	} {
+		if got := table(t, append([]string{"-d", one, "count", "run"}, c.args...)...); got != c.want {
+			t.Errorf("count run %v = %q", c.args, got)
+		}
 	}
 }
