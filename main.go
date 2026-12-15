@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
+const usage = `사용법: ontology [-s schema.yaml] [-json] [-wide | -share] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
   types                             객체 종류와 링크 (저널 없이도 된다)
   list <종류> [조건 ...]            그 종류의 객체. 조건을 주면 모두 맞는 것만
@@ -34,6 +34,9 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
 -C를 주면 그 폴더 바로 아래 폴더들의 .factory/journal.db를 모두 읽고, 어느 프로젝트의 것인지 함께 보여 준다. count는 프로젝트별로 센다.
 -C에 -sum을 더하면 count가 프로젝트별 수를 값별로 더해 -d의 count와 같은 모양으로 낸다.
 -wide를 주면 열을 둘 이상 준 count가 마지막 열의 값을 칸으로 펼쳐, 나머지 열의 값마다 한 줄로 낸다. 'started_at:week,outcome'이면 주마다 한 줄에 결과별 수다.
+-share를 주면 -wide처럼 펼친 줄마다 합(total)과, 칸마다 그 합에 대한 백분율을 낸다. 분모는 조건이 정한다.
+  -share count run started_at:week,settled outcome=published 'settled!='  주마다 결말이 난 검토 요청 가운데 병합(merged)된 비율
+  -share count step started_at:week,ok name=verify attempt=1         주마다 첫 시도 검증의 통과(1) 비율
 -json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다.`
 
 // objectJSON은 -json으로 내는 객체 하나다. Links는 show만 채운다.
@@ -112,6 +115,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	asJSON := fs.Bool("json", false, "list, show, count의 결과를 JSON 배열로")
 	sum := fs.Bool("sum", false, "-C의 count에서 프로젝트별 수를 값별로 더한다")
 	wide := fs.Bool("wide", false, "count에서 마지막 열의 값을 칸으로 펼친다")
+	share := fs.Bool("share", false, "count에서 마지막 열의 값을 칸으로 펼치고 줄의 합과 그에 대한 백분율을 낸다")
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -128,6 +132,9 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if *wide && (fs.Arg(0) != "count" || *asJSON || !strings.Contains(fs.Arg(2), ",")) {
 		return errors.New("-wide는 열을 둘 이상 준 count의 표에만 씁니다 (-json과 함께 쓰지 않습니다)")
+	}
+	if *share && (fs.Arg(0) != "count" || *asJSON || *wide || !strings.Contains(fs.Arg(2), ",")) {
+		return errors.New("-share는 열을 둘 이상 준 count의 표에만 씁니다 (-json, -wide와 함께 쓰지 않습니다)")
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -200,7 +207,8 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		if *all != "" && !*sum {
 			lead = "project\t"
 		}
-		if !*asJSON && !*wide {
+		spreads := *wide || *share
+		if !*asJSON && !spreads {
 			fmt.Fprintln(out, lead+strings.Join(columns, "\t")+"\tcount")
 		}
 		rows := []any{}
@@ -211,7 +219,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		}
 		var spreading []counts
 		emit := func(j journal, counted Counted) {
-			if *wide {
+			if spreads {
 				spreading = append(spreading, counts{j, counted.Tallies()})
 				return
 			}
@@ -251,7 +259,7 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 		if *asJSON {
 			return writeJSON(out, rows)
 		}
-		if *wide {
+		if spreads {
 			var heads []string
 			for _, c := range spreading {
 				for _, t := range c.tallies {
@@ -260,9 +268,14 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 			}
 			slices.Sort(heads)
 			heads = slices.Compact(heads)
-			fmt.Fprintln(out, lead+strings.Join(slices.Concat(columns[:len(columns)-1], oneLine(heads)), "\t"))
+			lay, total := spread, []string{}
+			if *share {
+				// 합은 나머지 열 바로 뒤, 값의 칸보다 앞이라서 값이 total이라는 글자여도 자리로 구별된다.
+				lay, total = shares, []string{"total"}
+			}
+			fmt.Fprintln(out, lead+strings.Join(slices.Concat(columns[:len(columns)-1], total, oneLine(heads)), "\t"))
 			for _, c := range spreading {
-				for _, line := range spread(c.tallies, heads) {
+				for _, line := range lay(c.tallies, heads) {
 					fmt.Fprintln(out, prefix(c.j)+strings.Join(oneLine(line), "\t"))
 				}
 			}

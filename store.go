@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -453,18 +454,53 @@ func (c Counted) Tallies() []Tally {
 	return merge(out)
 }
 
-// spread는 마지막 값을 뺀 나머지 값이 같은 줄들을 한 줄로 모으고, 그 뒤에 heads의 값마다 그 수를 칸으로 늘어놓는다.
+// spreadCounts는 마지막 값을 뺀 나머지 값이 같은 줄들을 한 줄로 모으고, 줄마다 heads의 값별 수를 늘어놓는다.
 // 짝이 없는 칸은 0이다. heads에는 tallies의 마지막 값이 모두 들어 있어야 한다. 줄은 나머지 값의 순서다.
-func spread(tallies []Tally, heads []string) [][]string {
+func spreadCounts(tallies []Tally, heads []string) (rests [][]string, counts [][]int) {
 	rest := func(t Tally) []string { return t.Values[:len(t.Values)-1] }
 	sorted := slices.Clone(tallies)
 	slices.SortStableFunc(sorted, func(a, b Tally) int { return slices.Compare(rest(a), rest(b)) })
-	var lines [][]string
 	for i, t := range sorted {
 		if i == 0 || !slices.Equal(rest(sorted[i-1]), rest(t)) {
-			lines = append(lines, slices.Concat(rest(t), slices.Repeat([]string{"0"}, len(heads))))
+			rests = append(rests, rest(t))
+			counts = append(counts, make([]int, len(heads)))
 		}
-		lines[len(lines)-1][len(rest(t))+slices.Index(heads, t.Values[len(t.Values)-1])] = strconv.Itoa(t.Count)
+		counts[len(counts)-1][slices.Index(heads, t.Values[len(t.Values)-1])] = t.Count
+	}
+	return rests, counts
+}
+
+// spread는 spreadCounts의 줄마다 나머지 값 뒤에 수를 칸으로 늘어놓는다.
+func spread(tallies []Tally, heads []string) [][]string {
+	rests, counts := spreadCounts(tallies, heads)
+	lines := make([][]string, len(rests))
+	for i, rest := range rests {
+		lines[i] = slices.Clone(rest)
+		for _, n := range counts[i] {
+			lines[i] = append(lines[i], strconv.Itoa(n))
+		}
+	}
+	return lines
+}
+
+// shares는 spreadCounts의 줄마다 나머지 값 뒤에 그 줄의 합을, 그 뒤에 칸마다 합에 대한 백분율을 정수로 반올림해 늘어놓는다.
+// 합이 0인 줄의 백분율 칸은 빈 칸이다. 반올림 때문에 한 줄의 백분율을 더해도 100이 아닐 수 있다.
+func shares(tallies []Tally, heads []string) [][]string {
+	rests, counts := spreadCounts(tallies, heads)
+	lines := make([][]string, len(rests))
+	for i, rest := range rests {
+		total := 0
+		for _, n := range counts[i] {
+			total += n
+		}
+		lines[i] = append(slices.Clone(rest), strconv.Itoa(total))
+		for _, n := range counts[i] {
+			cell := ""
+			if total > 0 {
+				cell = strconv.Itoa(int(math.Round(100*float64(n)/float64(total)))) + "%"
+			}
+			lines[i] = append(lines[i], cell)
+		}
 	}
 	return lines
 }
