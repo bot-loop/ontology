@@ -877,7 +877,10 @@ func TestCountGroupsByWeekAndDay(t *testing.T) {
 	for _, bad := range [][]string{
 		{"run", "outcome:week"},
 		{"run", "attempts:day"},
-		{"run", "started_at:month"},
+		{"run", "started_at:year"},
+		{"run", "started_at:months"},
+		{"run", "outcome:month"},
+		{"run", "started_at:month,ended_at:day"},
 		{"run", "started_at:"},
 		{"run", "started_at:week:day"},
 		{"run", "started_at:week,ended_at:day"},
@@ -953,5 +956,72 @@ func TestCountGroupsByCalendarDate(t *testing.T) {
 		if got := table(t, append([]string{"-d", one, "count", "run"}, c.args...)...); got != c.want {
 			t.Errorf("count run %v = %q", c.args, got)
 		}
+	}
+}
+
+// 달은 길이가 달라도 1일에서 다음 1일까지다. 찍는 값은 그 달 1일의 날짜다.
+func TestCountGroupsByMonth(t *testing.T) {
+	one := newJournal(t, weeksDDL(
+		"2025-12-31T23:59 published",
+		"2026-01-01T00:00 published",
+		"2026-01-31T23:59 escalated",
+		"2026-02-28T23:59 published",
+		"2026-03-01T00:00 published",
+		"2026-04-30T23:59 escalated",
+		"2026-06-01T00:00 published",
+		"2026-12-09T10:00 ", // 결과 없이 돌고 있는 실행
+	))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		// 실행이 없는 5월도 0으로 나온다. 조건의 가운데 날짜는 그 날이 든 달부터 채운다.
+		{[]string{"count", "run", "started_at:month", "started_at>=2025-12-15", "started_at<=2026-06-30"},
+			"started_at:month\tcount\n2025-12-01\t1\n2026-01-01\t2\n2026-02-01\t1\n2026-03-01\t1\n2026-04-01\t1\n2026-05-01\t0\n2026-06-01\t1\n"},
+		{[]string{"count", "run", "started_at:month", "started_at>=2026-02-01", "started_at<2026-03-01"}, "started_at:month\tcount\n2026-02-01\t1\n"},
+		// 끝을 정한 조건이 없으면 지금(12월 9일)이 든 달까지다.
+		{[]string{"count", "run", "started_at:month", "started_at>=2026-09-01"},
+			"started_at:month\tcount\n2026-09-01\t0\n2026-10-01\t0\n2026-11-01\t0\n2026-12-01\t1\n"},
+		{[]string{"count", "run", "started_at:month,outcome", "started_at>=2026-01-01", "started_at<=2026-03-31"},
+			"started_at:month\toutcome\tcount\n2026-01-01\tescalated\t1\n2026-01-01\tpublished\t1\n2026-02-01\tescalated\t0\n2026-02-01\tpublished\t1\n" +
+				"2026-03-01\tescalated\t0\n2026-03-01\tpublished\t1\n"},
+		// 빈 시각은 빈 칸 한 줄이다. 다른 속성에 건 조건은 구간을 정하지 않아 ended_at의 첫 달부터 지금이 든 달까지다.
+		{[]string{"count", "run", "ended_at:month", "started_at>=2026-10-01"}, "ended_at:month\tcount\n\t1\n"},
+		{[]string{"count", "run", "ended_at:month", "started_at>=2026-06-01", "ended_at<=2026-07-31"}, "ended_at:month\tcount\n2026-06-01\t1\n2026-07-01\t0\n"},
+		// 주의 수와 함께 쓰면 그 월요일(11월 9일)이 든 달부터다.
+		{[]string{"count", "run", "started_at:month", "started_at>=4w"}, "started_at:month\tcount\n2026-11-01\t0\n2026-12-01\t1\n"},
+		// 찍힌 값을 조건에 그대로 쓰면 그 달의 객체가 나온다.
+		{[]string{"count", "run", "outcome", "started_at>=2026-01-01", "started_at<2026-02-01"}, "outcome\tcount\nescalated\t1\npublished\t1\n"},
+	} {
+		if got := table(t, append([]string{"-d", one}, c.args...)...); got != c.want {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+
+	// 조건 없이 세면 첫 달부터 지금이 든 달까지 열세 줄이고 수의 합은 실행의 수다.
+	var counted []tallyJSON
+	runJSON(t, &counted, "-d", one, "count", "run", "started_at:month")
+	total := 0
+	for _, row := range counted {
+		total += row.Count
+	}
+	if len(counted) != 13 || counted[0].Value != "2025-12-01" || counted[12].Value != "2026-12-01" || total != 8 {
+		t.Errorf("달마다 = %+v", counted)
+	}
+
+	// -sum은 프로젝트를 합친 뒤에 달을 채운다.
+	root := newProjects(t)
+	for name, ddl := range map[string]string{
+		"alpha": weeksDDL("2026-10-31T23:59 published"),
+		"beta":  weeksDDL("2026-08-01T00:00 escalated", "2026-12-01T00:00 escalated"),
+	} {
+		if err := os.Rename(newJournal(t, ddl), filepath.Join(root, name, ".factory", "journal.db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "started_at:month\tcount\n2026-08-01\t1\n2026-09-01\t0\n2026-10-01\t1\n2026-11-01\t0\n2026-12-01\t1\n"
+	if got := table(t, "-C", root, "-sum", "count", "run", "started_at:month"); got != want {
+		t.Errorf("-sum = %q", got)
 	}
 }
