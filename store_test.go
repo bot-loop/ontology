@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // software-factory의 internal/journal/journal.go에 있는 표 정의와 같아야 한다.
@@ -166,6 +168,88 @@ func TestListFiltersByConditions(t *testing.T) {
 	}
 }
 
+func keys(items []Instance) []string {
+	var out []string
+	for _, in := range items {
+		out = append(out, in.Key)
+	}
+	return out
+}
+
+func TestListComparesTimes(t *testing.T) {
+	store := open(t, journalDDL)
+
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		// 실행은 1000, 3000, 5000ms에 시작했다.
+		{"run", []string{"started_at>=1970-01-01T00:00:03Z"}, []string{"2", "3"}},
+		{"run", []string{"started_at>1970-01-01T00:00:03Z"}, []string{"3"}},
+		{"run", []string{"started_at<1970-01-01T00:00:03Z"}, []string{"1"}},
+		{"run", []string{"started_at<=1970-01-01T00:00:03Z"}, []string{"1", "2"}},
+		{"run", []string{"started_at>=1970-01-01T09:00:03+09:00", "started_at<=1970-01-01T09:00:03+09:00"}, []string{"2"}},
+		// 단계 2는 3100ms에 시작했다. 초까지 적은 값은 그 1초를 통째로 가리킨다.
+		{"step", []string{"started_at<=1970-01-01T00:00:03Z"}, []string{"1", "2"}},
+		{"step", []string{"started_at>1970-01-01T00:00:03Z"}, []string{"3"}},
+		// 끝나지 않은 실행 3은 ended_at이 비어 어느 쪽 비교에도 맞지 않는다.
+		{"run", []string{"ended_at>=1970-01-01T00:00:00Z"}, []string{"1", "2"}},
+		{"run", []string{"ended_at<1970-01-02T00:00:00Z"}, []string{"1", "2"}},
+		{"step", []string{"started_at>=1970-01-01T00:00:03Z", "ok=1"}, []string{"1", "2"}},
+	} {
+		got, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(got), err)
+		}
+	}
+	// 시각이 아닌 속성은 견주지 않는다. 값이 SQL로 읽히는 일도 없다.
+	for _, bad := range []string{"nope>=1", "attempts>=1", "task_id<T-2", "started_at>=어제", "started_at>=2026-13-01", "started_at>=",
+		"started_at<1 OR 1=1", "started_at>=2026-12-01; DROP TABLE runs", ">=1"} {
+		if _, err := store.List("run", bad); err == nil {
+			t.Errorf("조건 %q인데 오류가 없음", bad)
+		}
+	}
+}
+
+func TestListComparesTimesInLocalZone(t *testing.T) {
+	at := func(day, hour, minute int) int64 {
+		return time.Date(2026, 12, day, hour, minute, 30, 0, time.Local).UnixMilli()
+	}
+	store := open(t, journalDDL+fmt.Sprintf(`DELETE FROM steps; DELETE FROM runs;
+		INSERT INTO runs (id, task_id, title, started_at) VALUES (1, 'T-1', '가', %d), (2, 'T-1', '가', %d), (3, 'T-1', '가', %d), (4, 'T-1', '가', %d);`,
+		at(6, 23, 59), at(7, 0, 0), at(7, 9, 0), at(8, 0, 0)))
+
+	shown, _, err := store.Show("run", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := shown.value(store.schema.Objects["run"], "started_at")
+
+	for _, c := range []struct {
+		conditions []string
+		want       []string
+	}{
+		{[]string{"started_at>=2026-12-07"}, []string{"2", "3", "4"}},
+		{[]string{"started_at>2026-12-07"}, []string{"4"}},
+		{[]string{"started_at<=2026-12-07"}, []string{"1", "2", "3"}},
+		{[]string{"started_at<2026-12-07"}, []string{"1"}},
+		{[]string{"started_at>=2026-12-07", "started_at<=2026-12-07"}, []string{"2", "3"}},
+		{[]string{"started_at>=2026-12-07T09:00"}, []string{"3", "4"}},
+		{[]string{"started_at<=2026-12-07T09:00"}, []string{"1", "2", "3"}},
+		{[]string{"started_at>2026-12-07T09:00"}, []string{"4"}},
+		{[]string{"started_at<=2026-12-07T09:00:29"}, []string{"1", "2"}},
+		{[]string{"started_at<=2026-12-07T09:00:30"}, []string{"1", "2", "3"}},
+		// 표에 찍힌 값을 그대로 조건에 쓰면 그 객체가 잡힌다.
+		{[]string{"started_at>=" + printed, "started_at<=" + printed}, []string{"3"}},
+	} {
+		got, err := store.List("run", c.conditions...)
+		if err != nil || !slices.Equal(keys(got), c.want) {
+			t.Errorf("list run %v = %v, 오류 = %v", c.conditions, keys(got), err)
+		}
+	}
+}
+
 // newProjects는 저널이 든 프로젝트 alpha, beta와 저널이 없는 폴더 하나를 만들고 그 위 폴더를 돌려준다.
 func newProjects(t *testing.T) string {
 	t.Helper()
@@ -250,6 +334,8 @@ func TestCountCommandPrintsTable(t *testing.T) {
 		{[]string{"-d", one, "count", "step", "name"}, "name\tcount\nagent\t2\nverify\t1\n"},
 		{[]string{"-C", root, "count", "step", "name", "ok=1"},
 			"project\tname\tcount\nalpha\tagent\t1\nalpha\tverify\t1\nbeta\tagent\t1\nbeta\tverify\t1\n"},
+		{[]string{"-C", root, "count", "run", "outcome", "started_at>=1970-01-01T00:00:03Z"},
+			"project\toutcome\tcount\nalpha\t\t1\nalpha\tpublished\t1\nbeta\t\t1\nbeta\tpublished\t1\n"},
 	} {
 		var out bytes.Buffer
 		if err := run(c.args, &out); err != nil || out.String() != c.want {
