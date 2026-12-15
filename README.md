@@ -49,6 +49,10 @@ bin/ontology -C ~/projects list run outcome=escalated 'started_at>=2026-12-01' '
 bin/ontology -C ~/projects count run outcome 'started_at>=7d'            # 지난 7일에 시작한 실행을 결과별로
 bin/ontology -C ~/projects list run outcome=escalated 'started_at>=7d'   # 지난 7일에 어느 레포에서 무엇이 멈췄나
 bin/ontology -C ~/projects list run outcome=published settled= 'ended_at<3d'  # 올린 지 3일이 넘었고 결말이 나지 않은 실행
+bin/ontology -C ~/projects list run settled=merged merged_head=same  # 사람 손이 닿지 않고 병합된 실행
+bin/ontology -C ~/projects -sum count run merged_head settled=merged  # 병합된 실행을 사람 손이 닿았는지로 나눠서
+bin/ontology -C ~/projects -sum -stat cost_micros count step name   # 단계 이름별 비용(미국 달러 × 1,000,000)
+bin/ontology -C ~/projects -sum -stat cost_micros count run settled_at:month settled=merged  # 달마다 병합된 실행의 비용
 bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 일감의 실행들
 bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들
 ```
@@ -172,7 +176,7 @@ started_at:week	count	min	median	max	total
 
 (2026-12-10 목요일에 돌린 것)
 
-- 받는 속성은 스키마의 `numbers`에 든 것이다. 지금은 실행의 `attempts`와 단계의 `attempt`이고 다른 이름은 오류로 끝난다.
+- 받는 속성은 스키마의 `numbers`에 든 것이다. 지금은 실행의 `attempts`, `cost_micros`와 단계의 `attempt`, `cost_micros`, `turns`이고 다른 이름은 오류로 끝난다.
 - 값이 짝수 개면 중앙값은 가운데 둘의 평균이다. 넷 모두 소수 첫째 자리까지 반올림하고 끝의 `.0`은 뗀다(`2`, `1.5`). 평균은 `total`을 `count`로 나눠 얻는다.
 - `count`는 전과 같이 객체의 수다. 값이 빈 객체는 네 칸의 계산에서만 빠진다. 객체가 없는 묶음은 `count`가 0이고 네 칸은 빈 칸이다.
 - `-C -sum`은 모든 프로젝트의 값을 모은 뒤에 요약한다. 프로젝트별 중앙값의 중앙값과 다르다.
@@ -274,6 +278,29 @@ $ bin/ontology -json -d <저널> show run 3
 
 저널은 읽기 전용으로 연다. software-factory가 돌고 있어도 열 수 있다.
 
+### 사람 손 병합과 비용
+
+software-factory가 저널에 적는 다섯 열을 속성으로 읽는다.
+
+- 실행의 `merged_head`: 병합된 검토 요청이 마지막으로 올린 커밋 그대로 병합됐으면 `same`, 사람 커밋이 더해진 뒤 병합됐으면 `changed`. 모르면 빈 값이다. 이 열이 생기기 전의 행과 병합되지 않은 실행이 여기에 든다. 글자 속성이라 `=`와 `!=`로만 고른다.
+- 실행의 `pushed_sha`: 그 실행이 올린 커밋. `merged_head`를 정할 때 병합 시점의 head와 견주는 값이다.
+- 단계와 실행의 `cost_micros`: 비용을 미국 달러 × 1,000,000의 정수로 적은 것. 실행의 값은 그 실행의 단계 비용 합이다. 단계의 `turns`는 에이전트가 쓴 턴 수다. 셋 모두 숫자 속성이라 크기 조건과 `-stat`에 쓴다. 적기 전의 행은 0이다.
+
+```
+$ bin/ontology -C ~/projects -sum count run merged_head settled=merged
+merged_head	count
+same	2
+changed	1
+$ bin/ontology -C ~/projects -sum -stat cost_micros count step name name=agent
+name	count	min	median	max	total
+agent	12	0	650000	900000	5600000
+```
+
+(2026-12-10에 돌린 것. 결말, `merged_head`, 비용은 저널에 직접 적어 넣은 값이다)
+
+- 이 열들이 없는 저널(software-factory가 열을 더하기 전에 만든 것)에서는 실행과 단계의 `check`와 조회가 `no such column`으로 끝난다. 새 software-factory로 `poll`이나 `stats`를 한 번 돌리면 열이 생긴다.
+- 비용이 0인 단계(에이전트를 부르지 않는 단계, 열을 더하기 전의 행)도 `count`와 중앙값에 든다. 에이전트 단계만 보려면 `name=agent`로 거른다.
+
 ## 한 주에 한 번 보는 것
 
 여러 저장소를 혼자 볼 때 한 주에 한 번 아래 여덟을 차례로 붙여 넣는다. 지표마다 표 하나가 나온다. 기간은 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
@@ -321,8 +348,6 @@ settled_at:week	total	closed	merged
 
 ### 아직 볼 수 없는 것
 
-- 사람 손이 닿지 않고 병합된 비율. 검토 요청에 사람 커밋이 들어갔는지를 저널이 적지 않는다.
-- 병합된 검토 요청당 비용. 실행마다 쓴 토큰과 비용을 저널이 적지 않는다.
 - 병합 뒤 되돌림. 병합 뒤의 일은 저널에 적히지 않아 이 도구로 볼 수 없다.
 
 ## 스키마
@@ -380,4 +405,5 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 - `settled_at`은 software-factory의 요약 알림(그쪽 PR #21)이 들어간 빌드로 확인했다: 그 전 빌드가 만든 저널에서는 `check`가 열이 없다는 오류로 끝나고, 새 빌드로 저널을 한 번 연 뒤에는 통과한다. 결말이 나지 않은 실행은 빈 칸이고 `'settled_at>=7d'`에 잡히지 않았다. 병합 결말과 시각은 저널에 직접 적어 넣고 조회했다(실제로 병합된 GitHub PR의 저널은 아니다).
 - `reminded_at`은 software-factory의 검토 대기 알림(그쪽 PR #13)이 들어간 빌드로 `poll`을 돌려 확인했다: 그 전 빌드가 만든 저널에서는 `check`와 실행 조회가 열이 없다는 오류로 끝나고, 새 빌드로 `poll`을 한 번 돌린 뒤에는 통과한다. 알리기 전에는 빈 칸, 알린 뒤에는 그 시각이 찍힌다.
 - software-factory로 일감 두 개(하나는 올라감, 하나는 시도를 다 씀)를 돌려 만든 저널에 `check`, `list`, `show`를 실행: 일감에서 실행으로, 실행에서 단계로 링크가 양쪽으로 따라가짐. 없는 객체와 모르는 종류는 오류로 끝남.
+- 비용, 턴 수, 사람 손 병합은 software-factory의 그쪽 PR #62, #64가 쌓인 빌드(PR #67의 head `e40431e`)로 확인했다: 프로젝트 셋을 `poll`한 저널에서 `check`가 셋 모두 통과했다. `origin/memory-cap`과 `origin/claude-subscription` 빌드가 만든 저널에서는 `check`가 실행과 단계의 `no such column: cost_micros`로 종료 코드 1로 끝났다. 그 옛 저널을 새 빌드의 `stats`로 한 번 연 뒤에는 통과했다. `pushed_sha`는 팩토리가 적었다. 결말, `merged_head`, 비용, 턴 수는 저널에 직접 적어 넣고 조회했다(로컬 검토 요청이라 병합과 에이전트 비용이 없다). `'merged_head>same'`과 `-stat merged_head`는 오류로 끝났다.
 - 「한 주에 한 번 보는 것」의 여덟 명령은 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 열을 돌리고 넷에 결말을 적은 저널에 2026-12-10 목요일에 그대로 돌려 보았다(`~/projects` 대신 그 폴더). 여덟 모두 종료 코드 0이었고, 병합률은 결말이 난 셋이 든 주마다 한 줄, 기다린 시간은 5시간과 72시간, 지금 기다리는 검토 요청은 넷, 3일 넘게 기다린 것은 하나였다. 한국 시간대인 기계 한 대에서만 돌렸다.
