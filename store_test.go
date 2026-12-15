@@ -2758,3 +2758,76 @@ func TestReportRunsEverySavedQuery(t *testing.T) {
 		}
 	}
 }
+
+// act <이름>은 액션의 조건에 맞는 객체마다 명령 틀을 채운 줄을 찍기만 한다. 값은 셸 작은따옴표로 감싼다.
+func TestActProposesCommands(t *testing.T) {
+	db := newJournal(t, journalDDL+"UPDATE runs SET cause = 'usage_limit' WHERE id = 1;")
+	if got, want := table(t, "act"), "retry-usage-limit\trun\t"; !strings.HasPrefix(got, want) ||
+		!strings.HasSuffix(got, "\toutcome=escalated cause=usage_limit\tfactory run {task_id}\n") {
+		t.Errorf("act = %q", got)
+	}
+	if got, want := table(t, "-d", db, "act", "retry-usage-limit"), "key\tcommand\n1\tfactory run T-1\n"; got != want {
+		t.Errorf("act retry-usage-limit = %q", got)
+	}
+	if got, want := table(t, "-d", db, "act", "retry-usage-limit", "started_at>=0w"), "key\tcommand\n"; got != want {
+		t.Errorf("조건을 더한 act = %q", got)
+	}
+
+	// 셸에서 뜻이 바뀌는 글자가 든 값과 빈 값은 작은따옴표로 감싼다. 명령은 실행하지 않는다.
+	made := filepath.Join(t.TempDir(), "made")
+	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [task_id, title, url, outcome]}\nactions:\n"+
+		"  - {name: mark, description: 표시, on: run, when: ['outcome!=escalated'], command: 'touch "+made+"-{id} {title} {url} {task_id}'}\n")
+	quoted := newJournal(t, journalDDL+"UPDATE runs SET title = 'it''s $(rm -rf x); 끝' WHERE id = 3;")
+	want := "key\tcommand\n2\ttouch " + made + "-2 'hello 추가' https://example.test/pull/1 T-1\n" +
+		"3\ttouch " + made + "-3 'it'\\''s $(rm -rf x); 끝' '' T-2\n"
+	if got := table(t, "-s", path, "-d", quoted, "act", "mark"); got != want {
+		t.Errorf("act mark = %q\n원하는 것 = %q", got, want)
+	}
+	if matches, _ := filepath.Glob(made + "*"); len(matches) > 0 {
+		t.Errorf("명령이 실행됨: %v", matches)
+	}
+	root := newProjects(t)
+	if got, want := table(t, "-s", path, "-C", root, "act", "mark", "task_id=T-2"),
+		"project\tkey\tcommand\nalpha\t3\ttouch "+made+"-3 '다른 일감' '' T-2\nbeta\t3\ttouch "+made+"-3 '다른 일감' '' T-2\n"; got != want {
+		t.Errorf("-C act = %q", got)
+	}
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", db, "act", "nope"}, `액션 "nope"가 없습니다 (retry-usage-limit)`},
+		{[]string{"-d", db, "-json", "act", "retry-usage-limit"}, "act에는 -s, -d, -C만 씁니다"},
+		{[]string{"-d", db, "-csv", "act", "retry-usage-limit"}, "act에는 -s, -d, -C만 씁니다"},
+		{[]string{"-d", db, "act", "retry-usage-limit", "nope=1"}, `조건 "nope=1"`},
+		{[]string{"act", "retry-usage-limit"}, "-d로 저널 파일을"},
+	} {
+		err := run(c.args, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v 오류 = %v", c.args, err)
+		}
+	}
+}
+
+func TestLoadSchemaRejectsBadActions(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [task_id, outcome]}\nactions:\n"
+	if _, err := LoadSchema(writeSchema(t, head+"  - {name: ok-1, description: 맞음, on: run, when: [outcome=escalated], command: 'factory run {task_id}'}\n")); err != nil {
+		t.Fatalf("맞는 정의의 오류 = %v", err)
+	}
+	for name, actions := range map[string]string{
+		"이름 모양":      "  - {name: Big, description: 가, on: run, when: [outcome=x], command: echo}\n",
+		"겹치는 이름":     "  - {name: a, description: 가, on: run, when: [outcome=x], command: echo}\n  - {name: a, description: 나, on: run, when: [outcome=x], command: echo}\n",
+		"빈 설명":       "  - {name: a, on: run, when: [outcome=x], command: echo}\n",
+		"모르는 종류":     "  - {name: a, description: 가, on: nope, when: [outcome=x], command: echo}\n",
+		"빈 when":     "  - {name: a, description: 가, on: run, command: echo}\n",
+		"읽을 수 없는 조건": "  - {name: a, description: 가, on: run, when: ['nope=1'], command: echo}\n",
+		"빈 명령":       "  - {name: a, description: 가, on: run, when: [outcome=x]}\n",
+		"두 줄 명령":     "  - {name: a, description: 가, on: run, when: [outcome=x], command: \"echo\\nrm\"}\n",
+		"모르는 자리":     "  - {name: a, description: 가, on: run, when: [outcome=x], command: 'echo {title}'}\n",
+		"자리 모양":      "  - {name: a, description: 가, on: run, when: [outcome=x], command: 'echo {Task_id}'}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, head+actions)); err == nil || !strings.Contains(err.Error(), "액션 ") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+}

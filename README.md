@@ -6,7 +6,7 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구다. 읽�
 |---|---|---|
 | 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step), 점검(check), 문맥 페이지(context) | 있음 |
 | 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 문맥 페이지 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
-| 액션 | 객체를 바꾸는 정해진 동작 | 없음 |
+| 액션 | 조건에 맞는 객체마다 낼 정해진 명령 | 제안만(`act`). 실행은 사람이 한다 |
 
 무엇이 객체이고 링크인지는 코드가 아니라 `schema.yaml`에 적는다.
 
@@ -504,6 +504,39 @@ go-style.md	2
 - `context_pages` 표가 없는 저널(software-factory가 이 표를 적기 전에 만든 것)에서는 `check`가 `객체 context: ... no such table: context_pages`로 끝나고, 링크를 따라 이 표를 읽는 `show run`도 `no such table: context_pages`로 끝난다. 실행과 단계의 `list`와 `count`는 그대로 된다.
 - 표는 있고 `id`나 `started_at`이 없는 저널(software-factory PR #72 전의 정의)에서도 `check`가 `no such column`으로 끝난다. 그 PR 뒤의 팩토리로 열면 `started_at`은 0으로 생기지만 `id`는 생기지 않는다. 그런 운영 저널은 없다.
 
+## 액션 제안
+
+`schema.yaml`의 `actions`에 "어느 종류의 객체가 어떤 조건에 맞으면 어떤 명령을 낼지"를 적는다. `act <이름>`은 조건에 맞는 객체마다 명령 틀을 그 객체의 값으로 채운 줄을 찍기만 한다. 실행하지 않고 저널에도 쓰지 않는다.
+
+```
+$ bin/ontology act
+retry-usage-limit	run	에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서	outcome=escalated cause=usage_limit	factory run {task_id}
+$ bin/ontology -C ~/projects act retry-usage-limit
+project	key	command
+b	2	factory run T-2
+$ bin/ontology -C ~/projects act retry-usage-limit 'started_at>=0w'   # 이번 주에 멈춘 것만
+project	key	command
+```
+
+(2026-12-14 월요일에 돌린 것. 원인 `usage_limit`은 저널에 직접 적어 넣은 값이다)
+
+```yaml
+actions:
+  - name: retry-usage-limit                 # 소문자, 숫자, -, _
+    description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령
+    on: run                                 # 객체 종류
+    when: [outcome=escalated, cause=usage_limit]  # 조건. 비울 수 없다
+    command: factory run {task_id}          # {이름}은 on 종류의 key나 속성
+```
+
+- `act`(이름 없음)는 액션마다 이름, 종류, 설명, 조건, 명령 틀을 한 줄로 낸다. 저널 없이도 된다.
+- `act <이름> [조건 ...]`의 조건은 `when`에 더해져 모두 맞는 객체만 남는다. 조건의 규칙은 `list`와 같다.
+- 값은 셸의 한 낱말로 넣는다. 영문자, 숫자, `_./:@%+=,-`만 든 값은 그대로, 그 밖의 글자(공백, 한글, `;`, `$`)가 들거나 빈 값이면 작은따옴표로 감싼다. 일감 제목에 `$(...)`가 들어도 명령 줄의 뜻이 바뀌지 않는다.
+- `-C`에서는 `project` 칸이 그 명령을 돌릴 프로젝트 폴더다. 폴더로 옮겨 가는 일은 명령 줄에 넣지 않는다.
+- 찍힌 줄을 `sh`에 넘길지는 사람이 정한다. 이 도구는 `os/exec`를 쓰지 않는다.
+- 정의가 틀리면(이름 모양, 겹치는 이름, 빈 설명, 모르는 종류, 빈 `when`, 읽을 수 없는 조건, 빈 명령이나 두 줄 명령, key와 속성이 아닌 `{이름}`) 스키마를 읽을 때 `액션 <이름>: `이 붙은 오류로 끝난다.
+- `-s`, `-d`, `-C` 밖의 옵션과 함께 주면 오류로 끝난다.
+
 ## 한 주에 한 번 보는 것
 
 여러 저장소를 혼자 볼 때 한 주에 한 번 아래 아홉을 차례로 돌린다. 지표마다 표 하나가 나온다. 아홉은 `schema.yaml`의 `queries`에 저장된 질의이고 `bin/ontology q`가 이름, 설명, 실제로 도는 인자를 보여 준다. 기간은 매개변수 `since`이고 기본값 `4w`(온 주 넷과 이번 주)라서 어느 요일에 돌려도 주의 줄이 잘리지 않는다.
@@ -725,7 +758,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 �
 
 ## 아직 없는 것
 
-- 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
+- 액션의 실행. `act`는 명령 줄을 찍기만 한다. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 사람이 한다. 확인을 받고 실행하기, 실행 기록, 매개변수를 받는 액션도 없다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 검토 요청은 실행의 `url` 속성으로, 페이지는 문맥 페이지의 `page` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
 - 프로젝트별 수와 합친 수를 한 번에 내기, 해 단위로 묶어 세기, `-wide`의 합계 칸, 전체 합이나 칸의 합에 대한 비율, 소수 자리 백분율.

@@ -84,6 +84,65 @@ type Schema struct {
 	Objects map[string]Object `yaml:"objects"`
 	Links   []Link            `yaml:"links"`
 	Queries []Query           `yaml:"queries"`
+	Actions []Action          `yaml:"actions"`
+}
+
+// Action은 조건(When)에 맞는 On 종류의 객체마다 낼 명령의 틀이다. 명령은 찍기만 하고 실행하지 않는다.
+// Command의 {이름}은 그 객체의 key나 속성 값으로 바뀐다.
+type Action struct {
+	Name        string   `yaml:"name"`
+	Description string   `yaml:"description"`
+	On          string   `yaml:"on"`
+	When        []string `yaml:"when"`
+	Command     string   `yaml:"command"`
+}
+
+// validate는 액션 하나의 모양을 본다. 조건 없는 액션은 모든 객체에 명령을 내므로 When을 비우지 않는다.
+func (a Action) validate(s Schema) error {
+	if !queryName.MatchString(a.Name) {
+		return fmt.Errorf("이름은 소문자, 숫자, -, _로 적습니다")
+	}
+	if strings.TrimSpace(a.Description) == "" || strings.ContainsAny(a.Description, "\r\n") {
+		return fmt.Errorf("description을 한 줄로 적습니다")
+	}
+	o, ok := s.Objects[a.On]
+	if !ok {
+		return fmt.Errorf("on %q: 객체 종류가 아닙니다 (%s)", a.On, strings.Join(s.Types(), ", "))
+	}
+	if len(a.When) == 0 {
+		return fmt.Errorf("when에 조건을 하나 이상 적습니다")
+	}
+	// 상대 시각은 질의할 때의 지금으로 센다. 여기서는 모양만 본다.
+	if _, err := s.filters(a.On, a.When, time.Now()); err != nil {
+		return fmt.Errorf("when: %w", err)
+	}
+	if strings.TrimSpace(a.Command) == "" || strings.ContainsAny(a.Command, "\r\n") {
+		return fmt.Errorf("command를 한 줄로 적습니다")
+	}
+	for _, b := range braces.FindAllString(a.Command, -1) {
+		m := placeholder.FindStringSubmatch(b)
+		if m == nil || m[0] != b || !slices.Contains(o.Columns(), m[1]) {
+			return fmt.Errorf("command의 %s: 자리표시자는 %s의 key나 속성(%s)입니다", b, a.On, strings.Join(o.Columns(), ", "))
+		}
+	}
+	return nil
+}
+
+// Fill은 객체 하나로 채운 명령 줄이다. 값은 shellQuote로 감싼다.
+func (a Action) Fill(o Object, in Instance) string {
+	return placeholder.ReplaceAllStringFunc(a.Command, func(m string) string { return shellQuote(in.value(o, m[1:len(m)-1])) })
+}
+
+// shellSafe는 셸이 따옴표 없이도 한 낱말로 그대로 읽는 글자다.
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+// shellQuote는 값을 셸의 한 낱말로 만든다. shellSafe가 아닌 글자가 들거나 빈 값이면 작은따옴표로 감싼다.
+// 값 안의 작은따옴표는 따옴표를 닫고 역슬래시로 이스케이프한 작은따옴표를 넣은 뒤 다시 연다.
+func shellQuote(v string) string {
+	if shellSafe.MatchString(v) {
+		return v
+	}
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
 }
 
 // Query는 이름 붙인 명령이다. Args는 명령줄에서 -d나 -C 뒤에 적는 인자 그대로이고, 그 안의 {이름}은 매개변수의 값으로 바뀐다.
@@ -264,6 +323,17 @@ func (s Schema) validate() error {
 			if err := s.validateSegment(typ, name, conditions); err != nil {
 				return fmt.Errorf("객체 %s: 조건 묶음 @%s: %w", typ, name, err)
 			}
+		}
+	}
+	// 액션의 조건은 묶음(@이름)도 쓰므로 묶음 확인 뒤에 본다.
+	actions := map[string]bool{}
+	for _, a := range s.Actions {
+		if actions[a.Name] {
+			return fmt.Errorf("액션 %s: 이름이 겹칩니다", a.Name)
+		}
+		actions[a.Name] = true
+		if err := a.validate(s); err != nil {
+			return fmt.Errorf("액션 %s: %w", a.Name, err)
 		}
 	}
 	return nil
