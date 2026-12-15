@@ -2709,3 +2709,52 @@ func TestCSVOutput(t *testing.T) {
 		}
 	}
 }
+
+// report는 저장된 질의마다 "# 이름: 설명" 줄 뒤에 q <이름>과 같은 출력을 schema.yaml 순서로 낸다. 질의 사이는 빈 줄 하나다.
+func TestReportRunsEverySavedQuery(t *testing.T) {
+	root := newProjects(t)
+	schema, err := LoadSchema("schema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []string
+	for _, q := range schema.Queries {
+		parts = append(parts, "# "+q.Name+": "+q.Description+"\n"+table(t, "-C", root, "q", q.Name))
+	}
+	if got, want := table(t, "-C", root, "report"), strings.Join(parts, "\n"); got != want {
+		t.Errorf("report = %q\n원하는 것 = %q", got, want)
+	}
+
+	// 질의 하나가 오류로 끝나면 거기서 멈춘다. 그때까지의 출력은 남는다.
+	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"+
+		"  - {name: a, description: 첫째, args: [count, run, outcome]}\n"+
+		"  - {name: b, description: 둘째, args: [list, run, 'nope=1']}\n"+
+		"  - {name: c, description: 셋째, args: [list, run]}\n")
+	var out bytes.Buffer
+	err = run([]string{"-s", path, "-C", root, "report"}, &out, testNow)
+	if err == nil || !strings.HasPrefix(err.Error(), "질의 b: ") || exitCode(err) != 1 {
+		t.Errorf("오류 = %v", err)
+	}
+	if got := out.String(); !strings.HasPrefix(got, "# a: 첫째\nproject\toutcome\tcount\n") || !strings.Contains(got, "\n# b: 둘째\n") || strings.Contains(got, "# c") {
+		t.Errorf("멈춘 report의 출력 = %q", got)
+	}
+
+	db := filepath.Join(root, "alpha", ".factory", "journal.db")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-d", db, "report"}, "report는 -C로 씁니다"},
+		{[]string{"report"}, "report는 -C로 씁니다"},
+		{[]string{"-C", root, "-json", "report"}, "report에는 -s와 -C만 씁니다"},
+		{[]string{"-C", root, "-csv", "report"}, "report에는 -s와 -C만 씁니다"},
+		{[]string{"-C", root, "-sum", "report"}, "report에는 -s와 -C만 씁니다"},
+		{[]string{"-C", root, "-fail", "report"}, "report에는 -s와 -C만 씁니다"},
+		{[]string{"-C", root, "report", "since=8w"}, "report는 인자를 받지 않습니다"},
+	} {
+		err := run(c.args, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v 오류 = %v", c.args, err)
+		}
+	}
+}

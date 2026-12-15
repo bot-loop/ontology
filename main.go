@@ -27,6 +27,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wid
   count <종류> <열>[,<열> ...] [조건 ...]  조건에 맞는 객체를 열의 값별로 센 수. 많은 값부터
   show <종류> <key>                 객체 하나의 속성과, 링크로 이어진 객체 (-d만)
   q [<이름> [매개변수=값 ...]]       스키마의 queries에 저장된 질의. 이름 없이 주면 목록 (저널 없이도 된다)
+  report                            저장된 질의 모두를 기본 매개변수로 차례로. 질의마다 "# 이름: 설명" 줄 뒤에 표 (-C만)
 
 조건은 속성=값, 또는 시각 속성과 숫자 속성을 >= <= > <로 견주는 'started_at>=2026-12-01', 'attempts>=2'다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
 속성!=값은 속성=값이 고르지 않는 객체 전부다. 값이 NULL인 객체도 들고, 'outcome!='는 결과가 있는 것이다. 'outcome!=escalated'는 사람에게 넘어가지 않은 실행이다.
@@ -216,6 +217,23 @@ func run(args []string, out *bytes.Buffer, now time.Time) error {
 	}
 	if fs.Arg(0) == "q" {
 		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], out, now)
+	}
+	if fs.Arg(0) == "report" {
+		var others []string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "s" && f.Name != "C" {
+				others = append(others, "-"+f.Name)
+			}
+		})
+		switch {
+		case *all == "":
+			return errors.New("report는 -C로 씁니다")
+		case len(others) > 0:
+			return fmt.Errorf("report에는 -s와 -C만 씁니다 (%s)", strings.Join(others, ", "))
+		case fs.NArg() > 1:
+			return errors.New("report는 인자를 받지 않습니다. 매개변수를 바꾸려면 q <이름> since=8w처럼 씁니다")
+		}
+		return runReport(schema, args[:len(args)-fs.NArg()], out, now)
 	}
 	if *asJSON && !slices.Contains([]string{"list", "show", "count"}, fs.Arg(0)) {
 		return errors.New("-json은 list, show, count에만 씁니다")
@@ -567,6 +585,25 @@ func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, now time.T
 		return err
 	}
 	return run(slices.Concat(flags, expanded), out, now)
+}
+
+// runReport는 저장된 질의마다 "# 이름: 설명" 줄을 찍고 기본 매개변수로 q <이름>처럼 돌린다. 질의 사이에 빈 줄 하나를 둔다.
+// 질의 하나가 오류로 끝나면 거기서 멈춘다. 그때까지 쓴 것은 out에 남는다.
+func runReport(schema Schema, flags []string, out *bytes.Buffer, now time.Time) error {
+	for i, q := range schema.Queries {
+		if i > 0 {
+			fmt.Fprintln(out)
+		}
+		fmt.Fprintf(out, "# %s: %s\n", q.Name, q.Description)
+		expanded, err := q.expand(nil)
+		if err == nil {
+			err = run(slices.Concat(flags, expanded), out, now)
+		}
+		if err != nil {
+			return fmt.Errorf("질의 %s: %w", q.Name, err)
+		}
+	}
+	return nil
 }
 
 // each는 저널 하나를 열어 fn을 돌리고 닫는다.
