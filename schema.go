@@ -98,6 +98,7 @@ type Query struct {
 var (
 	queryName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 	placeholder = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+	braces      = regexp.MustCompile(`\{[^{}]*\}`) // 자리표시자 자리. 안의 이름이 placeholder 모양이어야 한다
 )
 
 // validate는 질의 하나의 모양을 본다. 저널과 스키마를 고르는 -d, -C, -s는 부르는 사람이 정하므로 정의에 두지 않는다.
@@ -110,9 +111,13 @@ func (q Query) validate() error {
 	}
 	used := map[string]bool{}
 	for _, a := range q.Args {
-		flagName, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if a == "q" || (strings.HasPrefix(a, "-") && slices.Contains([]string{"d", "C", "s"}, flagName)) {
-			return fmt.Errorf("args의 %q: -d, -C, -s, q는 정의에 넣지 않습니다", a)
+		if err := allowedArg(a); err != nil {
+			return fmt.Errorf("args의 %w", err)
+		}
+		for _, b := range braces.FindAllString(a, -1) {
+			if !placeholder.MatchString(b) {
+				return fmt.Errorf("args의 %s: 자리표시자 이름은 소문자, 숫자, _로 적습니다", b)
+			}
 		}
 		for _, m := range placeholder.FindAllStringSubmatch(a, -1) {
 			if _, declared := q.Params[m[1]]; !declared {
@@ -125,6 +130,18 @@ func (q Query) validate() error {
 		if !used[p] {
 			return fmt.Errorf("params의 %s를 args에서 쓰지 않습니다", p)
 		}
+	}
+	if _, err := q.fill(q.Params); err != nil {
+		return fmt.Errorf("기본값으로 %w", err)
+	}
+	return nil
+}
+
+// allowedArg는 질의의 인자 하나가 저널과 스키마를 고르는 옵션(-d, -C, -s)이나 q가 아닌지 본다. q는 질의가 질의를 부르는 재귀가 된다.
+func allowedArg(a string) error {
+	flagName, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "=")
+	if a == "q" || (strings.HasPrefix(a, "-") && slices.Contains([]string{"d", "C", "s"}, flagName)) {
+		return fmt.Errorf("%q: -d, -C, -s, q는 질의의 인자에 넣지 않습니다", a)
 	}
 	return nil
 }
@@ -139,9 +156,21 @@ func (q Query) expand(given []string) ([]string, error) {
 		}
 		values[name] = value
 	}
+	out, err := q.fill(values)
+	if err != nil {
+		return nil, fmt.Errorf("질의 %s: %w", q.Name, err)
+	}
+	return out, nil
+}
+
+// fill은 args의 {이름}을 values의 값으로 바꾼다. 바꾼 인자도 allowedArg로 본다. 값이 인자 하나 전체를 차지하면 옵션이나 명령 자리에 들어가기 때문이다.
+func (q Query) fill(values map[string]string) ([]string, error) {
 	out := make([]string, len(q.Args))
 	for i, a := range q.Args {
 		out[i] = placeholder.ReplaceAllStringFunc(a, func(m string) string { return values[m[1:len(m)-1]] })
+		if err := allowedArg(out[i]); err != nil {
+			return nil, fmt.Errorf("매개변수를 바꾼 인자 %w", err)
+		}
 	}
 	return out, nil
 }

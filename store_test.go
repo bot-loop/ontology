@@ -1848,6 +1848,66 @@ func TestDerivedInConditionsAndStat(t *testing.T) {
 	}
 }
 
+// 파생 속성에 값 없이 쓴 =와 !=는 count의 빈 값 줄과 같은 객체를 고른다. min과 max는 이어진 객체가 없으면 빈 값이다.
+func TestDerivedEmptyValueConditions(t *testing.T) {
+	store := open(t, journalDDL)
+	for _, c := range []struct {
+		typ        string
+		conditions []string
+		want       []string
+	}{
+		{"run", []string{"verify_tries="}, []string{"1", "3"}},
+		{"run", []string{"verify_tries!="}, []string{"2"}},
+		// count와 sum은 늘 값이 있다
+		{"task", []string{"runs="}, nil},
+		{"task", []string{"runs!="}, []string{"T-1", "T-2"}},
+		{"task", []string{"run.verify_tries="}, []string{"T-1", "T-2"}},
+	} {
+		items, err := store.List(c.typ, c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list %s %v = %v, 오류 = %v", c.typ, c.conditions, keys(items), err)
+		}
+	}
+	path := newJournal(t, journalDDL)
+	if got, want := table(t, "-d", path, "count", "run", "verify_tries", "verify_tries="), "verify_tries\tcount\n\t2\n"; got != want {
+		t.Errorf("count run verify_tries verify_tries= = %q", got)
+	}
+}
+
+// of 종류가 key 하나에 행이 여럿인 객체여도 파생 속성은 객체(속성마다 MAX)를 모은다. where도 객체의 값에 건다.
+func TestDerivedAggregatesObjects(t *testing.T) {
+	path := writeSchema(t, `objects:
+  task:
+    table: runs
+    key: task_id
+    properties: [title]
+    derived:
+      - {name: pr_count, of: pr, agg: count}
+      - {name: pr_attempts, of: pr, agg: sum, property: attempts}
+      - {name: pr_min, of: pr, agg: min, property: attempts}
+      - {name: pr_one, of: pr, agg: count, where: [attempts=1]}
+  pr:
+    table: runs
+    key: url
+    properties: [task_id, attempts]
+    numbers: [attempts]
+links:
+  - {name: task, from: pr, column: task_id, to: task}
+`)
+	// 실행 1과 2가 같은 검토 요청이다. 그 pr 객체의 attempts는 3이다.
+	db := newJournal(t, journalDDL+"UPDATE runs SET url = 'https://example.test/pull/1' WHERE id = 1;")
+	if got, want := table(t, "-s", path, "-d", db, "list", "pr"), "key\ttask_id\tattempts\n\tT-2\t0\nhttps://example.test/pull/1\tT-1\t3\n"; got != want {
+		t.Fatalf("list pr = %q", got)
+	}
+	want := "task_id\tpr_count\tpr_attempts\tpr_min\tpr_one\tcount\nT-1\t1\t3\t3\t0\t1\nT-2\t1\t0\t0\t0\t1\n"
+	if got := table(t, "-s", path, "-d", db, "count", "task", "task_id,pr_count,pr_attempts,pr_min,pr_one"); got != want {
+		t.Errorf("count task = %q", got)
+	}
+	if got := table(t, "-s", path, "-d", db, "list", "task", "pr_attempts=3"); got != "key\ttitle\nT-1\thello 추가\n" {
+		t.Errorf("list task pr_attempts=3 = %q", got)
+	}
+}
+
 func TestLoadSchemaRejectsBadDerived(t *testing.T) {
 	head := "objects:\n  task: {table: runs, key: task_id, properties: [title]}\n  run: {table: runs, key: id, properties: [task_id, outcome, attempts], numbers: [attempts], derived: [%s]}\n" +
 		"  step: {table: steps, key: id, properties: [run_id, ok, name]}\n" +
@@ -1878,6 +1938,33 @@ func TestLoadSchemaRejectsBadDerived(t *testing.T) {
 		"links:\n  - {name: task, from: run, column: task_id, to: task}\n  - {name: run, from: step, column: run_id, to: run}\n"
 	if _, err := LoadSchema(writeSchema(t, text)); err == nil || !strings.Contains(err.Error(), "다른 파생 속성") {
 		t.Errorf("파생 속성을 쓰는 where의 오류 = %v", err)
+	}
+}
+
+// list는 파생 속성을 찍지 않아 계산하지 않고, count는 열과 -stat에 쓴 파생 속성만 계산한다.
+// 파생 속성이 읽는 표(steps)가 없는 저널에서도 그 파생 속성을 쓰지 않는 명령은 된다.
+func TestUnusedDerivedIsNotComputed(t *testing.T) {
+	path := newJournal(t, journalDDL+"DROP TABLE steps;")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list", "task"}, "key\ttitle\nT-1\thello 추가\nT-2\t다른 일감\n"},
+		{[]string{"list", "run", "outcome=escalated"}, "key\ttask_id\toutcome"},
+		{[]string{"count", "run", "outcome"}, "outcome\tcount\n\t1\nescalated\t1\npublished\t1\n"},
+		{[]string{"count", "task", "runs"}, "runs\tcount\n1\t1\n2\t1\n"},
+		{[]string{"-stat", "runs", "count", "task", "title", "runs>=2"}, "title\tcount\tmin\tmedian\tmax\ttotal\nhello 추가\t1\t2\t2\t2\t2\n"},
+	} {
+		if got := table(t, append([]string{"-d", path}, c.args...)...); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%v = %q", c.args, got)
+		}
+	}
+	// steps를 읽는 파생 속성을 쓰면 그 오류다.
+	for _, args := range [][]string{{"count", "run", "steps"}, {"-stat", "verify_tries", "count", "run", "outcome"}, {"list", "run", "failed_steps>=1"}} {
+		err := run(append([]string{"-d", path}, args...), new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "no such table: steps") {
+			t.Errorf("%v 오류 = %v", args, err)
+		}
 	}
 }
 
@@ -1925,6 +2012,36 @@ func TestDurationConditions(t *testing.T) {
 	// count의 열에는 쓰지 않는다.
 	if _, err := store.Count("run", "review_h"); err == nil {
 		t.Error("count의 열에 계산 속성을 줬는데 오류가 없음")
+	}
+}
+
+// 계산 속성 조건은 두 시각을 초 단위로 내린 뒤 뺀다. 표와 -stat이 보는 초와 같은 수라서 조건이 고른 객체의 -stat이 조건과 맞는다.
+// 1999ms에서 3000ms까지는 찍히는 초로 1초에서 3초, 2초다(밀리초로는 1.001초). 3001ms에서 3999ms까지는 같은 초라서 0초다.
+func TestDurationConditionsFloorToSeconds(t *testing.T) {
+	ddl := journalDDL + "UPDATE steps SET started_at = 1999, ended_at = 3000 WHERE id = 1; UPDATE steps SET started_at = 3001, ended_at = 3999 WHERE id = 2;"
+	store := open(t, ddl)
+	for _, c := range []struct {
+		conditions []string
+		want       []string
+	}{
+		{[]string{"run_s>=2"}, []string{"1"}},
+		{[]string{"run_s>1.5"}, []string{"1"}},
+		{[]string{"run_s<=0"}, []string{"2", "3"}},
+		{[]string{"run_s<1", "run_s>=0"}, []string{"2", "3"}},
+	} {
+		items, err := store.List("step", c.conditions...)
+		if err != nil || !slices.Equal(keys(items), c.want) {
+			t.Errorf("list step %v = %v, 오류 = %v", c.conditions, keys(items), err)
+		}
+	}
+	path := newJournal(t, ddl)
+	want := "id\tcount\tmin\tmedian\tmax\ttotal\n1\t1\t2\t2\t2\t2\n"
+	if got := table(t, "-d", path, "-stat", "run_s", "count", "step", "id", "run_s>=2"); got != want {
+		t.Errorf("-stat run_s count step id run_s>=2 = %q", got)
+	}
+	want = "id\tcount\tmin\tmedian\tmax\ttotal\n2\t1\t0\t0\t0\t0\n3\t1\t0\t0\t0\t0\n"
+	if got := table(t, "-d", path, "-stat", "run_s", "count", "step", "id", "run_s<=0"); got != want {
+		t.Errorf("-stat run_s count step id run_s<=0 = %q", got)
 	}
 }
 
@@ -2094,6 +2211,44 @@ func TestLoadSchemaRejectsBadQueries(t *testing.T) {
 	} {
 		if _, err := LoadSchema(writeSchema(t, head+queries)); err == nil || !strings.Contains(err.Error(), "질의 ") {
 			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+}
+
+// args의 중괄호는 자리표시자 자리다. 이름이 소문자, 숫자, _가 아니면 실행 때가 아니라 스키마를 읽을 때 오류다.
+func TestLoadSchemaRejectsMalformedPlaceholders(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [started_at], times: [started_at]}\nqueries:\n" +
+		"  - {name: a, description: 가, params: {since: 4w}, args: [list, run, 'started_at>={since}', %s]}\n"
+	for _, arg := range []string{"'started_at>={Since}'", "'started_at>={since-1}'", "'started_at>={}'", "'started_at>={ since }'"} {
+		_, err := LoadSchema(writeSchema(t, fmt.Sprintf(head, arg)))
+		if err == nil || !strings.Contains(err.Error(), "질의 a: args의 ") || !strings.Contains(err.Error(), "자리표시자") {
+			t.Errorf("%s: 오류 = %v", arg, err)
+		}
+	}
+}
+
+// 매개변수를 바꾼 뒤의 인자도 -d, -C, -s, q를 넣지 않는다. 기본값으로 펼친 인자는 스키마를 읽을 때 본다.
+func TestQueryRejectsForbiddenExpansion(t *testing.T) {
+	head := "objects:\n  run: {table: runs, key: id, properties: [outcome]}\nqueries:\n"
+	for name, queries := range map[string]string{
+		"기본값 q":    "  - {name: loop, description: 가, params: {cmd: q}, args: ['{cmd}', loop]}\n",
+		"기본값 -d=":  "  - {name: a, description: 가, params: {opt: -d=x.db}, args: ['{opt}', list, run]}\n",
+		"기본값 --C=": "  - {name: a, description: 가, params: {opt: --C=p}, args: ['{opt}', list, run]}\n",
+		"이어 붙인 -s": "  - {name: a, description: 가, params: {f: s}, args: ['-{f}', s.yaml, list, run]}\n",
+	} {
+		if _, err := LoadSchema(writeSchema(t, head+queries)); err == nil || !strings.Contains(err.Error(), "-d, -C, -s, q는") {
+			t.Errorf("%s: 오류 = %v", name, err)
+		}
+	}
+	path := writeSchema(t, head+"  - {name: pick, description: 가, params: {opt: -json}, args: ['{opt}', list, run]}\n")
+	db := newJournal(t, journalDDL)
+	if got := table(t, "-s", path, "-d", db, "q", "pick", "opt=-json"); !strings.HasPrefix(got, "[") {
+		t.Errorf("q pick opt=-json = %q", got)
+	}
+	for _, opt := range []string{"q", "-d=" + db, "-C", "--s=" + path} {
+		err := run([]string{"-s", path, "-d", db, "q", "pick", "opt=" + opt}, new(bytes.Buffer), testNow)
+		if err == nil || !strings.Contains(err.Error(), "질의 pick") || !strings.Contains(err.Error(), "-d, -C, -s, q는") {
+			t.Errorf("opt=%s 오류 = %v", opt, err)
 		}
 	}
 }
