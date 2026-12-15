@@ -23,9 +23,25 @@ bin/ontology -d <저널> list run bug=1 outcome=escalated  # 사람에게 넘어
 bin/ontology -d <저널> list step name=verify ok=0    # 실패한 검증 단계
 bin/ontology -C ~/projects list run outcome=escalated  # 모든 프로젝트에서 사람 확인이 필요해 멈춘 실행
 bin/ontology -C ~/projects check                       # 모든 프로젝트의 저널이 스키마와 맞는지
+bin/ontology -d <저널> count run outcome             # 결과별 실행 수
+bin/ontology -d <저널> count step name ok=0          # 어느 단계가 자주 실패하나
+bin/ontology -d <저널> count run settled outcome=published  # 올린 실행이 병합됐나 닫혔나
+bin/ontology -C ~/projects count run outcome         # 프로젝트별로 나눠서
 bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 일감의 실행들
 bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들
 ```
+
+`count <종류> <열> [속성=값 ...]`은 조건에 맞는 객체를 그 열의 값별로 센다. 많은 값부터, 수가 같으면 값의 순서로 나온다.
+
+```
+$ bin/ontology -C ~/projects count step name ok=0
+project	name	count
+api-server	verify	4
+api-server	agent	1
+web-app	agent	1
+```
+
+세는 것은 표의 행이 아니라 객체라서, 수의 합은 같은 조건의 `list`가 보여 주는 줄 수와 같다. 열과 조건에는 그 종류의 key와 속성만 쓸 수 있다. `-C`에서는 프로젝트마다 따로 세고 전체 합은 내지 않는다.
 
 저널은 읽기 전용으로 연다. software-factory가 돌고 있어도 열 수 있다.
 
@@ -55,6 +71,7 @@ main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 `.
 - 액션. 일감을 `ready`로 올리거나 실행을 다시 시키는 일은 software-factory의 명령과 일감 창구에서 한다.
 - 저널 밖의 객체: 검토 요청(PR), 점검, llm-wiki의 페이지. 지금은 실행의 `url` 속성으로만 보인다.
 - 프로젝트를 건너는 링크. `-C`는 저널마다 같은 조회를 돌려 이어 보여 줄 뿐이다.
+- 열 둘 이상으로 나눠 세기, 프로젝트를 합친 수, 기간별 집계.
 - `속성=값`보다 복잡한 조건(기간, 부등호)과 링크를 건너는 조건.
 
 객체를 늘리는 순서는 software-factory를 실제 레포에 붙여 쓰면서 무엇을 자주 묻는지 보고 정한다.

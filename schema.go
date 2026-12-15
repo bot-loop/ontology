@@ -18,6 +18,11 @@ type Object struct {
 	Times      []string `yaml:"times"` // 밀리초 시각으로 읽을 속성
 }
 
+// Columns는 조건과 집계에 쓸 수 있는 열, 곧 key와 속성이다. 이 이름만 SQL에 들어간다.
+func (o Object) Columns() []string {
+	return append([]string{o.Key}, o.Properties...)
+}
+
 // Link는 From 객체의 Column 값이 To 객체의 key라는 뜻이다.
 type Link struct {
 	Name   string `yaml:"name"`
@@ -72,7 +77,7 @@ func (s Schema) validate() error {
 		if _, toOK := s.Objects[l.To]; !ok || !toOK {
 			return fmt.Errorf("링크 %s: 객체 %q 또는 %q가 없습니다", l.Name, l.From, l.To)
 		}
-		if !ident.MatchString(l.Name) || (l.Column != from.Key && !slices.Contains(from.Properties, l.Column)) {
+		if !ident.MatchString(l.Name) || !slices.Contains(from.Columns(), l.Column) {
 			return fmt.Errorf("링크 %s: 열 %q가 객체 %s의 key나 properties에 없습니다", l.Name, l.Column, l.From)
 		}
 	}
