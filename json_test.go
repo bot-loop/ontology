@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,6 +78,129 @@ func TestJSONErrorIsOneLine(t *testing.T) {
 	if code := cli([]string{"-d", missing, "list", "run"}, new(bytes.Buffer), &errs, testNow); code != 1 ||
 		!strings.HasPrefix(errs.String(), "오류: ") || strings.Contains(errs.String(), "{") {
 		t.Errorf("사람용 오류 종료 코드 = %d, 표준 오류 = %q", code, errs.String())
+	}
+}
+
+// -json types는 종류마다 원소 하나인 배열이다. 키는 늘 있고 빈 값은 [], {}, ""이다.
+func TestJSONTypes(t *testing.T) {
+	var out, errs bytes.Buffer
+	if code := cli([]string{"-json", "types"}, &out, &errs, testNow); code != 0 {
+		t.Fatalf("종료 코드 = %d, 표준 오류 = %q", code, errs.String())
+	}
+	var types []map[string]json.RawMessage
+	if err := json.Unmarshal(out.Bytes(), &types); err != nil {
+		t.Fatalf("JSON = %q, 오류 = %v", out.String(), err)
+	}
+	schema, err := LoadSchema("schema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"type", "table", "key", "properties", "times", "numbers", "descriptions", "segments", "derived", "durations", "links"}
+	var names []string
+	links := 0
+	for _, o := range types {
+		var name string
+		_ = json.Unmarshal(o["type"], &name)
+		names = append(names, name)
+		for _, k := range keys {
+			if v, ok := o[k]; !ok || string(v) == "null" {
+				t.Errorf("%s의 %s = %s", name, k, v)
+			}
+		}
+		if len(o) != len(keys) {
+			t.Errorf("%s의 키 %d개", name, len(o))
+		}
+		var l []map[string]string
+		_ = json.Unmarshal(o["links"], &l)
+		links += len(l)
+	}
+	if strings.Join(names, ",") != strings.Join(schema.Types(), ",") || links != len(schema.Links) {
+		t.Errorf("종류 = %v, 링크 %d개", names, links)
+	}
+
+	var runType struct {
+		Table, Key   string
+		Numbers      []string
+		Descriptions map[string]string
+		Segments     map[string][]string
+		Derived      []struct {
+			Name, Of, Agg, Property string
+			Where                   []string
+		}
+		Durations map[string]string
+		Links     []struct{ Name, Column, To string }
+	}
+	for _, o := range types {
+		if string(o["type"]) == `"run"` {
+			raw, _ := json.Marshal(o)
+			_ = json.Unmarshal(raw, &runType)
+		}
+	}
+	if runType.Table != "runs" || runType.Key != "id" || !slices.Equal(runType.Numbers, []string{"attempts", "cost_micros"}) ||
+		runType.Descriptions["attempts"] != "그 실행의 시도 수" || !slices.Equal(runType.Segments["waiting"], []string{"outcome=published", "settled_at="}) ||
+		len(runType.Derived) != 3 || runType.Derived[2].Agg != "max" || runType.Derived[2].Property != "attempt" || !slices.Equal(runType.Derived[1].Where, []string{"ok=0"}) ||
+		runType.Durations["review_h"] != "settled_at-ended_at:h" || len(runType.Links) != 1 || runType.Links[0] != (struct{ Name, Column, To string }{"task", "task_id", "task"}) {
+		t.Errorf("run = %+v", runType)
+	}
+	if !strings.Contains(out.String(), `"segments": {}`) || !strings.Contains(out.String(), `"numbers": []`) {
+		t.Errorf("빈 값이 {}와 []가 아님: %s", out.String())
+	}
+
+	// -json 없는 types는 그대로 탭 글이다.
+	out.Reset()
+	if err := run([]string{"types"}, &out, quiet(), testNow); err != nil || strings.HasPrefix(out.String(), "[") || !strings.HasPrefix(out.String(), "check\tchecks.name\t") {
+		t.Errorf("types = %q, 오류 = %v", out.String(), err)
+	}
+}
+
+// -json q와 -json act는 이름 없이 부르면 정의 목록을 JSON 배열로 낸다. 저널 없이 된다.
+func TestJSONQueryAndActionLists(t *testing.T) {
+	schema, err := LoadSchema("schema.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"-json", "q"}, &out, quiet(), testNow); err != nil {
+		t.Fatal(err)
+	}
+	var queries []struct {
+		Name, Description string
+		Params            map[string]string
+		Args              []string
+	}
+	if err := json.Unmarshal(out.Bytes(), &queries); err != nil || len(queries) != len(schema.Queries) {
+		t.Fatalf("-json q = %q, 오류 = %v", out.String(), err)
+	}
+	for i, q := range queries {
+		want := schema.Queries[i]
+		if q.Name != want.Name || q.Description != want.Description || !slices.Equal(q.Args, want.Args) || q.Params == nil || len(q.Params) != len(want.Params) {
+			t.Errorf("질의 %d = %+v", i, q)
+		}
+	}
+	if queries[0].Params["since"] != "4w" || !strings.Contains(out.String(), `"params": {}`) {
+		t.Errorf("params: %s", out.String())
+	}
+
+	out.Reset()
+	if err := run([]string{"-json", "act"}, &out, quiet(), testNow); err != nil {
+		t.Fatal(err)
+	}
+	var actions []map[string]any
+	if err := json.Unmarshal(out.Bytes(), &actions); err != nil || len(actions) != 1 || len(actions[0]) != 5 ||
+		actions[0]["name"] != "retry-usage-limit" || actions[0]["on"] != "run" || actions[0]["command"] != "factory run {task_id}" ||
+		fmt.Sprint(actions[0]["when"]) != "[outcome=escalated cause=usage_limit]" {
+		t.Errorf("-json act = %q, 오류 = %v", out.String(), err)
+	}
+
+	// 이름을 준 act에 -json은 지금처럼 오류다. -json 없는 목록은 탭 글 그대로다.
+	if err := run([]string{"-json", "-d", newJournal(t, journalDDL), "act", "retry-usage-limit"}, new(bytes.Buffer), quiet(), testNow); err == nil {
+		t.Error("-json act <이름>이 오류 없이 끝남")
+	}
+	for _, args := range [][]string{{"q"}, {"act"}} {
+		out.Reset()
+		if err := run(args, &out, quiet(), testNow); err != nil || strings.HasPrefix(out.String(), "[") || !strings.Contains(out.String(), "\t") {
+			t.Errorf("%v = %q, 오류 = %v", args, out.String(), err)
+		}
 	}
 }
 

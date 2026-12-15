@@ -833,7 +833,7 @@ func TestJSONShape(t *testing.T) {
 	if err := run([]string{"-json", "-d", one, "show", "task", "T-1"}, &out, quiet(), testNow); err != nil || !strings.Contains(out.String(), `"keys": []`) {
 		t.Errorf("show = %s, 오류 = %v", out.String(), err)
 	}
-	for _, bad := range [][]string{{"check"}, {"types"}, {"show", "run", "없음"}} {
+	for _, bad := range [][]string{{"check"}, {"types", "x"}, {"show", "run", "없음"}} {
 		out.Reset()
 		if err := run(append([]string{"-json", "-d", one}, bad...), &out, quiet(), testNow); err == nil || out.Len() != 0 {
 			t.Errorf("-json %v = %q, 오류 = %v", bad, out.String(), err)

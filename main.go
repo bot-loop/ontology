@@ -62,7 +62,7 @@ count의 열 가운데 시각 속성 하나는 started_at:day, started_at:week, 
   -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!='  주마다 병합된 실행 가운데 되돌림이 확인된 비율
 -delta를 주면 날, 주, 달로 묶은 count가 줄마다 count 뒤에 앞 묶음의 count를 뺀 값(delta)을 낸다. 첫 묶음은 빈 칸이다.
   -delta count run started_at:week outcome=escalated 'started_at>=4w'  주마다 사람에게 넘어간 수와 지난주보다 는 수
--json을 주면 list, show, count가 표 대신 JSON 배열 하나를 낸다. 오류는 표준 오류에 {"error": "..."} 한 줄이다.
+-json을 주면 list, show, count, types와 이름 없는 q, act가 표 대신 JSON 배열 하나를 낸다. 오류는 표준 오류에 {"error": "..."} 한 줄이다.
 -csv를 주면 list와 count가 같은 칸의 표를 CSV(RFC 4180)로 낸다. 값의 줄바꿈과 탭을 그대로 두고, =, +, -, @, 탭, CR로 시작하는 글자 값 앞에는 '를 붙인다.
 -fail을 주면 list와 count가 결과를 다 찍은 뒤 객체가 하나라도 있으면 종료 코드 3으로 끝난다. -ratio와 함께면 match가 하나라도 있을 때다. 오류는 1이다.
   -fail q waiting  기다리는 검토 요청이 있으면 3`
@@ -183,6 +183,88 @@ func ratioCells(t Tally) []string {
 	return []string{strconv.Itoa(t.Matches), cell}
 }
 
+// typeJSON은 -json types의 원소, 곧 객체 종류 하나다. Links는 이 종류에서 나가는 링크다.
+// 키는 늘 있고 빈 값은 [], {}, ""이다. 스키마 형의 YAML 태그와 JSON 계약이 엮이지 않게 따로 둔다.
+type typeJSON struct {
+	Type         string              `json:"type"`
+	Table        string              `json:"table"`
+	Key          string              `json:"key"`
+	Properties   []string            `json:"properties"`
+	Times        []string            `json:"times"`
+	Numbers      []string            `json:"numbers"`
+	Descriptions map[string]string   `json:"descriptions"`
+	Segments     map[string][]string `json:"segments"`
+	Derived      []derivedJSON       `json:"derived"`
+	Durations    map[string]string   `json:"durations"`
+	Links        []linkJSON          `json:"links"`
+}
+
+type derivedJSON struct {
+	Name     string   `json:"name"`
+	Of       string   `json:"of"`
+	Agg      string   `json:"agg"`
+	Property string   `json:"property"`
+	Where    []string `json:"where"`
+}
+
+type linkJSON struct {
+	Name   string `json:"name"`
+	Column string `json:"column"`
+	To     string `json:"to"`
+}
+
+// queryJSON과 actionJSON은 -json q, -json act의 원소다.
+type queryJSON struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Params      map[string]string `json:"params"`
+	Args        []string          `json:"args"`
+}
+
+type actionJSON struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	On          string   `json:"on"`
+	When        []string `json:"when"`
+	Command     string   `json:"command"`
+}
+
+// list는 nil 슬라이스를 빈 슬라이스로 바꾼다. JSON에서 null 대신 []가 된다.
+func list[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// dict는 nil 사전을 빈 사전으로 바꾼다. JSON에서 null 대신 {}가 된다.
+func dict[V any](m map[string]V) map[string]V {
+	if m == nil {
+		return map[string]V{}
+	}
+	return m
+}
+
+func newTypesJSON(schema Schema) []typeJSON {
+	var rows []typeJSON
+	for _, typ := range schema.Types() {
+		o := schema.Objects[typ]
+		derived := []derivedJSON{}
+		for _, d := range o.Derived {
+			derived = append(derived, derivedJSON{d.Name, d.Of, d.Agg, d.Property, list(d.Where)})
+		}
+		links := []linkJSON{}
+		for _, l := range schema.Links {
+			if l.From == typ {
+				links = append(links, linkJSON{l.Name, l.Column, l.To})
+			}
+		}
+		rows = append(rows, typeJSON{typ, o.Table, o.Key, list(o.Properties), list(o.Times), list(o.Numbers),
+			dict(o.Descriptions), dict(o.Segments), derived, dict(o.Durations), links})
+	}
+	return list(rows)
+}
+
 func writeJSON(out io.Writer, rows any) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
@@ -256,7 +338,7 @@ func run(args []string, out *bytes.Buffer, stderr *errOut, now time.Time) error 
 		return err
 	}
 	if fs.Arg(0) == "q" {
-		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], out, stderr, now)
+		return runQuery(schema, args[:len(args)-fs.NArg()], fs.Args()[1:], *asJSON, out, stderr, now)
 	}
 	if fs.Arg(0) == "act" {
 		return runAct(schema, fs, *dbPath, *all, out, now)
@@ -278,8 +360,8 @@ func run(args []string, out *bytes.Buffer, stderr *errOut, now time.Time) error 
 		}
 		return runReport(schema, args[:len(args)-fs.NArg()], out, stderr, now)
 	}
-	if *asJSON && !slices.Contains([]string{"list", "show", "count"}, fs.Arg(0)) {
-		return errors.New("-json은 list, show, count에만 씁니다")
+	if *asJSON && !slices.Contains([]string{"list", "show", "count", "types"}, fs.Arg(0)) {
+		return errors.New("-json은 list, show, count, types와 이름 없는 q, act에만 씁니다")
 	}
 	if *sum && (*all == "" || fs.Arg(0) != "count") {
 		return errors.New("-sum은 -C의 count에만 씁니다")
@@ -304,6 +386,9 @@ func run(args []string, out *bytes.Buffer, stderr *errOut, now time.Time) error 
 	}
 	if *fail && fs.Arg(0) != "list" && fs.Arg(0) != "count" {
 		return errors.New("-fail은 list와 count에만 씁니다")
+	}
+	if fs.NArg() == 1 && fs.Arg(0) == "types" && *asJSON {
+		return writeJSON(out, newTypesJSON(schema))
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "types" {
 		for _, typ := range schema.Types() {
@@ -648,9 +733,16 @@ func foundOrNil(fail bool, found int) error {
 	return nil
 }
 
-// runQuery는 저장된 질의를 다룬다. 이름이 없으면 질의마다 이름, 설명, 인자를 한 줄로 찍는다.
+// runQuery는 저장된 질의를 다룬다. 이름이 없으면 질의마다 이름, 설명, 인자를 한 줄로 찍는다. asJSON이면 JSON 배열이다.
 // 이름이 있으면 명령줄의 옵션(flags) 뒤에 매개변수를 바꾼 인자를 붙여 run을 다시 부른다. 손으로 친 명령과 같은 출력과 오류다.
-func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, stderr *errOut, now time.Time) error {
+func runQuery(schema Schema, flags, rest []string, asJSON bool, out *bytes.Buffer, stderr *errOut, now time.Time) error {
+	if len(rest) == 0 && asJSON {
+		rows := []queryJSON{}
+		for _, q := range schema.Queries {
+			rows = append(rows, queryJSON{q.Name, q.Description, dict(q.Params), list(q.Args)})
+		}
+		return writeJSON(out, rows)
+	}
 	if len(rest) == 0 {
 		for _, q := range schema.Queries {
 			fmt.Fprintf(out, "%s\t%s\t%s\n", q.Name, q.Description, strings.Join(q.Args, " "))
@@ -672,17 +764,28 @@ func runQuery(schema Schema, flags, rest []string, out *bytes.Buffer, stderr *er
 	return run(slices.Concat(flags, expanded), out, stderr, now)
 }
 
-// runAct는 액션을 다룬다. 이름이 없으면 액션마다 이름, 종류, 설명, 조건, 명령 틀을 한 줄로 찍는다.
+// runAct는 액션을 다룬다. 이름이 없으면 액션마다 이름, 종류, 설명, 조건, 명령 틀을 한 줄로 찍는다. -json이면 JSON 배열이다.
 // 이름이 있으면 그 액션의 조건과 덧붙인 조건에 모두 맞는 객체마다 key와 채운 명령 줄을 찍는다. 명령은 실행하지 않는다.
 func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buffer, now time.Time) error {
 	var others []string
+	asJSON := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name != "s" && f.Name != "d" && f.Name != "C" {
+		switch {
+		case f.Name == "json" && fs.NArg() == 1:
+			asJSON = f.Value.String() == "true"
+		case f.Name != "s" && f.Name != "d" && f.Name != "C":
 			others = append(others, "-"+f.Name)
 		}
 	})
 	if len(others) > 0 {
-		return fmt.Errorf("act에는 -s, -d, -C만 씁니다 (%s)", strings.Join(others, ", "))
+		return fmt.Errorf("act에는 -s, -d, -C만 씁니다. 이름 없는 act는 -json도 받습니다 (%s)", strings.Join(others, ", "))
+	}
+	if asJSON {
+		rows := []actionJSON{}
+		for _, a := range schema.Actions {
+			rows = append(rows, actionJSON{a.Name, a.Description, a.On, list(a.When), a.Command})
+		}
+		return writeJSON(out, rows)
 	}
 	if fs.NArg() == 1 {
 		for _, a := range schema.Actions {
