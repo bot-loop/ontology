@@ -1,5 +1,5 @@
 verify:
-  - test -z "$(gofmt -l .)"
+  - test -z "$("$(go env GOROOT)/bin/gofmt" -l . | tee /dev/stderr)"  # go가 고른 도구 모음의 gofmt. 걸린 파일은 표준 오류로
   - go vet ./...
   - go test ./...
 # scout가 실패한 점검을 draft 일감으로 만든다.
