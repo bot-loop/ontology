@@ -6,7 +6,7 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구임. 읽�
 |---|---|---|
 | 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step), 점검(check), 문맥 페이지(context) | 있음 |
 | 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 문맥 페이지 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
-| 액션 | 조건에 맞는 객체마다 낼 정해진 명령 | 제안만(`act`). 실행은 사람이 한다 |
+| 액션 | 조건에 맞는 객체마다 낼 정해진 명령 | 제안만(`act`). 실행은 사람이 함 |
 
 - 무엇이 객체이고 링크인지는 코드가 아니라 `schema.yaml`에 적음.
 
@@ -409,7 +409,7 @@ bin/ontology -d <저널> count run settled outcome=published 'settled!='  # 결�
   - 날짜로 고르려면 `>=`와 `<=`를 함께 씀.
 
 - 숫자 속성과 견줄 값은 `3` 같은 정수임.
-  - 지금 스키마의 숫자 속성은 실행의 `attempts`와 단계의 `attempt`임.
+  - 지금 스키마의 숫자 속성은 실행의 `attempts`, `cost_micros`와 단계의 `attempt`, `cost_micros`, `turns`임.
   - 정수가 아닌 값(`abc`, `1.5`, `3d`)은 오류로 끝남.
 - `task_id`나 `bug`처럼 스키마가 시각으로도 숫자로도 적지 않은 속성을 견주면 오류로 끝남.
   - 글자로 견주면 `T-10`이 `T-2`보다 앞서서 틀린 답이 오류 없이 나옴.
@@ -488,7 +488,7 @@ objects:
 - `where`는 `of` 종류의 조건임.
 - 모으는 단위는 `of` 종류의 객체임.
   - key 하나에 행이 여럿인 종류면 `list`와 같이 속성마다 가장 큰 값을 그 객체의 값으로 봄.
-  - `where`와 `property`를 그 값에 검
+  - `where`와 `property`도 그 값으로 따짐.
 - 이름은 그 객체의 key, 속성, 다른 파생 속성과 겹치지 않음.
 - `where`와 `property`는 다른 파생 속성과 링크 조건을 쓰지 않음.
 - 틀리면 스키마를 읽을 때 오류로 끝남.
@@ -890,6 +890,7 @@ actions:
 ## 한 주에 한 번 보는 것
 
 - 여러 저장소를 혼자 볼 때 한 주에 한 번 아래 아홉을 차례로 돌림.
+  - 이 아홉은 주마다 보는 기본 묶음이고, 저장된 질의 전체는 아래 표에 있음.
   - 지표마다 표 하나가 나옴.
 - 아홉은 `schema.yaml`의 `queries`에 저장된 질의임.
   - `bin/ontology q`가 이름, 설명, 실제로 도는 인자를 보여 줌.
@@ -908,7 +909,7 @@ bin/ontology -C ~/projects q escalated     # 8. 이번 주에 사람에게 넘�
 bin/ontology -C ~/projects q causes        # 9. 실행이 멈춘 원인별 수
 ```
 
-- `report`는 `schema.yaml`의 저장된 질의 모두를 이 순서로 한 번에 돌림.
+- `report`는 `schema.yaml`의 저장된 질의 모두를 `schema.yaml`에 적힌 순서(아래 표의 순서)로 한 번에 돌림.
   - 질의마다 `# 이름: 설명` 한 줄 뒤에 `q <이름>`과 같은 표가 나옴.
   - 질의 사이는 빈 줄 하나임.
 
@@ -946,7 +947,13 @@ settled_at:week	total	closed	merged
 | `waiting` | `list run @waiting` |
 | `stale` | `list run @stale` |
 | `escalated` | `list run outcome=escalated 'started_at>={since}'` (`since` 기본값 `0w`) |
+| `lead-time` | `-sum -stat lead_h count run settled_at:week settled=merged 'settled_at>={since}'` |
+| `rework` | `-sum -share count run settled_at:week,bug settled=merged 'settled_at>={since}'` |
 | `causes` | `-sum count run cause 'cause!=' 'started_at>={since}'` |
+| `reverts` | `-sum count run reverted_at:week 'reverted_at>={since}'` |
+| `revert-rate` | `-sum -ratio 'reverted_at!=' count run merged_at:week 'merge_sha!=' 'merged_at>={since}'` |
+| `used-pages` | `-sum count context page dropped=0 'started_at>={since}'` (`since` 기본값 `90d`) |
+| `replay-cases` | `list run settled=merged 'base_sha!=' 'settled_at>={since}'` (`since` 기본값 `90d`, `-d`로도 씀) |
 
 둘째 질의는 그 주에 결말이 난 검토 요청 가운데 병합된 비율임.
 
