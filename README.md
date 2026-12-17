@@ -939,6 +939,8 @@ settled_at:week	total	closed	merged
 | `results` | `-sum -wide count run started_at:week,outcome 'started_at>={since}'` |
 | `merge-rate` | `-sum -share count run settled_at:week,settled 'settled_at>={since}'` |
 | `first-pass` | `-sum -share count step started_at:week,ok name=verify attempt=1 'started_at>={since}'` |
+| `review-pass` | `-sum -share count step started_at:week,ok name=review 'started_at>={since}'` |
+| `review-miss` | `-sum -share count run settled_at:week,merged_head settled=merged 'merged_head!=' 'settled_at>={since}'` |
 | `attempts` | `-sum -stat attempts count run started_at:week 'outcome!=' 'started_at>={since}'` |
 | `review-wait` | `-sum -stat review_h count run settled_at:week settled=merged 'settled_at>={since}'` |
 | `waiting` | `list run @waiting` |
@@ -947,6 +949,14 @@ settled_at:week	total	closed	merged
 | `causes` | `-sum count run cause 'cause!=' 'started_at>={since}'` |
 
 둘째 질의는 그 주에 결말이 난 검토 요청 가운데 병합된 비율임.
+
+- `review-pass`는 리뷰 단계의 승인율임.
+  - 낮아진 것이 구현 탓인지 리뷰어 탓인지는 이 수로 가르지 못함.
+- `review-miss`는 리뷰가 놓친 것의 근사임.
+  - 병합된 실행 가운데 사람 커밋이 더해진 뒤 병합된 것(`changed`)의 비율임.
+  - 리뷰어가 승인했는데 사람이 고쳐야 했다는 뜻이라 높으면 리뷰 지시를 봄.
+  - 올린 커밋 그대로 병합됐는지 모르는 실행(빈 값)은 세지 않음.
+- 리뷰어가 틀리게 거절한 것(오탐)은 저널에 사람의 판정이 없어 재지 못함.
 
 ```
 $ bin/ontology -C ~/projects q merge-rate

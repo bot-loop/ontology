@@ -89,6 +89,14 @@ queries:
     description: 첫 시도 검증 통과율
     params: {since: 4w}
     args: [-sum, -share, count, step, 'started_at:week,ok', name=verify, attempt=1, 'started_at>={since}']
+  - name: review-pass
+    description: 리뷰 단계의 승인율. 낮아지면 구현이 나빠졌거나 리뷰어가 까다로워진 것이고 이 수로는 가르지 못함
+    params: {since: 4w}
+    args: [-sum, -share, count, step, 'started_at:week,ok', name=review, 'started_at>={since}']
+  - name: review-miss
+    description: 리뷰가 놓친 것의 근사. 병합된 실행 가운데 사람 커밋이 더해진 뒤 병합된 것(merged_head=changed)의 비율
+    params: {since: 4w}
+    args: [-sum, -share, count, run, 'settled_at:week,merged_head', settled=merged, 'merged_head!=', 'settled_at>={since}']
   - name: attempts
     description: 실행당 시도 수의 중앙값과 최대
     params: {since: 4w}
