@@ -139,6 +139,10 @@ queries:
     description: 문맥 페이지별로 구현 지시에 들어간 실행 수. 첫 칸이 llm-wiki --unused-norms의 입력
     params: {since: 90d}
     args: [-sum, count, context, page, dropped=0, 'started_at>={since}']
+  - name: replay-cases
+    description: factory replay 사례의 후보. 병합된 실행 가운데 base_sha가 있는 것. merged_head=same은 올린 그대로 병합된 것, changed는 사람이 고친 뒤 병합된 것
+    params: {since: 90d}
+    args: [list, run, settled=merged, 'base_sha!=', 'settled_at>={since}']
 # 액션. ontology act <이름>은 when에 맞는 객체마다 command의 {이름}을 그 값으로 채운 줄을 찍기만 한다. 실행은 사람이 한다.
 actions:
   - name: retry-usage-limit

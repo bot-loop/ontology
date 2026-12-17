@@ -1105,6 +1105,23 @@ merged_at:week	count	match	ratio
 - DORA의 변경 실패율은 배포 가운데 운영에서 실패를 일으킨 비율임.
   - 되돌리지 않고 앞으로 고친 실패는 여기에 들지 않음.
 
+### replay 사례 뽑기
+
+- `q replay-cases`는 software-factory의 `factory replay`에 쓸 사례 후보를 냄.
+  - 병합된 실행 가운데 `base_sha`가 있는 것임. 사람이 받아들인 답이 있는 일감이라 사례로 쓰기 좋음.
+  - `merged_head=same`은 올린 그대로 병합된 것이고 `changed`는 사람이 고친 뒤 병합된 것임. `changed`가 더 어려운 사례임.
+  - 기간은 `since`이고 기본값은 `90d`임.
+- 사례 폴더의 `case.yaml`에 옮길 값은 `base_sha`임. `repo`는 저널에 없어 사람이 적음.
+- holdout은 사람이 정함.
+  - 한 가지 방법은 그 실행이 올린 커밋(`pushed_sha`)에서 바뀐 테스트 파일을 사례의 `holdout/`에 두는 것임.
+  - 재생하는 에이전트는 `base_sha`에서 시작하므로 그 테스트를 보지 못함.
+
+```sh
+bin/ontology -d <저널> -json q replay-cases since=180d
+```
+
+- 필요한 열만 보려면 위 출력을 `jq -r '.[].properties | [.task_id, .base_sha, .pushed_sha, .merged_head] | @tsv'`에 넘김.
+
 ### 아직 볼 수 없는 것
 
 - DORA의 배포 빈도와 복구 시간
