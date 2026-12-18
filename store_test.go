@@ -2797,6 +2797,12 @@ func TestActProposesCommands(t *testing.T) {
 		t.Errorf("뒤에 실행이 있는 일감까지 제안함: %q", got)
 	}
 
+	// 묶을 값이 빈 실행은 서로 다른 일감으로 보고 각각 낸다.
+	blank := newJournal(t, journalDDL+"UPDATE runs SET task_id = '', outcome = 'interrupted', cause = 'usage_limit' WHERE id IN (1, 2);")
+	if got, want := table(t, "-d", blank, "act", "retry-usage-limit"), "key\tcommand\n1\tfactory run ''\n2\tfactory run ''\n"; got != want {
+		t.Errorf("빈 task_id를 한 묶음으로 봄: %q", got)
+	}
+
 	// 셸에서 뜻이 바뀌는 글자가 든 값과 빈 값은 작은따옴표로 감싼다. 명령은 실행하지 않는다.
 	made := filepath.Join(t.TempDir(), "made")
 	path := writeSchema(t, "objects:\n  run: {table: runs, key: id, properties: [task_id, title, url, outcome]}\nactions:\n"+

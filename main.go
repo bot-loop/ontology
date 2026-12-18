@@ -850,7 +850,7 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 // key, project, 채울 값에 제어 문자(탭, 줄바꿈 등)가 들면 표의 칸이 밀리거나 줄이 나뉘어 cut이나 awk로 고른 칸이 값 안의 글자가 된다.
 // 채울 값이 -로 시작하면 shellQuote로 감싸도 명령이 옵션으로 읽는다.
 // latestOnly는 items 가운데 per 값이 같은 kind 객체들 중 key가 가장 큰 것만 남긴다.
-// key는 둘 다 정수면 수로, 아니면 글자로 견준다.
+// key는 정수끼리는 수로, 글자끼리는 사전순으로 견주고, 정수가 글자보다 앞이다. per 값이 빈 객체는 묶지 않고 각각 둔다.
 func latestOnly(store *Store, kind string, o Object, per string, items []Instance) ([]Instance, error) {
 	all, err := store.List(kind)
 	if err != nil {
@@ -859,19 +859,25 @@ func latestOnly(store *Store, kind string, o Object, per string, items []Instanc
 	later := func(a, b string) bool {
 		x, errX := strconv.ParseInt(a, 10, 64)
 		y, errY := strconv.ParseInt(b, 10, 64)
-		if errX == nil && errY == nil {
+		switch {
+		case errX == nil && errY == nil:
 			return x > y
+		case (errX == nil) != (errY == nil):
+			return errY == nil // 글자 key가 정수 key보다 뒤다
 		}
 		return a > b
 	}
 	latest := map[string]string{}
 	for _, in := range all {
 		g := in.value(o, per)
-		if k, ok := latest[g]; !ok || later(in.Key, k) {
+		if k, ok := latest[g]; g != "" && (!ok || later(in.Key, k)) {
 			latest[g] = in.Key
 		}
 	}
-	return slices.DeleteFunc(items, func(in Instance) bool { return latest[in.value(o, per)] != in.Key }), nil
+	return slices.DeleteFunc(items, func(in Instance) bool {
+		g := in.value(o, per)
+		return g != "" && latest[g] != in.Key
+	}), nil
 }
 
 func skipped(a Action, o Object, project string, in Instance) string {
