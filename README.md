@@ -636,7 +636,7 @@ $ bin/ontology -json types     # run 원소만 줄여 적음
 $ bin/ontology -json q
 [{"name": "results", "description": "주마다 결과별 실행 수", "params": {"since": "4w"}, "args": ["-sum", "-wide", "count", ...]}, ...]
 $ bin/ontology -json act
-[{"name": "retry-usage-limit", "description": "...", "on": "run", "when": ["outcome=escalated", "cause=usage_limit"], "command": "factory run {task_id}"}]
+[{"name": "retry-usage-limit", "description": "...", "on": "run", "when": ["outcome=interrupted", "cause=usage_limit"], "command": "factory run {task_id}"}]
 ```
 
 - `types`의 원소는 종류마다 하나이고 `types`와 같은 순서임.
@@ -822,7 +822,9 @@ python3 tools/lint.py --norm-effect effect.tsv
   - `used-pages`에는 같은 이름 줄이 둘 찍힘.
   - `-C`로만 씀.
   - `-d`의 표에는 `project` 칸이 없음.
-- `--norm-effect` 쪽을 저장된 질의로 두지 않은 것은 `report`가 모든 저장된 질의를 돌려 90일치 목록이 주간 보고에 섞이기 때문임.
+- `--norm-effect` 쪽을 저장된 질의로 두지 않은 것은 `report`가 모든 저장된 질의를 돌리기 때문임.
+  - 그 입력은 실행마다 문맥 페이지 한 줄씩이라 90일이면 실행 수 × 페이지 수만큼 길어져 주간 보고를 덮음.
+  - 같은 90일 기간인 `used-pages`(페이지별 합계)와 `replay-cases`(병합된 실행만)는 짧아 저장된 질의로 둠.
 
 확인한 것
 
@@ -842,7 +844,7 @@ python3 tools/lint.py --norm-effect effect.tsv
 
 ```
 $ bin/ontology act
-retry-usage-limit	run	에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서	outcome=escalated cause=usage_limit	factory run {task_id}
+retry-usage-limit	run	에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서	outcome=interrupted cause=usage_limit	factory run {task_id}
 $ bin/ontology -C ~/projects act retry-usage-limit
 project	key	command
 b	2	factory run T-2
@@ -850,14 +852,18 @@ $ bin/ontology -C ~/projects act retry-usage-limit 'started_at>=0w'   # 이번 �
 project	key	command
 ```
 
-(2026-12-14 월요일에 돌린 것. 원인 `usage_limit`은 저널에 직접 적어 넣은 값임)
+(2026-12-14 월요일에 돌린 것. 결과 `interrupted`와 원인 `usage_limit`은 저널에 직접 적어 넣은 값임)
+
+- 팩토리는 사용량 한도로 멈춘 실행을 `outcome=interrupted`, `cause=usage_limit`으로 닫음(시도 수를 세지 않음)
+  - 2026-12-18까지 이 액션의 조건이 `outcome=escalated`라 실제 저널에서는 아무것도 걸리지 않았음
+- 그 일감은 `ready`로 돌아가 다음 `poll`이 다시 가져감. 이 액션은 한도가 풀린 뒤 기다리지 않고 바로 돌릴 때 씀
 
 ```yaml
 actions:
   - name: retry-usage-limit                 # 소문자, 숫자, -, _
     description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령
     on: run                                 # 객체 종류
-    when: [outcome=escalated, cause=usage_limit]  # 조건. 비울 수 없다
+    when: [outcome=interrupted, cause=usage_limit]  # 조건. 비울 수 없다
     command: factory run {task_id}          # {이름}은 on 종류의 key나 속성
 ```
 
@@ -1210,7 +1216,9 @@ $ bin/ontology -d <저널> check
   - `go vet ./...`
   - golangci-lint: 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 돌림.
   - `go test ./...`
-- 나머지 셋은 `.factory.yaml`의 verify와 같음.
+- `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
+  - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
+  - golangci-lint는 CI에서만 돎.
 - CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌림.
   - 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대임.
 - Go 버전은 `go.mod`에서 읽음.

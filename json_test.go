@@ -188,7 +188,7 @@ func TestJSONQueryAndActionLists(t *testing.T) {
 	var actions []map[string]any
 	if err := json.Unmarshal(out.Bytes(), &actions); err != nil || len(actions) != 1 || len(actions[0]) != 5 ||
 		actions[0]["name"] != "retry-usage-limit" || actions[0]["on"] != "run" || actions[0]["command"] != "factory run {task_id}" ||
-		fmt.Sprint(actions[0]["when"]) != "[outcome=escalated cause=usage_limit]" {
+		fmt.Sprint(actions[0]["when"]) != "[outcome=interrupted cause=usage_limit]" {
 		t.Errorf("-json act = %q, 오류 = %v", out.String(), err)
 	}
 

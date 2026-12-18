@@ -148,5 +148,5 @@ actions:
   - name: retry-usage-limit
     description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서
     on: run
-    when: [outcome=escalated, cause=usage_limit]
+    when: [outcome=interrupted, cause=usage_limit]  # 팩토리는 사용량 한도로 멈춘 실행을 interrupted로 닫는다
     command: factory run {task_id}
