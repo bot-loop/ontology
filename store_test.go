@@ -2778,16 +2778,23 @@ func TestReportRunsEverySavedQuery(t *testing.T) {
 // act <이름>은 액션의 조건에 맞는 객체마다 명령 틀을 채운 줄을 찍기만 한다. 값은 셸 작은따옴표로 감싼다.
 // 팩토리는 사용량 한도로 멈춘 실행을 outcome=interrupted, cause=usage_limit으로 닫는다(software-factory pipeline.usageLimited).
 func TestActProposesCommands(t *testing.T) {
-	db := newJournal(t, journalDDL+"UPDATE runs SET outcome = 'interrupted', cause = 'usage_limit' WHERE id = 1;")
+	db := newJournal(t, journalDDL+"UPDATE runs SET outcome = 'interrupted', cause = 'usage_limit' WHERE id = 2;")
 	if got, want := table(t, "act"), "retry-usage-limit\trun\t"; !strings.HasPrefix(got, want) ||
 		!strings.HasSuffix(got, "\toutcome=interrupted cause=usage_limit\tfactory run {task_id}\n") {
 		t.Errorf("act = %q", got)
 	}
-	if got, want := table(t, "-d", db, "act", "retry-usage-limit"), "key\tcommand\n1\tfactory run T-1\n"; got != want {
+	if got, want := table(t, "-d", db, "act", "retry-usage-limit"), "key\tcommand\n2\tfactory run T-1\n"; got != want {
 		t.Errorf("act retry-usage-limit = %q", got)
 	}
 	if got, want := table(t, "-d", db, "act", "retry-usage-limit", "started_at>=0w"), "key\tcommand\n"; got != want {
 		t.Errorf("조건을 더한 act = %q", got)
+	}
+
+	// 2026-12-18 QA. 한도가 풀리고 같은 일감이 다시 돌아 올라간 뒤에도 옛 실행을 계속 제안했다.
+	// latest_per: task_id는 같은 일감의 가장 최근 실행이 조건에 맞을 때만 낸다. 실행 1(T-1)은 뒤에 실행 2가 있어 빠진다.
+	again := newJournal(t, journalDDL+"UPDATE runs SET outcome = 'interrupted', cause = 'usage_limit' WHERE id IN (1, 3);")
+	if got, want := table(t, "-d", again, "act", "retry-usage-limit"), "key\tcommand\n3\tfactory run T-2\n"; got != want {
+		t.Errorf("뒤에 실행이 있는 일감까지 제안함: %q", got)
 	}
 
 	// 셸에서 뜻이 바뀌는 글자가 든 값과 빈 값은 작은따옴표로 감싼다. 명령은 실행하지 않는다.
@@ -2842,6 +2849,7 @@ func TestLoadSchemaRejectsBadActions(t *testing.T) {
 		"두 줄 명령":     "  - {name: a, description: 가, on: run, when: [outcome=x], command: \"echo\\nrm\"}\n",
 		"모르는 자리":     "  - {name: a, description: 가, on: run, when: [outcome=x], command: 'echo {title}'}\n",
 		"자리 모양":      "  - {name: a, description: 가, on: run, when: [outcome=x], command: 'echo {Task_id}'}\n",
+		"모르는 묶음":     "  - {name: a, description: 가, on: run, when: [outcome=x], latest_per: title, command: echo}\n",
 	} {
 		if _, err := LoadSchema(writeSchema(t, head+actions)); err == nil || !strings.Contains(err.Error(), "액션 ") {
 			t.Errorf("%s: 오류 = %v", name, err)

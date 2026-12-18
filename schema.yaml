@@ -146,7 +146,8 @@ queries:
 # 액션. ontology act <이름>은 when에 맞는 객체마다 command의 {이름}을 그 값으로 채운 줄을 찍기만 한다. 실행은 사람이 한다.
 actions:
   - name: retry-usage-limit
-    description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서
+    description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 그 일감의 가장 최근 실행일 때만. 한도가 풀린 뒤 그 프로젝트 폴더에서
     on: run
     when: [outcome=interrupted, cause=usage_limit]  # 팩토리는 사용량 한도로 멈춘 실행을 interrupted로 닫는다
+    latest_per: task_id                            # 같은 일감이 다시 돌았으면 옛 실행은 내지 않는다
     command: factory run {task_id}

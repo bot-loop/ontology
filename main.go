@@ -227,6 +227,7 @@ type actionJSON struct {
 	On          string   `json:"on"`
 	When        []string `json:"when"`
 	Command     string   `json:"command"`
+	LatestPer   string   `json:"latest_per,omitempty"`
 }
 
 // list는 nil 슬라이스를 빈 슬라이스로 바꾼다. JSON에서 null 대신 []가 된다.
@@ -783,7 +784,7 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 	if asJSON {
 		rows := []actionJSON{}
 		for _, a := range schema.Actions {
-			rows = append(rows, actionJSON{a.Name, a.Description, a.On, list(a.When), a.Command})
+			rows = append(rows, actionJSON{a.Name, a.Description, a.On, list(a.When), a.Command, a.LatestPer})
 		}
 		return writeJSON(out, rows)
 	}
@@ -815,6 +816,9 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 	for _, j := range targets {
 		err := each(j, schema, now, func(store *Store) error {
 			items, err := store.List(a.On, slices.Concat(a.When, fs.Args()[2:])...)
+			if err == nil && a.LatestPer != "" {
+				items, err = latestOnly(store, a.On, o, a.LatestPer, items)
+			}
 			for _, in := range items {
 				if why := skipped(a, o, j.project, in); why != "" {
 					where := ""
@@ -845,6 +849,31 @@ func runAct(schema Schema, fs *flag.FlagSet, dbPath, all string, out *bytes.Buff
 // skipped는 act가 이 객체의 명령 줄을 내지 않는 까닭이다. 없으면 빈 글자다.
 // key, project, 채울 값에 제어 문자(탭, 줄바꿈 등)가 들면 표의 칸이 밀리거나 줄이 나뉘어 cut이나 awk로 고른 칸이 값 안의 글자가 된다.
 // 채울 값이 -로 시작하면 shellQuote로 감싸도 명령이 옵션으로 읽는다.
+// latestOnly는 items 가운데 per 값이 같은 kind 객체들 중 key가 가장 큰 것만 남긴다.
+// key는 둘 다 정수면 수로, 아니면 글자로 견준다.
+func latestOnly(store *Store, kind string, o Object, per string, items []Instance) ([]Instance, error) {
+	all, err := store.List(kind)
+	if err != nil {
+		return nil, err
+	}
+	later := func(a, b string) bool {
+		x, errX := strconv.ParseInt(a, 10, 64)
+		y, errY := strconv.ParseInt(b, 10, 64)
+		if errX == nil && errY == nil {
+			return x > y
+		}
+		return a > b
+	}
+	latest := map[string]string{}
+	for _, in := range all {
+		g := in.value(o, per)
+		if k, ok := latest[g]; !ok || later(in.Key, k) {
+			latest[g] = in.Key
+		}
+	}
+	return slices.DeleteFunc(items, func(in Instance) bool { return latest[in.value(o, per)] != in.Key }), nil
+}
+
 func skipped(a Action, o Object, project string, in Instance) string {
 	control := func(v string) bool { return strings.ContainsFunc(v, unicode.IsControl) }
 	switch {

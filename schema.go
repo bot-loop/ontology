@@ -95,6 +95,9 @@ type Action struct {
 	On          string   `yaml:"on"`
 	When        []string `yaml:"when"`
 	Command     string   `yaml:"command"`
+	// LatestPer가 있으면 그 속성 값이 같은 객체 가운데 key가 가장 큰 것(가장 최근)만 본다.
+	// 그것이 When에 맞을 때만 명령을 낸다. 같은 일감이 다시 돌았으면 옛 실행은 제안하지 않기 위해서다.
+	LatestPer string `yaml:"latest_per"`
 }
 
 // validate는 액션 하나의 모양을 본다. 조건 없는 액션은 모든 객체에 명령을 내므로 When을 비우지 않는다.
@@ -115,6 +118,9 @@ func (a Action) validate(s Schema) error {
 	// 상대 시각은 질의할 때의 지금으로 센다. 여기서는 모양만 본다.
 	if _, err := s.filters(a.On, a.When, time.Now()); err != nil {
 		return fmt.Errorf("when: %w", err)
+	}
+	if a.LatestPer != "" && !slices.Contains(o.Properties, a.LatestPer) {
+		return fmt.Errorf("latest_per %q: %s의 속성(%s)입니다", a.LatestPer, a.On, strings.Join(o.Properties, ", "))
 	}
 	if strings.TrimSpace(a.Command) == "" || strings.ContainsAny(a.Command, "\r\n") {
 		return fmt.Errorf("command를 한 줄로 적습니다")

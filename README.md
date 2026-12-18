@@ -844,7 +844,7 @@ python3 tools/lint.py --norm-effect effect.tsv
 
 ```
 $ bin/ontology act
-retry-usage-limit	run	에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 한도가 풀린 뒤 그 프로젝트 폴더에서	outcome=interrupted cause=usage_limit	factory run {task_id}
+retry-usage-limit	run	에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령. 그 일감의 가장 최근 실행일 때만. 한도가 풀린 뒤 그 프로젝트 폴더에서	outcome=interrupted cause=usage_limit	factory run {task_id}
 $ bin/ontology -C ~/projects act retry-usage-limit
 project	key	command
 b	2	factory run T-2
@@ -857,6 +857,8 @@ project	key	command
 - 팩토리는 사용량 한도로 멈춘 실행을 `outcome=interrupted`, `cause=usage_limit`으로 닫음(시도 수를 세지 않음)
   - 2026-12-18까지 이 액션의 조건이 `outcome=escalated`라 실제 저널에서는 아무것도 걸리지 않았음
 - 그 일감은 `ready`로 돌아가 다음 `poll`이 다시 가져감. 이 액션은 한도가 풀린 뒤 기다리지 않고 바로 돌릴 때 씀
+- `latest_per: task_id`라서 그 일감의 가장 최근 실행일 때만 냄
+  - 2026-12-18까지는 같은 일감이 다시 돌아 올라간 뒤에도 옛 실행을 계속 제안했음
 
 ```yaml
 actions:
@@ -864,6 +866,7 @@ actions:
     description: 에이전트 사용량 한도로 멈춘 실행의 일감을 다시 돌리는 명령
     on: run                                 # 객체 종류
     when: [outcome=interrupted, cause=usage_limit]  # 조건. 비울 수 없다
+    latest_per: task_id                     # 선택. 이 속성 값이 같은 것 가운데 key가 가장 큰 것만 본다
     command: factory run {task_id}          # {이름}은 on 종류의 key나 속성
 ```
 
