@@ -33,6 +33,8 @@ const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wid
                                     이름 없이 주면 목록 (저널 없이도 된다)
   report                            저장된 질의 모두를 기본 매개변수로 차례로. 질의마다 "# 이름: 설명" 줄 뒤에 표 (-C만)
   version                           빌드 판과 -json 출력 모양의 판 번호(json_contract). 스키마와 저널 없이 된다
+  lint actions [-handlers <파일>] [-bots <폴더>]
+                                    지금 폴더의 types/, links/, actions/ 정의를 검사 (-s와 저널 없이 된다)
 
 조건은 속성=값, 또는 시각 속성과 숫자 속성을 >= <= > <로 견주는 'started_at>=2026-12-01', 'attempts>=2'다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
 속성!=값은 속성=값이 고르지 않는 객체 전부다. 값이 NULL인 객체도 들고, 'outcome!='는 결과가 있는 것이다. 'outcome!=escalated'는 사람에게 넘어가지 않은 실행이다.
@@ -327,6 +329,9 @@ func run(args []string, out *bytes.Buffer, stderr *errOut, now time.Time) error 
 	}
 	if fs.Arg(0) == "version" {
 		return runVersion(fs, out)
+	}
+	if fs.Arg(0) == "lint" {
+		return runLint(fs, out, stderr)
 	}
 	// 빈 -ratio는 주지 않은 것과 구별한다. 셸 변수가 빈 채로 넘어가면 비율 없는 count가 성공으로 끝나기 때문이다.
 	emptyRatio := false

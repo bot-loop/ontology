@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bot-loop/ontology/schema/action_type.v1.json",
+  "title": "action_type.v1 액션 유형 정의",
+  "type": "object",
+  "required": [
+    "api_version", "id", "version", "description", "owner_team", "risk", "executor", "target", "parameters",
+    "proposers", "validation", "submission", "effect", "ontology_edits", "revert", "limits", "audit"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {"const": "action_type.v1"},
+    "id": {"$ref": "#/$defs/name"},
+    "version": {"const": "auto"},
+    "description": {"$ref": "#/$defs/line"},
+    "owner_team": {"type": "string", "pattern": "^team:[a-z0-9][a-z0-9-]{0,62}$"},
+    "risk": {"enum": ["low", "medium", "high"]},
+    "executor": {"enum": ["guard", "publisher"]},
+    "target": {
+      "type": "object",
+      "required": ["param", "object_type"],
+      "additionalProperties": false,
+      "properties": {
+        "param": {"$ref": "#/$defs/name"},
+        "object_type": {"$ref": "#/$defs/type_name"},
+        "creates": {"const": true}
+      }
+    },
+    "parameters": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {"$ref": "#/$defs/parameter"},
+      "contains": {"type": "object", "required": ["type"], "properties": {"type": {"const": "attachment"}}},
+      "minContains": 0,
+      "maxContains": 8
+    },
+    "proposers": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "bots": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$"}
+        },
+        "roles": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/role"}}
+      }
+    },
+    "validation": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/check"}},
+    "submission": {
+      "type": "object",
+      "required": [
+        "approvals", "approver_roles", "role_scope", "distinct", "self_approval", "bind_sha", "expires_in"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {"type": "integer", "minimum": 0, "maximum": 16},
+        "approver_roles": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/role"}},
+        "role_scope": {"enum": ["global", "target_owner"]},
+        "distinct": {"const": true},
+        "self_approval": {"const": "forbid"},
+        "bind_sha": {"enum": ["none", "repo_head", "config_head"]},
+        "expires_in": {"type": "integer", "minimum": 60, "maximum": 86400}
+      },
+      "if": {"required": ["approvals"], "properties": {"approvals": {"const": 0}}},
+      "then": {"properties": {"approver_roles": {"maxItems": 0}}},
+      "else": {"properties": {"approver_roles": {"minItems": 1}}}
+    },
+    "effect": {
+      "type": "object",
+      "required": ["handler", "idempotency_key", "readback"],
+      "additionalProperties": false,
+      "properties": {
+        "handler": {"$ref": "#/$defs/name"},
+        "idempotency_key": {"const": "proposal_id"},
+        "readback": {"const": "required"}
+      }
+    },
+    "ontology_edits": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/edit"}},
+    "revert": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["none", "action", "expiry", "action_and_expiry"]},
+        "action": {"$ref": "#/$defs/name"}
+      },
+      "if": {"required": ["kind"], "properties": {"kind": {"enum": ["action", "action_and_expiry"]}}},
+      "then": {"required": ["action"]},
+      "else": {"maxProperties": 1}
+    },
+    "limits": {
+      "type": "object",
+      "required": ["per_target_open_proposals", "per_day"],
+      "additionalProperties": false,
+      "properties": {
+        "per_target_open_proposals": {"type": "integer", "minimum": 1, "maximum": 100},
+        "per_day": {"type": "integer", "minimum": 1, "maximum": 10000}
+      }
+    },
+    "audit": {
+      "type": "object",
+      "required": ["sensitive_params", "record"],
+      "additionalProperties": false,
+      "properties": {
+        "sensitive_params": {"$ref": "#/$defs/names"},
+        "record": {"$ref": "#/$defs/names"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"required": ["risk"], "properties": {"risk": {"const": "high"}}},
+      "then": {
+        "properties": {
+          "executor": {"const": "guard"},
+          "submission": {"properties": {"approvals": {"minimum": 2}}},
+          "revert": {"properties": {"kind": {"enum": ["action", "expiry", "action_and_expiry"]}}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["risk"], "properties": {"risk": {"const": "medium"}}},
+      "then": {"properties": {"submission": {"properties": {"approvals": {"minimum": 1}}}}}
+    },
+    {
+      "if": {
+        "required": ["risk", "id"],
+        "properties": {"risk": {"const": "low"}, "id": {"not": {"const": "post_review_comment"}}}
+      },
+      "then": {"properties": {"submission": {"properties": {"approvals": {"minimum": 1}}}}}
+    },
+    {
+      "if": {
+        "required": ["risk", "id", "submission"],
+        "properties": {
+          "risk": {"const": "low"},
+          "id": {"const": "post_review_comment"},
+          "submission": {"required": ["approvals"], "properties": {"approvals": {"const": 0}}}
+        }
+      },
+      "then": {"properties": {"executor": {"const": "publisher"}}}
+    }
+  ],
+  "$defs": {
+    "parameter": {
+      "type": "object",
+      "required": ["name", "type", "required"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "type": {
+          "enum": [
+            "string", "int", "duration", "enum", "cidr", "sha", "object_ref", "markdown", "attachment", "string_list"
+          ]
+        },
+        "required": {"type": "boolean"},
+        "description": {"$ref": "#/$defs/line"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "string"}}},
+          "then": {
+            "required": ["max_bytes"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "max_bytes": {"type": "integer", "minimum": 1, "maximum": 8192}
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "int"}}},
+          "then": {
+            "required": ["min", "max"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "min": {"$ref": "#/$defs/safe_int"},
+              "max": {"$ref": "#/$defs/safe_int"}
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "duration"}}},
+          "then": {
+            "required": ["max"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "max": {"type": "integer", "minimum": 1, "maximum": 31536000}
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "enum"}}},
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "values": {"$ref": "#/$defs/values"},
+              "values_from": {"$ref": "#/$defs/config_ref"}
+            },
+            "if": {"required": ["values_from"]},
+            "then": {"properties": {"values": {"maxItems": 0}}},
+            "else": {"required": ["values"]}
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"enum": ["cidr", "sha"]}}},
+          "then": {
+            "additionalProperties": false,
+            "properties": {"name": true, "type": true, "required": true, "description": true}
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "object_ref"}}},
+          "then": {
+            "required": ["object_types"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "object_types": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {"$ref": "#/$defs/type_name"}
+              }
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "markdown"}}},
+          "then": {
+            "required": ["max_bytes"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "max_bytes": {"type": "integer", "minimum": 1, "maximum": 8192}
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "attachment"}}},
+          "then": {
+            "required": ["max_bytes"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "max_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}
+            }
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "string_list"}}},
+          "then": {
+            "required": ["max_items", "max_item_bytes"],
+            "additionalProperties": false,
+            "properties": {
+              "name": true, "type": true, "required": true, "description": true,
+              "max_items": {"type": "integer", "minimum": 1, "maximum": 32},
+              "max_item_bytes": {"type": "integer", "minimum": 1, "maximum": 1024},
+              "values_from": {"$ref": "#/$defs/config_ref"}
+            }
+          }
+        }
+      ]
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "rule", "stages"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/name"},
+        "rule": {
+          "type": "object",
+          "required": ["name", "args"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"$ref": "#/$defs/name"},
+            "args": {"type": "object", "minProperties": 1}
+          }
+        },
+        "stages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["propose", "sign", "execute"]}
+        },
+        "message": {"$ref": "#/$defs/line"}
+      }
+    },
+    "edit": {
+      "type": "object",
+      "if": {"required": ["create"]},
+      "then": {
+        "required": ["set"],
+        "additionalProperties": false,
+        "properties": {"create": {"$ref": "#/$defs/type_name"}, "set": {"$ref": "#/$defs/set"}}
+      },
+      "else": {
+        "if": {"required": ["update"]},
+        "then": {
+          "required": ["set"],
+          "additionalProperties": false,
+          "properties": {"update": {"$ref": "#/$defs/name"}, "set": {"$ref": "#/$defs/set"}}
+        },
+        "else": {
+          "required": ["link", "from", "to"],
+          "additionalProperties": false,
+          "properties": {
+            "link": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+            "from": {"$ref": "#/$defs/end"},
+            "to": {"$ref": "#/$defs/end"}
+          }
+        }
+      }
+    },
+    "end": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {"param": {"$ref": "#/$defs/name"}, "created": {"$ref": "#/$defs/type_name"}}
+    },
+    "set": {
+      "type": "object",
+      "minProperties": 1,
+      "patternProperties": {"^[a-z][a-z0-9_]{0,62}$": {"$ref": "#/$defs/value"}},
+      "additionalProperties": false
+    },
+    "value": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "param": {"$ref": "#/$defs/name"},
+        "now": {"const": true},
+        "now_plus": {"$ref": "#/$defs/name"},
+        "proposal": {"enum": ["id", "reason", "requested_by"]},
+        "const": {"type": ["string", "integer", "boolean"]}
+      }
+    },
+    "values": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/line"}
+    },
+    "names": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "role": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$"},
+    "type_name": {"type": "string", "maxLength": 32, "pattern": "^([A-Z][a-z0-9]+)+$"},
+    "config_ref": {"type": "string", "pattern": "^config\\.[a-z][a-z0-9_]{0,63}$"},
+    "safe_int": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+    "line": {"type": "string", "pattern": "^[^\\p{Cc}]*[^\\p{Cc}\\s][^\\p{Cc}]*$"}
+  }
+}
