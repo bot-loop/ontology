@@ -127,7 +127,7 @@ func TestLintActionsStopsAtTypes(t *testing.T) {
 func TestLintTypes(t *testing.T) {
 	var out, errs bytes.Buffer
 	if code := cli([]string{"lint", "types"}, &out, &errs, testNow); code != 0 || errs.Len() != 0 ||
-		out.String() != "객체 유형 24개, 링크 유형 27개 통과\n" {
+		out.String() != "객체 유형 24개, 링크 유형 28개 통과\n" {
 		t.Errorf("lint types 종료 코드 = %d, 표준 출력 = %q, 표준 오류 = %q", code, out.String(), errs.String())
 	}
 	for _, args := range [][]string{{"lint"}, {"lint", "x"}, {"lint", "types", "x"}, {"-d", "x", "lint", "types"}} {

@@ -10,7 +10,12 @@ parameters:
   - {name: alert, type: object_ref, object_types: [Alert], required: true}
   - {name: mute, type: object_ref, object_types: [Mute], required: true}
 proposers: {roles: [oncall]}
-validation: []
+validation:
+  # 승인 팀은 alert로 정하고 바뀌는 객체는 mute라서 둘의 소속을 확인함
+  - id: mute_of_alert
+    rule: {name: mute_of_alert, args: {mute: mute, alert: alert}}
+    stages: [propose, sign]
+    message: 그 알림에 건 음소거가 아님
 submission: {approvals: 1, approver_roles: [oncall], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: none, expires_in: 3600}
 effect: {handler: unmute_alert, idempotency_key: proposal_id, readback: required}
 ontology_edits:

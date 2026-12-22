@@ -2,6 +2,7 @@ package defs
 
 import (
 	"io/fs"
+	"reflect"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -29,8 +30,8 @@ var firstActions = map[string]firstAction{
 	"close_issue":            {"4f39ec8b744ccb03", "medium", "guard", 1, []string{"member"}, "target_owner", ""},
 	"promote_deploy":         {"8656ea2b88206f7f", "high", "guard", 2, []string{"release-approver"}, "target_owner", "rollback_deploy"},
 	"rollback_deploy":        {"253a0d6b2ac8e359", "medium", "guard", 1, []string{"release-approver"}, "target_owner", ""},
-	"mute_alert":             {"41ebe215fcd35f36", "medium", "guard", 1, []string{"oncall"}, "target_owner", "unmute_alert"},
-	"unmute_alert":           {"561771edf39ae4f2", "medium", "guard", 1, []string{"oncall"}, "target_owner", ""},
+	"mute_alert":             {"65c5654c510aa2c6", "medium", "guard", 1, []string{"oncall"}, "target_owner", "unmute_alert"},
+	"unmute_alert":           {"096bbde2c5bc3eec", "medium", "guard", 1, []string{"oncall"}, "target_owner", ""},
 }
 
 // repoActions는 저장소의 actions/를 고칠 수 있는 사본으로 읽음.
@@ -127,5 +128,48 @@ func TestActionsRevertMustExist(t *testing.T) {
 				t.Errorf("오류 %q(%v)", got, err)
 			}
 		})
+	}
+}
+
+// 승인 팀은 alert로 정하고 바뀌는 객체는 mute임. 소속 확인이 빠지면 다른 팀의 음소거를 해제할 수 있음.
+func TestActionsUnmuteChecksMuteOfAlert(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmute := actions["unmute_alert"]
+	if unmute.Target.Param != "alert" || len(unmute.OntologyEdits) != 1 || unmute.OntologyEdits[0].Update != "mute" {
+		t.Fatalf("대상 %+v, 편집 %+v", unmute.Target, unmute.OntologyEdits)
+	}
+	want := Check{
+		ID:      "mute_of_alert",
+		Rule:    Rule{Name: "mute_of_alert", Args: map[string]any{"mute": "mute", "alert": "alert"}},
+		Stages:  []string{"propose", "sign"},
+		Message: "그 알림에 건 음소거가 아님",
+	}
+	if !slices.ContainsFunc(unmute.Validation, func(c Check) bool { return reflect.DeepEqual(c, want) }) {
+		t.Errorf("unmute_alert의 검증 %+v에 %+v가 없음", unmute.Validation, want)
+	}
+}
+
+// mute_of_alert가 읽는 링크는 mute_alert만 만듦. 다른 액션이 쓰면 소속을 바꿔 확인을 통과할 수 있음.
+func TestActionsMuteOfWrittenByMuteAlert(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]Edit{}
+	for id, a := range actions {
+		for _, e := range a.OntologyEdits {
+			if e.Link == "mute_of" {
+				got[id] = append(got[id], e)
+			}
+		}
+	}
+	want := map[string][]Edit{
+		"mute_alert": {{Link: "mute_of", From: Endpoint{Created: "Mute"}, To: Endpoint{Param: "alert"}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mute_of를 쓰는 편집 %+v, 원함 %+v", got, want)
 	}
 }

@@ -94,6 +94,7 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
 | `alert_on` | Alert → Endpoint 또는 Service (N:1) | 알림 라벨 |
 | `incident_from` | Incident → Alert (1:N) | 장애 도구 |
 | `block_for` | IpBlock → Incident 또는 Alert (N:1) | 제안의 근거 |
+| `mute_of` | Mute → Alert (N:1) | 액션 `mute_alert`의 대상 |
 | `assigned_to` | Issue → Person (N:1) | 트래커 |
 | `member_of` | Person → Team (N:M), Team → Unit (N:1) | IdP |
 | `authored` | Person → PullRequest·Commit (1:N) | 로그인 대응표 |
