@@ -152,6 +152,8 @@ var invalidCases = []struct {
 	{"json_list", "types/repo.yaml", prop + "/type", "schema/enum"},
 	{"marking_unknown", "types/repo.yaml", prop + "/markings/0", "schema/enum"},
 	{"freshness_zero", "types/repo.yaml", "/freshness/event_p95", "schema/pattern"},
+	{"merge_key", "types/repo.yaml", prop + "/<<", "merge_key"},
+	{"string_not_utf8", "types/repo.yaml", prop + "/values/0", "schema/value"},
 	{"file_empty", "types/empty.yaml", "", "yaml"},
 	{"file_two_documents", "types/repo.yaml", "", "yaml"},
 	{"file_extension", "types/x.yml", "", "unexpected_file"},
@@ -287,6 +289,49 @@ func TestNonFiniteNumberRejected(t *testing.T) {
 		if got := where(ps); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, 원함 %v", bad, got, want)
 		}
+	}
+}
+
+func TestMergeKeyAndNonUTF8Forms(t *testing.T) {
+	for name, c := range map[string]struct {
+		properties string
+		want       []string
+	}{
+		"alias": {"  a: &p {type: string, writer: action}\n  b: {<<: *p}\n",
+			[]string{"types/repo.yaml#/properties/b/<<: merge_key"}},
+		"explicit_tag": {"  a: {? !!merge \"<<\" : {type: string}, writer: action}\n",
+			[]string{"types/repo.yaml#/properties/a/<<: merge_key"}},
+		"every_merge_key": {"  a: {<<: {type: string}, writer: action}\n  b: {<<: {type: string}, writer: action}\n",
+			[]string{"types/repo.yaml#/properties/a/<<: merge_key", "types/repo.yaml#/properties/b/<<: merge_key"}},
+		"in_list": {"  a: {type: enum, values: [x, {<<: {a: 1}}], writer: action}\n",
+			[]string{"types/repo.yaml#/properties/a/values/1/<<: merge_key"}},
+		"binary_key": {"  !!binary /w==: {type: string, writer: action}\n",
+			[]string{"types/repo.yaml#/properties: schema/value"}},
+		"binary_description": {"  a: {type: string, writer: action, description: !!binary /w==}\n",
+			[]string{"types/repo.yaml#/properties/a/description: schema/value"}},
+		"quoted_key_is_not_merge": {"  a: {\"<<\": {type: string}, type: string, writer: action}\n",
+			[]string{"types/repo.yaml#/properties/a: schema/additionalProperties"}},
+		"broken_base64": {"  a: {type: string, writer: action, description: !!binary '*'}\n",
+			[]string{"types/repo.yaml#: yaml"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ps := loadProblems(t, fstest.MapFS{"types/repo.yaml": objectYAML("Repo", "repo", c.properties)})
+			if got := where(ps); !slices.Equal(got, c.want) {
+				t.Errorf("%v, 원함 %v\n%v", got, c.want, ps)
+			}
+		})
+	}
+}
+
+// !!binary라도 UTF-8이면 보통 문자열임.
+func TestBinaryUTF8Accepted(t *testing.T) {
+	set, err := newValidator(t).LoadSet(fstest.MapFS{"types/repo.yaml": objectYAML("Repo", "repo",
+		"  a: {type: string, writer: action, description: !!binary 7ZWc}\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.Objects["Repo"].Properties["a"].Description; got != "한" {
+		t.Errorf("%q", got)
 	}
 }
 

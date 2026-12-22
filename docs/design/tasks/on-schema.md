@@ -413,7 +413,7 @@ func TableName(objectName string) string
 ### `LoadSet`
 
 1. `types/`, `links/`의 항목을 이름순으로 읽음
-2. 파일마다 `yaml.v3`로 `any`에 풀고, 두 번째 문서가 `io.EOF`인지 확인
+2. 파일마다 `yaml.v3`로 노드에 풀고, 두 번째 문서가 `io.EOF`인지 확인. 노드에서 병합 키와 UTF-8이 아닌 `!!binary` 값을 거부한 뒤 `any`에 풂
 3. 푼 값을 JSON으로 바꾸지 않고 스키마에 넘김. 따옴표 없는 날짜(`time.Time`)와 문자열이 아닌 키가 다른 값으로 바뀌지 않고 오류가 됨
 4. 통과한 파일만 `yaml.v3`로 구조체에 풀고 폴더와 `kind`, 파일 이름과 `name`을 견줌
 5. 객체 유형에 공통 속성 여섯을 채움
@@ -426,9 +426,10 @@ func TableName(objectName string) string
 | 코드 | 때 | `Pointer` |
 |---|---|---|
 | `yaml` | YAML 문법 오류, 빈 파일, 중복 키, 문서 둘 이상 | 빈 글자 |
+| `merge_key` | YAML 병합 키(`<<`, `!!merge`). 풀면 어느 값이 이겼는지 남지 않음. 따옴표를 친 `"<<"`는 보통 키라서 해당하지 않음 | 그 `<<` 키 |
 | `schema/<키워드>` | JSON Schema 위반. 키워드는 라이브러리 `ErrorKind.KeywordPath()`의 첫 값(`required`, `pattern`, `type`, `enum`, `const`, `additionalProperties` 등) | 위반한 값. `required`와 `additionalProperties`는 그 객체 |
 | `schema/false` | `properties`에 공통 속성 이름을 적음(`kind.FalseSchema`) | `/properties/<이름>` |
-| `schema/value` | JSON에 없는 값. 따옴표 없는 날짜, 문자열이 아닌 키(`kind.InvalidJsonValue`) | 그 값 |
+| `schema/value` | JSON에 없는 값. 따옴표 없는 날짜, 문자열이 아닌 키(`kind.InvalidJsonValue`), `.nan`과 `.inf`, UTF-8이 아닌 `!!binary` 값 | 그 값. `!!binary` 키는 문자열이 아닌 키라서 그 키를 가진 매핑 |
 | `kind_mismatch` | `types/`에 `link`, `links/`에 `object` | `/kind` |
 | `name_mismatch` | 파일 이름과 `name`이 다름 | `/name` |
 | `unexpected_file` | `*.yaml` 일반 파일이 아닌 항목 | 빈 글자 |
@@ -512,6 +513,8 @@ func TableName(objectName string) string
 | `json_list` | `type: json`에 `list: true` | `P/type` | `schema/enum` |
 | `marking_unknown` | `markings: [secret]` | `P/markings/0` | `schema/enum` |
 | `freshness_zero` | `event_p95: 0m` | `/freshness/event_p95` | `schema/pattern` |
+| `merge_key` | `full_name: {<<: [{writer: action}, {writer: derived}], type: string}` | `P/<<` | `merge_key` |
+| `string_not_utf8` | `values: [!!binary /w==]` | `P/values/0` | `schema/value` |
 | `file_empty` | 빈 파일 | 빈 글자 | `yaml` |
 | `file_two_documents` | `---`로 나눈 문서 둘 | 빈 글자 | `yaml` |
 | `file_extension` | `types/x.yml` 추가 | 빈 글자 | `unexpected_file` |
@@ -533,6 +536,8 @@ func TableName(objectName string) string
 | 속성마다 쓰는 쪽 하나 | `link`의 `required`에서 `writer` | `TestInvalidDefinitions/link_writer_missing` |
 | 속성마다 쓰는 쪽 하나 | YAML 중복 키 거부(중복을 받는 파서로 바꿈) | `TestInvalidDefinitions/writer_key_twice`, `property_twice` |
 | 속성마다 쓰는 쪽 하나 | `properties`의 공통 이름 `false` 여섯 | `TestCommonNamesReserved`의 여섯 전부, `TestInvalidDefinitions/common_redeclared` |
+| 속성마다 쓰는 쪽 하나 | 병합 키 거부 | `TestInvalidDefinitions/merge_key`, `TestMergeKeyAndNonUTF8Forms` |
+| 문자열은 UTF-8 | UTF-8 검사 | `TestInvalidDefinitions/string_not_utf8`, `TestMergeKeyAndNonUTF8Forms` |
 | 공통 속성 누락 거부 | `object`의 `required`에서 `common` | `TestInvalidDefinitions/common_missing` |
 | 공통 속성 누락 거부 | `common`의 `required`에서 `writer` | `TestInvalidDefinitions/common_writer_missing` |
 | 공통 속성 누락 거부 | `LoadSet`이 채우는 여섯 중 하나 | `TestCommonPropertiesAdded` |

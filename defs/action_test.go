@@ -773,6 +773,14 @@ func TestActionFiles(t *testing.T) {
 	}
 }
 
+// LoadActions도 LoadSet과 같은 파일 읽기를 씀.
+func TestActionMergeKeyAndNonUTF8(t *testing.T) {
+	wantProblems(t, fstest.MapFS{"actions/x.yaml": yamlFile("target: {<<: [{creates: true}, {creates: false}]}\n")},
+		"actions/x.yaml#/target/<<: merge_key")
+	wantProblems(t, fstest.MapFS{"actions/x.yaml": yamlFile("parameters: [{values: [!!binary /w==]}]\n")},
+		"actions/x.yaml#/parameters/0/values/0: schema/value")
+}
+
 func TestActionSetChecksWaitForFiles(t *testing.T) {
 	files := baseActions()
 	files["actions/unblock_ip.yaml"] = yamlFile(replaced(t, unblockIP, "risk: medium", "risk: severe"))
