@@ -1,0 +1,41 @@
+api_version: action_type.v1
+id: post_review_comment
+version: auto
+description: PR에 리뷰 요약과 줄 지적을 게시한다
+owner_team: team:devex
+risk: low
+executor: publisher
+target: {param: pr, object_type: PullRequest}
+parameters:
+  - {name: pr, type: object_ref, object_types: [PullRequest], required: true}
+  - {name: head_sha, type: sha, required: true}
+  - {name: comments, type: attachment, max_bytes: 65536, required: true}
+  - {name: summary, type: markdown, max_bytes: 8192, required: true}
+proposers: {bots: [review-bot]}
+validation:
+  - id: pr_of_run
+    rule: {name: pr_of_run, args: {pr: pr}}
+    stages: [propose, sign]
+    message: 이 실행을 부른 PR이 아님
+  - id: head_sha_current
+    rule: {name: head_sha_current, args: {pr: pr, sha: head_sha}}
+    stages: [propose, sign]
+    message: PR의 현재 head가 아님
+  - id: paths_changed
+    rule: {name: attachment_paths_changed, args: {param: comments, pr: pr}}
+    stages: [propose, sign]
+    message: PR이 바꾸지 않은 경로의 지적이 있음
+  - id: comment_count
+    rule: {name: attachment_items_max, args: {param: comments, max: 30}}
+    stages: [propose, sign, execute]
+    message: 줄 지적은 30개까지임
+  - id: once_per_run
+    rule: {name: once_per_run, args: {pr: pr}}
+    stages: [propose, sign]
+    message: 같은 실행이 이 PR에 이미 제안함
+submission: {approvals: 0, approver_roles: [], role_scope: global, distinct: true, self_approval: forbid, bind_sha: repo_head, expires_in: 1800}
+effect: {handler: post_review_comment, idempotency_key: proposal_id, readback: required}
+ontology_edits: []
+revert: {kind: action, action: dismiss_review_comment}
+limits: {per_target_open_proposals: 1, per_day: 500}
+audit: {sensitive_params: [], record: [pr, head_sha]}

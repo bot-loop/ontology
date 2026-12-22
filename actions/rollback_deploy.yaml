@@ -1,0 +1,25 @@
+api_version: action_type.v1
+id: rollback_deploy
+version: auto
+description: 서비스를 전에 배포한 이미지로 되돌린다
+owner_team: team:platform
+risk: medium
+executor: guard
+target: {param: service, object_type: Service}
+parameters:
+  - {name: service, type: object_ref, object_types: [Service], required: true}
+  - {name: env, type: enum, values_from: config.deploy_envs, required: true}
+  - {name: image_digest, type: sha, required: true}
+proposers: {roles: [member]}
+# 장애 중에 쓰는 액션이라 배포 금지 시간대와 열린 장애를 보지 않음
+validation:
+  - id: deployed_before
+    rule: {name: digest_deployed_before, args: {service: service, env: env, digest: image_digest}}
+    stages: [propose, sign]
+    message: 그 환경에 배포한 적이 없는 digest임
+submission: {approvals: 1, approver_roles: [release-approver], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: config_head, expires_in: 7200}
+effect: {handler: rollback_deploy, idempotency_key: proposal_id, readback: required}
+ontology_edits: []
+revert: {kind: none}
+limits: {per_target_open_proposals: 1, per_day: 20}
+audit: {sensitive_params: [], record: [service, env, image_digest]}

@@ -1,0 +1,19 @@
+api_version: action_type.v1
+id: dismiss_review_comment
+version: auto
+description: 게시한 리뷰를 철회한다
+owner_team: team:devex
+risk: low
+executor: guard
+target: {param: pr, object_type: PullRequest}
+parameters:
+  - {name: pr, type: object_ref, object_types: [PullRequest], required: true}
+  - {name: review_id, type: string, max_bytes: 64, required: true}
+proposers: {roles: [member]}
+validation: []
+submission: {approvals: 1, approver_roles: [member], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: none, expires_in: 86400}
+effect: {handler: dismiss_review_comment, idempotency_key: proposal_id, readback: required}
+ontology_edits: []
+revert: {kind: none}
+limits: {per_target_open_proposals: 1, per_day: 50}
+audit: {sensitive_params: [], record: [pr, review_id]}
