@@ -11,6 +11,7 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
   - `source`: 수집기가 출처에서 읽어 쓴다. 액션은 이 속성을 직접 바꾸지 못한다
   - `action`: 온톨로지 액션 유형만 쓴다(Proposal, Approval, 담당 지정 등)
   - `derived`: 다른 객체에서 계산해(집계, 최근 값) 저장하는 열이다. 계산 작업이 덮어쓴다. 저장하지 않는 계산은 속성으로 두지 않고 저장된 질의에 둔다
+- 객체 유형 표의 「쓰는 쪽」은 공통 속성과 속성의 기본값이다. 다른 쪽이 쓰는 속성은 `` `label`(action) ``, `` `stale`(derived) ``처럼 이름 바로 뒤 괄호의 첫 말로 적는다
 - 모든 객체에 공통 속성을 둔다
 
 | 속성 | 뜻 |
@@ -22,93 +23,117 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
 | `markings` | 접근 표지. `repo:<id>`, `team:<id>`, `data:customer`, `pii` 등(architecture.md 「권한」) |
 
 - 신선도는 「출처 변경 → 온톨로지 반영」 지연의 목표다. 웹훅 경로 p95 목표와 전체 재대조 주기를 함께 적는다. 재대조는 웹훅을 놓쳤을 때의 상한이다
+  - 표의 「즉시」, 「실행 직후」, 「정의 병합 직후」는 정의의 `1m`이다. `/` 뒤가 없거나 「없음」이면 재대조가 없다
 
 ## 객체 유형
 
 ### 코드와 변경
 
-| 유형 | 주요 속성 | 출처 | 신선도(웹훅 p95 / 재대조) |
-|---|---|---|---|
-| `Repo` | `full_name`, `default_branch`, `visibility`, `archived`, `topics`, `codeowners_sha` | GitHub REST·웹훅 `repository` | 2분 / 6시간 |
-| `Service` | `name`, `tier`(1~3), `runtime`, `deploy_target`, `slo_ref` | 서비스 카탈로그 파일(저장소 안 `service.yaml`) | 2분(push 웹훅) / 6시간 |
-| `PullRequest` | `number`, `title`, `state`, `draft`, `author`, `base`, `head_sha`, `merge_sha`, `merged_at`, `closed_at`, `changed_paths_ref`, `labels` | GitHub 웹훅 `pull_request` | 2분 / 1시간(열린 것만) |
-| `Commit` | `sha`, `author_login`, `committed_at`, `message_title`, `paths_ref` | GitHub 웹훅 `push` | 2분 / 6시간 |
-| `Finding` | `rule_id`, `rule_version`, `path`, `line`, `severity`, `severity_raw`, `category`, `review_sha`, `label`(6분류), `applied_before_merge`, `outdated_7d` | review-bot 실행 기록(bot-record span), 사람 라벨은 액션 | 실행 직후 / 하루 |
-| `CheckRun` | `name`, `head_sha`, `status`, `conclusion`, `started_at`, `completed_at`, `attempt`, `workflow_ref` | GitHub 웹훅 `check_run`·`workflow_run` | 2분 / 1시간 |
-| `Deploy` | `service`, `env`, `version`, `image_digest`, `config_commit`, `started_at`, `finished_at`, `result`, `rolled_back_at` | 설정 저장소 커밋, Argo CD 이벤트, deploy-check 실행 기록 | 2분 / 1시간 |
+| 유형 | 주요 속성 | 출처 | 신선도(웹훅 p95 / 재대조) | 쓰는 쪽 |
+|---|---|---|---|---|
+| `Repo` | `full_name`, `default_branch`, `visibility`, `archived`, `topics`, `codeowners_sha` | GitHub REST·웹훅 `repository` | 2분 / 6시간 | `source:github` |
+| `Service` | `name`, `tier`(1~3), `runtime`, `deploy_target`, `slo_ref` | 서비스 카탈로그 파일(저장소 안 `service.yaml`) | 2분(push 웹훅) / 6시간 | `source:catalog` |
+| `PullRequest` | `number`, `title`, `state`, `draft`, `author`, `base`, `head_sha`, `merge_sha`, `merged_at`, `closed_at`, `changed_paths_ref`, `labels` | GitHub 웹훅 `pull_request` | 2분 / 1시간(열린 것만) | `source:github` |
+| `Commit` | `sha`, `author_login`, `committed_at`, `message_title`, `paths_ref` | GitHub 웹훅 `push` | 2분 / 6시간 | `source:github` |
+| `Finding` | `rule_id`, `rule_version`, `path`, `line`, `severity`, `severity_raw`, `category`, `review_sha`, `label`(action, 6분류), `applied_before_merge`(derived), `outdated_7d`(derived) | review-bot 실행 기록(bot-record span), 사람 라벨은 액션 | 실행 직후 / 하루 | `source:botrun` |
+| `CheckRun` | `name`, `head_sha`, `status`, `conclusion`, `started_at`, `completed_at`, `attempt`, `workflow_ref` | GitHub 웹훅 `check_run`·`workflow_run` | 2분 / 1시간 | `source:github` |
+| `Deploy` | `service`, `env`, `version`, `image_digest`, `config_commit`, `started_at`, `finished_at`, `result`, `rolled_back_at` | 설정 저장소 커밋, Argo CD 이벤트, deploy-check 실행 기록 | 2분 / 1시간 | `source:deploy` |
 
 ### 운영
 
-| 유형 | 주요 속성 | 출처 | 신선도 |
-|---|---|---|---|
-| `Endpoint` | `service`, `method`, `route`(템플릿), `p50_ms_by_hour`(derived, 최근 14일), `p99_ms_by_hour`, `req_per_h`, `error_rate`, `slow_hours_14d`(derived) | OTel span 집계(ops-board DDSketch), servicegraph | 1시간 집계 창 / 하루 |
-| `Alert` | `rule`, `severity`, `fired_at`, `resolved_at`, `fingerprint`, `reactions`, `noise_votes` | 알림 관리자 웹훅, 메신저 반응 | 1분 / 15분 |
-| `Incident` | `title`, `severity`, `opened_at`, `mitigated_at`, `resolved_at`, `commander`, `postmortem_ref` | 장애 도구 또는 Jira 장애 프로젝트 | 2분 / 1시간 |
-| `IpBlock` | `cidr`, `reason`, `expires_at`, `applied_at`, `readback_ok`, `removed_at`, `gateway` | 액션 `block_ip` 결과와 게이트웨이 차단 목록 readback | 실행 직후 / 15분(차단 목록 재대조) |
-| `Mute` | `alert_rule`, `scope`, `until`, `reason` | 액션 `mute_alert` 결과와 알림 관리자 readback | 실행 직후 / 15분 |
+| 유형 | 주요 속성 | 출처 | 신선도 | 쓰는 쪽 |
+|---|---|---|---|---|
+| `Endpoint` | `service`, `method`, `route`(템플릿), `p50_ms_by_hour`(derived, 최근 14일), `p99_ms_by_hour`(derived, 최근 14일), `req_per_h`, `error_rate`, `slow_hours_14d`(derived) | OTel span 집계(ops-board DDSketch), servicegraph | 1시간 집계 창 / 하루 | `source:ops_board` |
+| `Alert` | `rule`, `severity`, `fired_at`, `resolved_at`, `fingerprint`, `reactions`, `noise_votes` | 알림 관리자 웹훅, 메신저 반응 | 1분 / 15분 | `source:alert` |
+| `Incident` | `title`, `severity`, `opened_at`, `mitigated_at`, `resolved_at`, `commander`, `postmortem_ref` | 장애 도구 또는 Jira 장애 프로젝트 | 2분 / 1시간 | `source:incident` |
+| `IpBlock` | `cidr`, `reason`, `expires_at`, `applied_at`, `readback_ok`, `removed_at`, `gateway` | 액션 `block_ip` 결과와 게이트웨이 차단 목록 readback | 실행 직후 / 15분(차단 목록 재대조) | `action` |
+| `Mute` | `alert_rule`(derived), `scope`, `until`, `reason` | 액션 `mute_alert` 결과와 알림 관리자 readback | 실행 직후 / 15분 | `action` |
 
 ### 일과 사람
 
-| 유형 | 주요 속성 | 출처 | 신선도 |
-|---|---|---|---|
-| `Issue` | `tracker`(`github`, `jira`), `key`, `title`, `status`, `status_category`, `assignee`, `reporter`, `labels`, `due`, `updated_at` | Jira 웹훅·REST, GitHub `issues` 웹훅 | 2분 / 1시간 |
-| `Person` | `display_name`, `github_login`, `slack_user_id`, `jira_account_id`, `active` | 사내 디렉터리(SCIM 또는 IdP), 각 도구 ID 대응표 | 1시간 / 하루 |
-| `Team` | `name`, `slug`, `parent`, `oncall_schedule_ref`, `channel_id` | IdP 그룹 또는 GitHub 팀 | 1시간 / 하루 |
-| `Unit` | `name`, `kind`(조직 단위), `lead` | 조직도 | 하루 / 하루 |
-| `Doc` | `kind`(`wiki`, `spec`, `plan`, `runbook`), `title`, `url`, `source_hash`, `canonical`(정본 여부), `stale`(derived) | llm-wiki 저장소, 문서 도구 내보내기 | 10분(push) / 하루 |
-| `Thread` | `channel_id`, `thread_ts`, `started_at`, `bot_replies`, `resolved` | Slack 이벤트(관문 inbox) | 1분 / 없음(이벤트로만) |
+| 유형 | 주요 속성 | 출처 | 신선도 | 쓰는 쪽 |
+|---|---|---|---|---|
+| `Issue` | `tracker`(`github`, `jira`), `key`, `title`, `status`, `status_category`, `assignee`, `reporter`, `labels`, `due`, `updated_at` | Jira 웹훅·REST, GitHub `issues` 웹훅 | 2분 / 1시간 | `source:issue` |
+| `Person` | `display_name`, `github_login`, `slack_user_id`, `jira_account_id`, `active` | 사내 디렉터리(SCIM 또는 IdP), 각 도구 ID 대응표 | 1시간 / 하루 | `source:idp` |
+| `Team` | `name`, `slug`, `parent`, `oncall_schedule_ref`, `channel_id` | IdP 그룹 또는 GitHub 팀 | 1시간 / 하루 | `source:idp` |
+| `Unit` | `name`, `kind`(조직 단위), `lead` | 조직도 | 하루 / 하루 | `source:idp` |
+| `Doc` | `kind`(`wiki`, `spec`, `plan`, `runbook`), `title`, `url`, `source_hash`, `canonical`(정본 여부), `stale`(derived) | llm-wiki 저장소, 문서 도구 내보내기 | 10분(push) / 하루 | `source:doc` |
+| `Thread` | `channel_id`, `thread_ts`, `started_at`, `bot_replies`, `resolved` | Slack 이벤트(관문 inbox) | 1분 / 없음(이벤트로만) | `source:slack` |
 
 - `Person`은 연락에 필요한 ID만 둔다. 이메일, 전화번호, 직급은 두지 않는다
 - `Thread`는 메시지 본문을 저장하지 않는다. 본문이 필요하면 bot-record의 `bot.input_ref`처럼 가려진 저장 위치를 가리킨다
 
 ### 봇과 결정
 
-| 유형 | 주요 속성 | 출처 | 신선도 |
-|---|---|---|---|
-| `Bot` | `bot_id`, `definition_version`, `owner_team`, `kind`, `data_scope`, `enabled`, `budget` | bot-runtime 봇 정의(`bot.v1`) | 정의 병합 직후 / 하루 |
-| `BotRun` | `trace_id`, `bot`, `trigger`, `task_key`, `execution_status`, `model`, `prompt_version`, `cost_usd`, `latency_ms`, `verified`, `unverified` | bot-record span(OTel Collector → 온톨로지 수집기), software-factory 저널 | 1분 / 하루(대사와 같은 창) |
-| `Proposal` | `action_type`, `action_type_version`, `params`, `reason`, `bound_sha`, `requested_by`(봇 또는 사람), `on_behalf_of`, `status`, `expires_at`, `evidence_refs` | 액션 제안(온톨로지 API) | 즉시 |
-| `Approval` | `proposal`, `approver`, `decision`(`approve`, `reject`), `decided_at`, `role_at_decision` | bot-approval 이벤트 | 즉시 |
-| `Execution` | `proposal`, `envelope_nonce`, `executor_version`, `started_at`, `result`, `readback_ok`, `external_ref` | bot-guard 실행 기록 | 즉시 |
-| `Outcome` | `subject`(Proposal 또는 Finding), `kind`, `value`, `decided_by`(`human`, `rule`), `decided_at` | 재채점 작업, 사람 라벨 액션 | 하루 |
+| 유형 | 주요 속성 | 출처 | 신선도 | 쓰는 쪽 |
+|---|---|---|---|---|
+| `Bot` | `bot_id`, `definition_version`, `owner_team`, `kind`, `data_scope`, `enabled`, `budget` | bot-runtime 봇 정의(`bot.v1`) | 정의 병합 직후 / 하루 | `source:botdef` |
+| `BotRun` | `trace_id`, `bot`, `trigger`, `task_key`, `execution_status`, `model`, `prompt_version`, `cost_usd`, `latency_ms`, `verified`, `unverified` | bot-record span(OTel Collector → 온톨로지 수집기), software-factory 저널 | 1분 / 하루(대사와 같은 창) | `source:botrun` |
+| `Proposal` | `action_type`, `action_type_version`, `params`, `reason`, `bound_sha`, `requested_by`(봇 또는 사람), `on_behalf_of`, `status`, `expires_at`, `evidence_refs` | 액션 제안(온톨로지 API) | 즉시 / 하루 | `action` |
+| `Approval` | `proposal`, `approver`, `decision`(`approve`, `reject`), `decided_at`, `role_at_decision` | bot-approval 이벤트 | 즉시 / 하루 | `action` |
+| `Execution` | `proposal`, `envelope_nonce`, `executor_version`, `started_at`, `result`, `readback_ok`, `external_ref` | bot-guard 실행 기록 | 즉시 / 하루 | `action` |
+| `Outcome` | `subject`(Proposal 또는 Finding), `kind`, `value`, `decided_by`(`human`, `rule`), `decided_at` | 재채점 작업, 사람 라벨 액션 | 하루 | `action` |
 
 - `Outcome`이 Palantir의 액션 기록과 우리 구성이 갈라지는 자리다. 결정 기록에 더해 「그 결정이 나중에 맞았는지」를 사람의 결과로 붙인다(mapping.md 「다르게 할 것」)
   - 예: `block_ip` 제안 → 3일 뒤 오차단으로 해제됨, `post_review_comment` → 머지 전 반영됨, `promote_deploy` → 14일 안 되돌림 없음
 
 ## 링크 유형
 
-| 링크 | 방향(카디널리티) | 근거 데이터 |
-|---|---|---|
-| `repo_owned_by` | Repo → Team (N:1, 기본 소유) | CODEOWNERS 기본 규칙, 카탈로그 |
-| `path_owned_by` | Repo → Team (N:M, 경로 단위, 속성 `pattern`) | CODEOWNERS |
-| `service_in_repo` | Service → Repo (N:1) | `service.yaml` 위치 |
-| `endpoint_of` | Endpoint → Service (N:1) | OTel `service.name` |
-| `calls` | Endpoint → Endpoint (N:M, 속성 `calls_per_h`, `p50_ms`) | OTel servicegraph |
-| `pr_in` | PullRequest → Repo (N:1) | GitHub |
-| `pr_contains` | PullRequest → Commit (1:N) | GitHub |
-| `pr_fixes` | PullRequest → Issue (N:M) | PR 본문 키, Jira 개발 패널 |
-| `finding_on` | Finding → PullRequest (N:1) | review-bot 기록 |
-| `check_for` | CheckRun → Commit (N:1) | GitHub |
-| `deploy_of` | Deploy → Service (N:1) | 설정 저장소 경로 |
-| `deploy_includes` | Deploy → Commit (N:M, 지난 배포와의 차이) | 이미지 라벨의 커밋, 비교 API |
-| `alert_on` | Alert → Endpoint 또는 Service (N:1) | 알림 라벨 |
-| `incident_from` | Incident → Alert (1:N) | 장애 도구 |
-| `block_for` | IpBlock → Incident 또는 Alert (N:1) | 제안의 근거 |
-| `mute_of` | Mute → Alert (N:1) | 액션 `mute_alert`의 대상 |
-| `assigned_to` | Issue → Person (N:1) | 트래커 |
-| `member_of` | Person → Team (N:M), Team → Unit (N:1) | IdP |
-| `authored` | Person → PullRequest·Commit (1:N) | 로그인 대응표 |
-| `doc_mentions` | Doc → Service·Endpoint·Repo (N:M, 속성 `evidence_span`) | 규칙 추출(경로, 서비스 이름, 용어집) |
-| `doc_owned_by` | Doc → Team (N:1) | 정본 프런트매터 |
-| `run_of` | BotRun → Bot (N:1) | span `bot.id` |
-| `run_on` | BotRun → PullRequest·Issue·Thread·Deploy·Alert (N:1) | span `bot.task_key`, `bot.pr_number`, `bot.thread_id` |
-| `proposed_in` | Proposal → BotRun (N:1) | 제안의 `traceparent` |
-| `proposal_targets` | Proposal → 대상 객체 (N:1) | 액션 유형의 대상 파라미터 |
-| `approval_of`, `execution_of` | Approval·Execution → Proposal (N:1) | 승인·실행 기록 |
-| `outcome_of` | Outcome → Proposal·Finding (N:1) | 재채점 |
+| 링크 | 방향(카디널리티) | 근거 데이터 | 쓰는 쪽 |
+|---|---|---|---|
+| `repo_owned_by` | Repo → Team (N:1, 기본 소유) | CODEOWNERS 기본 규칙 | `source:github` |
+| `path_owned_by` | Repo → Team (N:M, 경로 단위, 속성 `pattern`) | CODEOWNERS | `source:github` |
+| `service_in_repo` | Service → Repo (N:1) | `service.yaml` 위치 | `source:catalog` |
+| `endpoint_of` | Endpoint → Service (N:1) | OTel `service.name` | `source:ops_board` |
+| `calls` | Endpoint → Endpoint (N:M, 속성 `calls_per_h`, `p50_ms`) | OTel servicegraph | `source:ops_board` |
+| `pr_in` | PullRequest → Repo (N:1) | GitHub | `source:github` |
+| `pr_contains` | PullRequest → Commit (1:N) | GitHub | `source:github` |
+| `pr_fixes` | PullRequest → Issue (N:M) | PR 본문 키, Jira 개발 패널 | `source:github` |
+| `finding_on` | Finding → PullRequest (N:1) | review-bot 기록 | `source:botrun` |
+| `check_for` | CheckRun → Commit (N:1) | GitHub | `source:github` |
+| `deploy_of` | Deploy → Service (N:1) | 설정 저장소 경로 | `source:deploy` |
+| `deploy_includes` | Deploy → Commit (N:M, 지난 배포와의 차이) | 이미지 라벨의 커밋, 비교 API | `source:deploy` |
+| `alert_on` | Alert → Endpoint 또는 Service (N:1) | 알림 라벨 | `source:alert` |
+| `incident_from` | Incident → Alert (1:N) | 장애 도구 | `source:incident` |
+| `block_for` | IpBlock → Incident 또는 Alert (N:1) | 제안의 근거 | `action` |
+| `mute_of` | Mute → Alert (N:1) | 액션 `mute_alert`의 대상 | `action` |
+| `assigned_to` | Issue → Person (N:1) | 트래커 | `source:issue` |
+| `issue_in` | Issue → Repo (N:1, GitHub 이슈만) | 트래커 | `source:issue` |
+| `member_of` | Person → Team (N:M), Team → Unit (N:1) | IdP | `source:idp` |
+| `authored` | Person → PullRequest·Commit (1:N) | 로그인 대응표 | `source:github` |
+| `doc_mentions` | Doc → Service·Endpoint·Repo (N:M, 속성 `evidence_span`) | 규칙 추출(경로, 서비스 이름, 용어집) | `source:doc_extract` |
+| `doc_owned_by` | Doc → Team (N:1) | 정본 프런트매터 | `source:doc` |
+| `run_of` | BotRun → Bot (N:1) | span `bot.id` | `source:botrun` |
+| `run_on` | BotRun → PullRequest·Issue·Thread·Deploy·Alert (N:1) | span `bot.task_key`, `bot.pr_number`, `bot.thread_id` | `source:botrun` |
+| `proposed_in` | Proposal → BotRun (N:1) | 제안의 `traceparent` | `action` |
+| `proposal_targets` | Proposal → 대상 객체 (N:1) | 액션 유형의 대상 파라미터 | `action` |
+| `approval_of`, `execution_of` | Approval·Execution → Proposal (N:1) | 승인·실행 기록 | `action` |
+| `outcome_of` | Outcome → Proposal·Finding (N:1) | 재채점 | `action` |
 
 - 링크도 속성처럼 쓰는 쪽이 하나다. `doc_mentions`는 규칙 추출기만, `assigned_to`는 트래커 수집기만 쓴다
 - 담당 지정처럼 사람이 정하는 링크는 출처 시스템(Jira 담당자, CODEOWNERS)을 바꾸는 액션으로 만든다. 온톨로지 안에만 있는 담당 링크는 두지 않는다
+
+### 쓰는 쪽을 정한 근거
+
+- `Finding.applied_before_merge`, `outdated_7d`는 `derived`다
+  - review-bot의 채점(`score merged`, `score outdated`)이 리뷰한 커밋, 머지 커밋, 그 뒤 이력을 견줘 계산하는 값이다
+  - 머지와 7일 창이 지나야 정해진다. 실행 직후의 실행 기록에는 없어 `source:botrun`이 쓸 수 없고, 사람이나 액션이 고치는 값도 아니다
+- `repo_owned_by`의 쓰는 쪽은 `source:github` 하나다
+  - 링크는 행 전체를 쓰는 쪽이 하나다. CODEOWNERS와 카탈로그 둘이 쓰면 값이 다를 때 뒤에 쓴 쪽이 승인 팀을 바꾼다
+  - CODEOWNERS는 저장소 안에 있고 `path_owned_by`와 원본이 같다. 카탈로그(`service.yaml`)는 서비스 단위라 저장소 하나에 여럿일 수 있다
+  - CODEOWNERS 기본 규칙이 없는 저장소는 링크가 없고, 소유 팀이 필요한 승인은 거부된다
+
+### Issue의 소유 팀
+
+`role_scope: target_owner`인 `create_issue`, `close_issue`의 소유 팀은 아래 순서로 찾는다. 어느 단계든 값이 없으면 승인을 거부한다.
+
+| 트래커 | `create_issue`(대상 이슈가 아직 없음) | `close_issue`(대상 `Issue`) |
+|---|---|---|
+| GitHub | `container`와 `full_name`이 같은 `Repo` → `repo_owned_by` → `Team` | `Issue` → `issue_in` → `Repo` → `repo_owned_by` → `Team` |
+| Jira | 설정 `config.jira_project_owners`에서 `container`(프로젝트 키)의 팀 | 같은 설정에서 `Issue.key`의 프로젝트 키(`PROJ-12`면 `PROJ`)의 팀 |
+
+- Jira 프로젝트와 팀을 잇는 객체가 없어 설정으로 둔다
+- `issue_in`은 GitHub 이슈에만 만든다
 
 ## 회의 메모의 쓰임과 질의
 

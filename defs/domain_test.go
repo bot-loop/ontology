@@ -17,7 +17,8 @@ func domainFS() fs.FS { return os.DirFS("..") }
 var (
 	code      = regexp.MustCompile("`([A-Za-z0-9_]+)`")
 	parens    = regexp.MustCompile(`\([^()]*\)`)
-	derived   = regexp.MustCompile("`([a-z0-9_]+)`\\(derived")
+	mark      = regexp.MustCompile("`([a-z0-9_]+)`\\((action|derived)[,)]")
+	span      = regexp.MustCompile(`^(\d+)(분|시간)`)
 	direction = regexp.MustCompile(`([A-Za-z·]+) → ([^(]+?) \(([N1]:[NM1])([^)]*)\)`)
 	orNames   = regexp.MustCompile(`·| 또는 `)
 )
@@ -51,6 +52,25 @@ func docRows(t *testing.T, title string) [][]string {
 	return rows
 }
 
+// docDuration은 신선도 칸의 글을 정의의 기간 표기로 바꿈. 「없음」은 빈 글자.
+func docDuration(t *testing.T, text string) string {
+	t.Helper()
+	text = strings.TrimSpace(parens.ReplaceAllString(text, ""))
+	switch text {
+	case "즉시", "실행 직후", "정의 병합 직후":
+		return "1m"
+	case "하루":
+		return "1d"
+	case "없음":
+		return ""
+	}
+	m := span.FindStringSubmatch(text)
+	if m == nil {
+		t.Fatalf("모르는 신선도 표기: %q", text)
+	}
+	return m[1] + map[string]string{"분": "m", "시간": "h"}[m[2]]
+}
+
 func TestDomainObjectsMatchDoc(t *testing.T) {
 	set, err := newValidator(t).LoadSet(domainFS())
 	if err != nil {
@@ -79,10 +99,30 @@ func TestDomainObjectsMatchDoc(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s 속성 = %v, 문서 = %v", name, got, want)
 		}
-		for _, m := range derived.FindAllStringSubmatch(row[1], -1) {
-			if w := o.Properties[m[1]].Writer; w != "derived" {
-				t.Errorf("%s.%s writer = %q, 문서는 derived", name, m[1], w)
+		writer := Writer(strings.Trim(row[4], " `"))
+		if o.Common.Writer != writer {
+			t.Errorf("%s common.writer = %q, 문서 = %q", name, o.Common.Writer, writer)
+		}
+		marked := map[string]Writer{}
+		for _, m := range mark.FindAllStringSubmatch(row[1], -1) {
+			marked[m[1]] = Writer(m[2])
+		}
+		for _, p := range got {
+			want, ok := marked[p]
+			if !ok {
+				want = writer
 			}
+			if w := o.Properties[p].Writer; w != want {
+				t.Errorf("%s.%s writer = %q, 문서 = %q", name, p, w, want)
+			}
+		}
+		p95, reconcile, _ := strings.Cut(row[3], " / ")
+		freshness := Freshness{EventP95: docDuration(t, p95)}
+		if reconcile != "" {
+			freshness.Reconcile = docDuration(t, reconcile)
+		}
+		if o.Freshness == nil || *o.Freshness != freshness {
+			t.Errorf("%s freshness = %+v, 문서 = %+v", name, o.Freshness, freshness)
 		}
 	}
 }
@@ -106,6 +146,9 @@ func TestDomainLinksMatchDoc(t *testing.T) {
 			if !ok {
 				t.Errorf("%s: 정의 파일이 없음", name)
 				continue
+			}
+			if writer := Writer(strings.Trim(row[3], " `")); link.Writer != writer {
+				t.Errorf("%s writer = %q, 문서 = %q", name, link.Writer, writer)
 			}
 			var want []End
 			var props []string
@@ -134,8 +177,8 @@ func TestDomainLinksMatchDoc(t *testing.T) {
 			}
 		}
 	}
-	if seen != 28 || len(set.Links) != 28 {
-		t.Errorf("문서의 링크 %d개, 정의 %d개. 둘 다 28이어야 함", seen, len(set.Links))
+	if seen != 29 || len(set.Links) != 29 {
+		t.Errorf("문서의 링크 %d개, 정의 %d개. 둘 다 29여야 함", seen, len(set.Links))
 	}
 }
 

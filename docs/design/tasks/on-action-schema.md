@@ -1014,7 +1014,7 @@ git diff --exit-code origin/main -- defs/schema.go schema/ontology.v1.json schem
 ## 다음 작업에 넘기는 것
 
 - 이슈 #7
-  - `create_issue`는 `role_scope: target_owner`인데 대상이 아직 없는 객체라 소유 팀을 따라갈 시작점이 없음. `container`가 문자열이면 `bot-approval`이 소유 팀을 찾지 못함. 검사기는 이 조합을 막지 않음
+  - `create_issue`는 `role_scope: target_owner`인데 대상이 아직 없는 객체라 소유 팀을 따라갈 시작점이 없음. `container`에서 소유 팀을 찾는 경로는 domain-ontology.md 「Issue의 소유 팀」에 정함. 검사기는 이 조합을 막지 않음
   - `unmute_alert`는 `Mute`를 고쳐야 하므로 `alert`와 별도로 `object_ref(Mute)` 파라미터가 필요함
 - `bot-guard#4`
   - `-handlers`가 읽을 목록 파일을 저장소에 두고, 등록된 핸들러와 같은지 그 저장소의 테스트로 확인함

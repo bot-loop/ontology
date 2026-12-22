@@ -31,6 +31,7 @@ effect: {handler: mute_alert, idempotency_key: proposal_id, readback: required}
 ontology_edits:
   - create: Mute
     set:
+      scope: {param: matchers}
       until: {now_plus: duration}
       reason: {param: reason}
   # unmute_alert의 mute_of_alert가 이 링크로 소속을 확인함
