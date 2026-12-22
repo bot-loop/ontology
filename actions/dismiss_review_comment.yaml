@@ -10,7 +10,12 @@ parameters:
   - {name: pr, type: object_ref, object_types: [PullRequest], required: true}
   - {name: review_id, type: string, max_bytes: 64, required: true}
 proposers: {roles: [member]}
-validation: []
+validation:
+  # 승인 팀은 pr로 정하고 철회할 리뷰는 review_id로 정해서 둘의 소속을 확인함
+  - id: review_of_pr
+    rule: {name: review_of_pr, args: {review_id: review_id, pr: pr}}
+    stages: [propose, sign]
+    message: 봇이 그 PR에 올린 리뷰가 아님
 submission: {approvals: 1, approver_roles: [member], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: none, expires_in: 86400}
 effect: {handler: dismiss_review_comment, idempotency_key: proposal_id, readback: required}
 ontology_edits: []

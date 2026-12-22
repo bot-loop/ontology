@@ -125,7 +125,7 @@
 
 ### 등록된 규칙 함수
 
-함수는 아래 21개이고 정의의 `rule.name`은 이 안에서만 고름. 인자는 모두 필수이고 표에 없는 인자는 거부함.
+함수는 아래 22개이고 정의의 `rule.name`은 이 안에서만 고름. 인자는 모두 필수이고 표에 없는 인자는 거부함.
 
 인자 종류의 표기:
 
@@ -164,6 +164,7 @@
 | `slo_alert_has_incident` | `alert`: `ref(Alert)` | tier 1 SLO 호출 알림이면 열린 장애가 있음 |
 | `active_mutes_max` | `alert`: `ref(Alert)`, `max`: 1~1000 | 알림 소유 팀의 진행 중 음소거가 이번 것을 더해 `max`개 이하 |
 | `mute_of_alert` | `mute`: `ref(Mute)`, `alert`: `ref(Alert)` | `mute`의 `mute_of` 링크가 `alert`를 가리킴. 링크가 없으면 거부 |
+| `review_of_pr` | `review_id`: `string`, `pr`: `ref(PullRequest)` | `external_ref`가 `review_id`와 글자 그대로 같은 `Execution`이 있고, 그 실행의 제안(`execution_of`)이 `post_review_comment`이며 제안의 대상(`proposal_targets`)이 `pr`임. 그런 실행 기록이 없으면 거부 |
 
 - `create_issue`의 라벨 허용 목록은 `string_list`의 `values_from`이, `mute_alert`의 7일 상한은 `duration`의 `max`가 맡으므로 함수를 두지 않음
 - 함수를 더하거나 인자를 바꾸면 이 표, `defs/action.go`, Go·Rust 구현, 공용 벡터를 함께 고침
@@ -817,8 +818,8 @@ unblock_ip 03628c0f6ad65820
 | `TestActionRequiredFields/<필드>` | 최상위 필드 17개를 하나씩 빼면 `schema/required` 하나 |
 | `TestActionPolicyApprovalOnlyReviewComment/<id>` | `risk: low`, `approvals: 0`인 정의가 다른 아홉 id에서 모두 `/submission/approvals`의 `schema/minimum`으로 실패 |
 | `TestActionEditRejectsCommon/<이름>` | 공통 속성 여섯을 `set`에 적으면 `edit_common` |
-| `TestActionRules/<함수>` | 함수 21개마다 맞는 호출이 통과하고, 인자를 하나씩 빼면 `rule_args`, 단계를 바꾸면 `rule_stages` |
-| `TestActionRuleNames` | `RuleNames()`가 테스트에 글자로 적은 21개와 같음 |
+| `TestActionRules/<함수>` | 함수 22개마다 맞는 호출이 통과하고, 인자를 하나씩 빼면 `rule_args`, 단계를 바꾸면 `rule_stages` |
+| `TestActionRuleNames` | `RuleNames()`가 테스트에 글자로 적은 22개와 같음 |
 | `TestActionFiles` | `actions/` 없음(`no_actions`), `x.yml`(`unexpected_file`), 빈 파일과 중복 키(`yaml`), 읽기 실패(보통 오류) |
 | `TestActionSetChecksWaitForFiles` | `unblock_ip`이 스키마에서 실패하면 `block_ip`의 `unknown_action`은 나오지 않음 |
 | `TestActionProblemsSorted` | 파일 둘의 오류가 모두 나오고 50번 돌려도 순서가 같음 |
@@ -832,7 +833,7 @@ unblock_ip 03628c0f6ad65820
 | `TestLintActions` | 임시 폴더의 정의가 통과하고 출력이 위 형식과 같음. 플래그를 주면 「대조하지 않음」에서 빠짐 |
 | `TestLintActionsRejects` | 틀린 정의, 없는 핸들러, 없는 파일, 모르는 인자가 종료 코드 1이고 표준 출력이 빔 |
 
-- 열거하는 이름(다른 아홉 id, 공통 속성 여섯, 규칙 21개, 최상위 필드 17개)은 테스트에 글자로 적음. 구현의 목록을 돌면 구현에서 하나를 빼도 통과함
+- 열거하는 이름(다른 아홉 id, 공통 속성 여섯, 규칙 22개, 최상위 필드 17개)은 테스트에 글자로 적음. 구현의 목록을 돌면 구현에서 하나를 빼도 통과함
 - 아홉 id: `block_ip`, `unblock_ip`, `create_issue`, `close_issue`, `promote_deploy`, `rollback_deploy`, `mute_alert`, `unmute_alert`, `dismiss_review_comment`
 
 ### 테스트가 쓰는 정의 집합

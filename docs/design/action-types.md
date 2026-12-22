@@ -147,7 +147,7 @@ audit:
 | `evidence_refs` | Proposal | 근거 객체 ID 목록 |
 | `approver`, `role_at_decision`, `decided_at` | Approval | 클릭 시점에 확인한 역할 |
 | `key_id`, `nonce` | Execution | 승인 문서 서명 키와 1회 값 |
-| `executor_version`, `external_ref`, `readback_ok` | Execution | 실행기 판, 바깥 시스템의 결과 ID(이슈 URL, 커밋 SHA) |
+| `executor_version`, `external_ref`, `readback_ok` | Execution | 실행기 판, 바깥 시스템의 결과 ID(이슈 URL, 커밋 SHA, 리뷰 ID) |
 | `refusal` | Proposal, Execution | 거부 코드(`validation:<id>`, `self_approval`, `sha_mismatch`, `expired` 등) |
 
 - bot-record span 속성 대응: `bot.proposed_action`(JSON), `bot.approval_status`, `bot.approved_by`, `bot.approval_bound_sha`, `bot.approval_expires_at`은 지금 스키마에 있다. `bot.action_type_version`, `bot.proposal_id`, `bot.refusal`을 더한다(bot-record 스키마 이슈)
@@ -175,12 +175,19 @@ audit:
 | 제안 | review-bot |
 | 검증 | 대상 PR이 이 실행을 부른 PR과 같음, `head_sha`가 PR의 현재 head와 같음, 지적마다 `path`가 PR 변경 경로 안에 있음, 같은 실행에서 요약 댓글 하나 |
 | 승인 | 0(정책 승인). 승인자 칸에 `policy:post_review_comment@<version>`을 넣어 서명 |
-| 실행 | 게시기가 PR 리뷰 API로 한 번에 올림. readback은 올린 리뷰 ID로 다시 읽어 댓글 수 비교 |
-| 되돌리기 | `dismiss_review_comment`(사람 1인 승인, PR 작성자나 대상 저장소 소유 팀) |
+| 실행 | 게시기가 PR 리뷰 API로 한 번에 올림. readback은 올린 리뷰 ID로 다시 읽어 댓글 수 비교. 리뷰 ID는 `Execution.external_ref`에 남김 |
+| 되돌리기 | `dismiss_review_comment`(사람 1인 승인, 대상 저장소 소유 팀 `member`). 철회할 `review_id`가 대상 `pr`에 올린 리뷰인지 확인함(`review_of_pr`) |
 | 재채점 | Finding별 `applied_before_merge`, `outdated_7d`, 사람 라벨 6분류 |
 
 - 사람 승인 없는 정책 승인은 이 액션 하나만 허용한다(ADR-0003). 리뷰 댓글은 되돌릴 수 있고 PR 하나에 갇힌다. 대신 실행기를 게시기로 좁히고 게시기는 변경 토큰이 없다(댓글 쓰기 권한만)
 - 이 액션을 액션 유형으로 두는 이유는 감사 기록과 재채점을 다른 액션과 같은 Proposal·Execution·Outcome 모양으로 모으기 위해서다
+- `dismiss_review_comment`는 `pr`의 소유 팀이 승인하고 `review_id`의 리뷰를 철회한다. 둘이 어긋나면 승인 권한이 없는 저장소의 리뷰가 철회되므로 제안과 서명 단계에서 소속을 본다. `external_ref`가 `review_id`인 실행이 `pr`를 대상으로 한 `post_review_comment` 제안의 것이어야 하고, 어긋나면 `validation:review_of_pr`로 거부한다
+  - 확인은 규칙 함수가 맡는다. 근거인 실행 기록이 객체 저장소에 있고 실행기는 객체 저장소를 읽지 않는다. 리뷰가 달린 PR은 바뀌지 않아 서명 뒤에 결과가 달라지지 않는다
+  - 실행 기록이 없는 리뷰(사람이 쓴 리뷰, 다른 봇이 직접 올린 리뷰)는 `dismiss_review_comment`로 철회하지 못한다
+- PR 작성자라는 이유로 `dismiss_review_comment`를 승인할 수는 없다. 승인자는 대상 저장소 소유 팀의 `member`만이다
+  - `approver_roles`는 역할 이름만 받고 PR 작성자는 대상마다 달라지는 속성이라 역할로 적을 수 없다
+  - 작성자를 승인자로 인정하면 저장소 소유 팀 밖의 사람도 자기 PR의 리뷰를 치울 수 있다
+  - 작성자가 소유 팀의 `member`이고 제안자가 아니면 그 역할로 승인할 수 있다
 
 ### `create_issue` 이슈 생성
 
@@ -236,4 +243,4 @@ audit:
 | `bot-approval` | 정의에서 승인 조건 읽기, 클릭 시점 역할 확인을 온톨로지 권한 API로, 승인 문서 v2 서명(v1 발급 삭제), `post_review_comment` 정책 승인 |
 | `bot-guard` | 승인 문서 v2 검증, `(action, version)` 허용 목록, 실행 단계 검증 규칙(같은 테스트 벡터), 첨부 해시 확인 |
 | `bot-record` | span 속성 3개 추가, Outcome을 score로 내보내기 |
-| bot-runtime | 게시기가 `executor: publisher` 액션을 승인 문서로 받기, 봇 정의 `actions`와 액션 유형 대조 |
+| bot-runtime | 게시기가 `executor: publisher` 액션을 승인 문서로 받기, 봇 정의 `actions`와 액션 유형 대조, 올린 리뷰 ID를 `Execution.external_ref`로 기록 |

@@ -597,6 +597,7 @@ func ruleCalls() map[string]ruleCall {
 		"slo_alert_has_incident": stored(map[string]any{"alert": "alert"}),
 		"active_mutes_max":       stored(map[string]any{"alert": "alert", "max": 20}),
 		"mute_of_alert":          stored(map[string]any{"mute": "mute", "alert": "alert"}),
+		"review_of_pr":           stored(map[string]any{"review_id": "str", "pr": "pr"}),
 	}
 }
 
@@ -615,6 +616,7 @@ parameters:
   - {name: cidr, type: cidr, required: true}
   - {name: optional_cidr, type: cidr, required: false}
   - {name: str, type: string, max_bytes: 64, required: true}
+  - {name: optional_str, type: string, max_bytes: 64, required: false}
   - {name: file, type: attachment, max_bytes: 64, required: true}
   - {name: head, type: sha, required: true}
   - {name: env, type: enum, values: [prod], required: true}
@@ -718,6 +720,11 @@ func TestActionRuleArgKinds(t *testing.T) {
 		{"mute_of_alert", "mute", "alert", false},
 		{"mute_of_alert", "alert", "mute", false},
 		{"mute_of_alert", "alert", "evidence", false},
+		{"review_of_pr", "review_id", "optional_str", false},
+		{"review_of_pr", "review_id", "pr", false},
+		{"review_of_pr", "pr", "optional_pr", false},
+		{"review_of_pr", "pr", "service", false},
+		{"review_of_pr", "pr", "str", false},
 	}
 	for _, tc := range cases {
 		call := calls[tc.rule]
@@ -735,7 +742,8 @@ func TestActionRuleNames(t *testing.T) {
 		"active_mutes_max", "attachment_items_max", "attachment_paths_changed", "check_run_passed", "cidr_disjoint",
 		"cidr_not_in", "cidr_prefix_min", "digest_deployed_before", "digest_running", "evidence_not_marked",
 		"head_sha_current", "in_config", "matchers_single_alert", "mute_of_alert", "no_active_overlap",
-		"no_open_duplicate", "no_open_incident", "once_per_run", "outside_window", "pr_of_run", "slo_alert_has_incident",
+		"no_open_duplicate", "no_open_incident", "once_per_run", "outside_window", "pr_of_run", "review_of_pr",
+		"slo_alert_has_incident",
 	}
 	if got := RuleNames(); !slices.Equal(got, want) {
 		t.Errorf("규칙 %v, 원함 %v", got, want)
