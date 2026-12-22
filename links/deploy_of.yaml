@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: deploy_of
+description: 배포한 서비스
+writer: source:deploy
+ends:
+  - {from: [Deploy], to: [Service], cardinality: many_to_one}

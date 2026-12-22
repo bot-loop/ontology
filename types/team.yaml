@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Team
+description: IdP 그룹이나 GitHub 팀 하나
+id_prefix: team
+common: {writer: source:idp}
+freshness: {event_p95: 1h, reconcile: 1d}
+properties:
+  name: {type: string, writer: source:idp}
+  slug: {type: string, writer: source:idp}
+  parent: {type: string, writer: source:idp}
+  oncall_schedule_ref: {type: string, writer: source:idp}
+  channel_id: {type: string, writer: source:idp}

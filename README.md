@@ -26,6 +26,7 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구임. 읽�
 go build -o bin/ontology .
 bin/ontology types                                   # 객체 종류, 속성 설명, 링크
 bin/ontology -json version                           # -json 출력 모양의 판 번호(json_contract)
+bin/ontology lint types                              # types/, links/의 업무 객체·링크 정의 검사
 bin/ontology -d <프로젝트>/.factory/journal.db check  # 스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지
 bin/ontology -d <저널> list run                      # 실행 전부
 bin/ontology -d <저널> list run outcome=escalated    # 사람 확인이 필요해 멈춘 실행
@@ -1215,10 +1216,11 @@ $ bin/ontology -d <저널> check
 
 ## 검사
 
-- main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 실행함.
+- main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 다섯 가지를 이 순서로 실행함.
   - `test -z "$(gofmt -l .)"`
   - `go vet ./...`
   - golangci-lint: 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 실행함.
+  - `go run . lint types`: `types/`와 `links/`의 정의를 `schema/ontology.v1.json`으로 검사함. 지금 폴더를 읽고 `-s`와 저널이 필요 없음. 이름의 원본은 `docs/design/domain-ontology.md`의 표이고 `defs/domain_test.go`가 대조함.
   - `go test ./...`
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.

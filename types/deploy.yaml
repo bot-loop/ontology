@@ -1,0 +1,17 @@
+api_version: ontology.v1
+kind: object
+name: Deploy
+description: 서비스를 한 환경에 내보낸 배포 하나
+id_prefix: deploy
+common: {writer: source:deploy}
+freshness: {event_p95: 2m, reconcile: 1h}
+properties:
+  service: {type: string, writer: source:deploy}
+  env: {type: string, writer: source:deploy}
+  version: {type: string, writer: source:deploy}
+  image_digest: {type: string, writer: source:deploy}
+  config_commit: {type: string, writer: source:deploy}
+  started_at: {type: timestamp, writer: source:deploy}
+  finished_at: {type: timestamp, writer: source:deploy}
+  result: {type: string, writer: source:deploy}
+  rolled_back_at: {type: timestamp, writer: source:deploy}

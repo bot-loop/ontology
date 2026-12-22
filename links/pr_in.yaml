@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: pr_in
+description: PR이 속한 저장소
+writer: source:github
+ends:
+  - {from: [PullRequest], to: [Repo], cardinality: many_to_one}

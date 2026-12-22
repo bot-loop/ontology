@@ -1,0 +1,9 @@
+api_version: ontology.v1
+kind: link
+name: doc_mentions
+description: 문서가 언급한 서비스, 엔드포인트, 저장소
+writer: source:doc_extract
+ends:
+  - {from: [Doc], to: [Service, Endpoint, Repo], cardinality: many_to_many}
+properties:
+  evidence_span: {type: string, list: true}

@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: alert_on
+description: 알림이 가리키는 엔드포인트나 서비스
+writer: source:alert
+ends:
+  - {from: [Alert], to: [Endpoint, Service], cardinality: many_to_one}

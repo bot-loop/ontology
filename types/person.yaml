@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Person
+description: 사람 하나. 연락에 필요한 ID만 둠
+id_prefix: person
+common: {writer: source:idp}
+freshness: {event_p95: 1h, reconcile: 1d}
+properties:
+  display_name: {type: string, writer: source:idp}
+  github_login: {type: string, writer: source:idp, markings: [pii]}
+  slack_user_id: {type: string, writer: source:idp, markings: [pii]}
+  jira_account_id: {type: string, writer: source:idp, markings: [pii]}
+  active: {type: bool, writer: source:idp}

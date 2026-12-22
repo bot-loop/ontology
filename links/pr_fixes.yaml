@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: pr_fixes
+description: PR이 해결하는 이슈
+writer: source:github
+ends:
+  - {from: [PullRequest], to: [Issue], cardinality: many_to_many}

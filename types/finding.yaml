@@ -1,0 +1,19 @@
+api_version: ontology.v1
+kind: object
+name: Finding
+description: 리뷰 봇이 PR에 남긴 지적 하나
+id_prefix: finding
+common: {writer: source:botrun}
+freshness: {event_p95: 1m, reconcile: 1d}
+properties:
+  rule_id: {type: string, writer: source:botrun}
+  rule_version: {type: string, writer: source:botrun}
+  path: {type: string, writer: source:botrun}
+  line: {type: int, writer: source:botrun}
+  severity: {type: string, writer: source:botrun}
+  severity_raw: {type: string, writer: source:botrun}
+  category: {type: string, writer: source:botrun}
+  review_sha: {type: string, writer: source:botrun}
+  label: {type: enum, values: [true_positive, severity_overrated, false_positive, duplicate, insufficient_evidence, missed], writer: action}
+  applied_before_merge: {type: bool, writer: derived}
+  outdated_7d: {type: bool, writer: derived}

@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: pr_contains
+description: PR에 든 커밋
+writer: source:github
+ends:
+  - {from: [PullRequest], to: [Commit], cardinality: one_to_many}

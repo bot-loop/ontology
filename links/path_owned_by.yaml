@@ -1,0 +1,9 @@
+api_version: ontology.v1
+kind: link
+name: path_owned_by
+description: CODEOWNERS 경로의 소유 팀
+writer: source:github
+ends:
+  - {from: [Repo], to: [Team], cardinality: many_to_many}
+properties:
+  pattern: {type: string, list: true}

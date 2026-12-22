@@ -1,0 +1,15 @@
+api_version: ontology.v1
+kind: object
+name: Alert
+description: 알림 관리자가 낸 알림 하나
+id_prefix: alert
+common: {writer: source:alert}
+freshness: {event_p95: 1m, reconcile: 15m}
+properties:
+  rule: {type: string, writer: source:alert}
+  severity: {type: string, writer: source:alert}
+  fired_at: {type: timestamp, writer: source:alert}
+  resolved_at: {type: timestamp, writer: source:alert}
+  fingerprint: {type: string, writer: source:alert}
+  reactions: {type: json, writer: source:alert}
+  noise_votes: {type: int, writer: source:alert}

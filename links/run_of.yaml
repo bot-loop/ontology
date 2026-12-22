@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: run_of
+description: 실행한 봇
+writer: source:botrun
+ends:
+  - {from: [BotRun], to: [Bot], cardinality: many_to_one}

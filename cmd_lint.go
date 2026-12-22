@@ -28,14 +28,33 @@ func runLint(global *flag.FlagSet, out *bytes.Buffer, stderr io.Writer) error {
 	if len(before) > 0 {
 		return fmt.Errorf("lint 앞에는 플래그를 쓰지 않습니다 (%s)", strings.Join(before, ", "))
 	}
-	if global.Arg(1) != "actions" {
-		return errors.New("lint actions로 씁니다")
+	switch global.Arg(1) {
+	case "types":
+		return lintTypes(global.Args()[2:], out)
+	case "actions":
+		return lintActions(global.Args()[2:], out, stderr)
 	}
+	return errors.New("lint types 또는 lint actions로 씁니다")
+}
+
+func lintTypes(args []string, out *bytes.Buffer) error {
+	if len(args) > 0 {
+		return fmt.Errorf("lint types는 인자를 받지 않습니다 (%s)", strings.Join(args, " "))
+	}
+	set, err := loadTypes()
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "객체 유형 %d개, 링크 유형 %d개 통과\n", len(set.Objects), len(set.Links))
+	return err
+}
+
+func lintActions(args []string, out *bytes.Buffer, stderr io.Writer) error {
 	fs := flag.NewFlagSet("lint actions", flag.ContinueOnError)
 	handlersPath := fs.String("handlers", "", "bot-guard 핸들러 목록 파일")
 	botsDir := fs.String("bots", "", "<봇 id>/bot.yaml이 든 폴더")
 	fs.SetOutput(stderr)
-	if err := fs.Parse(global.Args()[2:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
@@ -87,12 +106,16 @@ func runLint(global *flag.FlagSet, out *bytes.Buffer, stderr io.Writer) error {
 	return nil
 }
 
-func loadActions() (map[string]defs.Action, error) {
-	types, err := defs.NewValidator(definitionSchema)
+func loadTypes() (defs.Set, error) {
+	v, err := defs.NewValidator(definitionSchema)
 	if err != nil {
-		return nil, err
+		return defs.Set{}, err
 	}
-	set, err := types.LoadSet(os.DirFS("."))
+	return v.LoadSet(os.DirFS("."))
+}
+
+func loadActions() (map[string]defs.Action, error) {
+	set, err := loadTypes()
 	if err != nil {
 		return nil, err
 	}
