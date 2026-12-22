@@ -3,7 +3,6 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -20,12 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"ontology/defs"
 )
-
-//go:embed schema/ontology.v1.json
-var definitionSchema []byte
 
 const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wide | -share | -stat <숫자 속성 | 시각-시각:단위> | -ratio <조건> | -delta] (-d <저널 파일> | -C <프로젝트들의 폴더> [-sum]) <명령>
   check                             스키마의 표와 열이 저널에 있는지, 시각 속성과 숫자 속성이 정수 열인지 확인
@@ -40,6 +34,8 @@ const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wid
   report                            저장된 질의 모두를 기본 매개변수로 차례로. 질의마다 "# 이름: 설명" 줄 뒤에 표 (-C만)
   version                           빌드 판과 -json 출력 모양의 판 번호(json_contract). 스키마와 저널 없이 된다
   lint types                        지금 폴더의 types/, links/ 정의를 ontology.v1로 검사 (-s와 저널 없이 된다)
+  lint actions [-handlers <파일>] [-bots <폴더>]
+                                    지금 폴더의 types/, links/, actions/ 정의를 검사 (-s와 저널 없이 된다)
 
 조건은 속성=값, 또는 시각 속성과 숫자 속성을 >= <= > <로 견주는 'started_at>=2026-12-01', 'attempts>=2'다. 셸이 >와 <를 리다이렉션으로 읽으므로 따옴표로 감싼다.
 속성!=값은 속성=값이 고르지 않는 객체 전부다. 값이 NULL인 객체도 들고, 'outcome!='는 결과가 있는 것이다. 'outcome!=escalated'는 사람에게 넘어가지 않은 실행이다.
@@ -336,7 +332,7 @@ func run(args []string, out *bytes.Buffer, stderr *errOut, now time.Time) error 
 		return runVersion(fs, out)
 	}
 	if fs.Arg(0) == "lint" {
-		return runLint(fs, out)
+		return runLint(fs, out, stderr)
 	}
 	// 빈 -ratio는 주지 않은 것과 구별한다. 셸 변수가 빈 채로 넘어가면 비율 없는 count가 성공으로 끝나기 때문이다.
 	emptyRatio := false
@@ -737,28 +733,6 @@ func runVersion(fs *flag.FlagSet, out *bytes.Buffer) error {
 }
 
 // foundOrNil은 -fail을 주었고 객체가 하나라도 있으면 errFound다.
-// runLint는 지금 폴더의 정의 집합을 검사함. 정의가 잘못됐으면 defs.Problems를 돌려줌.
-func runLint(fs *flag.FlagSet, out *bytes.Buffer) error {
-	var others []string
-	fs.Visit(func(f *flag.Flag) { others = append(others, "-"+f.Name) })
-	if len(others) > 0 {
-		return fmt.Errorf("lint에는 플래그를 쓰지 않습니다 (%s)", strings.Join(others, ", "))
-	}
-	if fs.NArg() != 2 || fs.Arg(1) != "types" {
-		return errors.New("lint types로 씁니다")
-	}
-	v, err := defs.NewValidator(definitionSchema)
-	if err != nil {
-		return err
-	}
-	set, err := v.LoadSet(os.DirFS("."))
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "객체 유형 %d개, 링크 유형 %d개 통과\n", len(set.Objects), len(set.Links))
-	return err
-}
-
 func foundOrNil(fail bool, found int) error {
 	if fail && found > 0 {
 		return errFound
