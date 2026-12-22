@@ -8,7 +8,7 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구임. 읽�
 | 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 문맥 페이지 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
 | 액션 | 조건에 맞는 객체마다 낼 정해진 명령 | 제안만(`act`). 실행은 사람이 함 |
 
-- 무엇이 객체이고 링크인지는 코드가 아니라 `schema.yaml`에 적음.
+- 무엇이 객체이고 링크인지는 `schema.yaml`에 적음(코드에는 적지 않음).
 
 목차
 
@@ -82,7 +82,7 @@ api-server	agent	1
 web-app	agent	1
 ```
 
-- 세는 것은 표의 행이 아니라 객체임.
+- 세는 단위는 표의 행이 아닌 객체임.
   - 수의 합은 같은 조건의 `list`가 보여 주는 줄 수와 같음.
 - 열과 조건에는 그 종류의 key와 속성만 쓸 수 있음.
 - `-C`에서는 프로젝트마다 따로 셈.
@@ -798,7 +798,7 @@ NR == FNR { run[$c["project"] FS $c["key"]] = $c["outcome"] OFS $c["attempts"]; 
 ' runs.txt pages.txt > effect.tsv
 ```
 
-- `used.txt`와 `effect.tsv`를 위키 작업 폴더로 옮긴 뒤 그 폴더에서 돌림.
+- `used.txt`와 `effect.tsv`를 위키 작업 폴더로 옮긴 뒤 그 폴더에서 실행함.
 
 ```sh
 python3 tools/lint.py --unused-norms used.txt --since-days 90
@@ -812,7 +812,7 @@ python3 tools/lint.py --norm-effect effect.tsv
 - `--norm-effect`의 TSV는 문맥 페이지의 `page`, `dropped`와 그 실행의 `outcome`, `attempts`를 한 줄에 둠.
   - `list`는 한 종류의 속성만 내므로 두 목록을 `project`와 실행 key로 이음.
   - llm-wiki가 다른 열을 허용해서 `project`, `run_id`는 그대로 둠.
-  - 열 이름으로 칸을 찾으므로 스키마에 속성이 늘어도 그대로 돎.
+  - 열 이름으로 칸을 찾으므로 스키마에 속성이 늘어도 그대로 실행됨.
   - 찾는 열 이름이 머리줄에 없으면(속성 이름이 바뀜, 앞 명령이 실패해 파일이 빔) 표준 오류에 적고 1로 끝남.
   - 이 확인이 없으면 macOS awk는 멈추지만 gawk, mawk, busybox awk는 머리줄만 있는 TSV를 내고 lint가 0으로 끝남.
 - 끝나지 않은 실행(빈 `outcome`, 시도 0)은 `'outcome!='`, `'attempts>=1'`로 뺌.
@@ -899,7 +899,7 @@ actions:
 
 ## 한 주에 한 번 보는 것
 
-- 여러 저장소를 혼자 볼 때 한 주에 한 번 아래 아홉을 차례로 돌림.
+- 여러 저장소를 혼자 볼 때 한 주에 한 번 아래 아홉을 차례로 실행함.
   - 이 아홉은 주마다 보는 기본 묶음이고, 저장된 질의 전체는 아래 표에 있음.
   - 지표마다 표 하나가 나옴.
 - 아홉은 `schema.yaml`의 `queries`에 저장된 질의임.
@@ -919,7 +919,7 @@ bin/ontology -C ~/projects q escalated     # 8. 이번 주에 사람에게 넘�
 bin/ontology -C ~/projects q causes        # 9. 실행이 멈춘 원인별 수
 ```
 
-- `report`는 `schema.yaml`의 저장된 질의 모두를 `schema.yaml`에 적힌 순서(아래 표의 순서)로 한 번에 돌림.
+- `report`는 `schema.yaml`의 저장된 질의 모두를 `schema.yaml`에 적힌 순서(아래 표의 순서)로 한 번에 실행함.
   - 질의마다 `# 이름: 설명` 한 줄 뒤에 `q <이름>`과 같은 표가 나옴.
   - 질의 사이는 빈 줄 하나임.
 
@@ -936,7 +936,7 @@ settled_at:week	total	closed	merged
 ```
 
 - 매개변수는 모두 기본값임.
-  - 기간을 바꾸려면 그 질의를 `q <이름> since=8w`로 따로 돌림.
+  - 기간을 바꾸려면 그 질의를 `q <이름> since=8w`로 따로 실행함.
 - 질의 하나가 오류로 끝나면 거기서 멈추고 `질의 <이름>: `이 붙은 오류와 종료 코드 1로 끝남.
   - 그때까지의 표는 남음.
 - `-C`로만 씀.
@@ -1024,7 +1024,7 @@ bin/ontology -json -C ~/projects q waiting             # -json은 부르는 쪽�
 - 매개변수를 바꾼 뒤의 인자도 같은 규칙임.
   - `'{opt}'` 자리에 `-d=x.db`나 `q`가 오면 오류로 끝남.
   - 기본값이 그렇게 펼쳐지는 정의는 스키마를 읽을 때 오류로 끝남.
-- `-sum`이 든 질의(`results` 등)는 `-C`로만 돎.
+- `-sum`이 든 질의(`results` 등)는 `-C`로만 실행됨.
   - `-d`로 부르면 `-sum은 -C의 count에만 씁니다`로 끝남.
 - 모르는 이름, 정의에 없는 매개변수, `이름=값` 모양이 아닌 인자는 오류로 끝남.
 - 정의의 이름 모양(소문자, 숫자, `-`, `_`), 겹치는 이름, 빈 설명, 선언하지 않았거나 쓰지 않는 매개변수는 스키마를 읽을 때 오류로 끝남.
@@ -1033,7 +1033,7 @@ bin/ontology -json -C ~/projects q waiting             # -json은 부르는 쪽�
 
 - DORA 지표 가운데 변경 리드 타임, 재작업률, 변경 실패율과 LinearB식 단계별 사이클 시간을 지금 명령으로 근사함.
 - 팩토리에는 배포가 없어서 배포 자리에 병합 확인(`settled=merged`, `settled_at`)을 둠.
-- 리드 타임과 재작업률은 저장된 질의 `lead-time`, `rework`로도 돎(`lead_h`는 `settled_at-started_at:h`).
+- 리드 타임과 재작업률은 저장된 질의 `lead-time`, `rework`로도 실행됨(`lead_h`는 `settled_at-started_at:h`).
 
 ```sh
 # 리드 타임: 병합된 실행이 시작한 때부터 병합을 확인한 때까지
@@ -1077,7 +1077,7 @@ merged	2	5	38.5	72	77
 closed	1	24	24	24	24
 ```
 
-(2026-12-10 목요일에 돌린 것. 에이전트가 `echo` 한 줄인 시험 프로젝트라 단계 시간이 0초임. 결말, 결함 표시는 저널에 직접 적어 넣은 값임)
+(2026-12-10 목요일에 돌린 것. 에이전트가 `echo` 한 줄인 테스트 프로젝트라 단계 시간이 0초임. 결말, 결함 표시는 저널에 직접 적어 넣은 값임)
 
 - 리드 타임의 DORA 정의는 커밋부터 운영 배포까지임.
   - 여기서는 실행 시작부터 `poll`이 병합을 확인한 때까지라서 커밋 시각 대신 실행 시작을, 배포 대신 병합 확인을 씀.
@@ -1191,7 +1191,7 @@ step	steps.id	run_id, attempt, name, ok, detail, cost_micros, turns, model, prom
 #### 팩토리 표가 바뀔 때
 
 - software-factory가 저널의 표를 바꾸면 `check`가 실패함.
-- 테스트는 팩토리의 고정 커밋이 실제로 만든 표 정의(`testdata/factory-journal.sql`, 커밋과 만든 방법은 파일 머리 주석)로 빈 저널을 만들어 `check`를 돌림.
+- 테스트는 팩토리의 고정 커밋이 실제로 만든 표 정의(`testdata/factory-journal.sql`, 커밋과 만든 방법은 파일 머리 주석)로 빈 저널을 만들어 `check`를 실행함.
   - 스키마의 객체마다 key와 속성이 그 표에 있는지 봄.
   - `store_test.go`가 손으로 옮긴 표 정의(`journalDDL`)가 그것과 열 이름과 선언 형까지 같은지 봄.
 - 팩토리를 올리면 그 파일을 새 커밋으로 다시 뽑고 테스트가 알리는 곳(`schema.yaml`, `journalDDL`)을 고침.
@@ -1215,21 +1215,21 @@ $ bin/ontology -d <저널> check
 
 ## 검사
 
-- main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 돌림.
+- main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 네 가지를 이 순서로 실행함.
   - `test -z "$(gofmt -l .)"`
   - `go vet ./...`
-  - golangci-lint: 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 돌림.
+  - golangci-lint: 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 실행함.
   - `go test ./...`
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
-  - golangci-lint는 CI에서만 돎.
-- CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 돌림.
+  - golangci-lint는 CI에서만 실행됨.
+- CI의 기계는 UTC라서 테스트를 `TZ=America/Los_Angeles`로 한 번 더 실행함.
   - 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대임.
 - Go 버전은 `go.mod`에서 읽음.
 
 #### readme_test.go
 
-- `readme_test.go`는 이 README의 코드 블록에서 `bin/ontology `나 `$ bin/ontology `로 시작하는 줄을 모두 뽑아 테스트의 고정 저널(두 프로젝트)로 돌림.
+- `readme_test.go`는 이 README의 코드 블록에서 `bin/ontology `나 `$ bin/ontology `로 시작하는 줄을 모두 뽑아 테스트의 고정 저널(두 프로젝트)로 실행함.
   - `<저널>`, `<프로젝트>/.factory/journal.db`, `~/projects`는 그 저널과 폴더로 바뀜.
   - `|`, `;`, `>` 뒤는 돌리지 않음.
   - 오류 없이 끝나는지만 보고 출력은 견주지 않음.
@@ -1265,13 +1265,13 @@ $ bin/ontology -d <저널> check
 ## 확인한 것 (2026-12-09)
 
 - `gofmt`, `go vet`, `golangci-lint` 0건, `go test ./...` 통과.
-  - 테스트는 한국 시간대, `TZ=UTC`, `TZ=America/Los_Angeles`에서 돌림.
+  - 테스트는 한국 시간대, `TZ=UTC`, `TZ=America/Los_Angeles`에서 실행함.
 - `count`와 `-json`은 software-factory의 표 정의대로 만든 저널 두 개에 `-d`와 `-C`로 돌려 봄.
   - software-factory를 실제로 돌려 얻은 저널로는 아직 해 보지 않음.
 - 시각 조건은 software-factory로 프로젝트 둘(하나는 올라감, 하나는 시도를 다 씀)을 돌려 만든 저널에 `-d`와 `-C`로 돌려 봄.
   - 날짜만, 분까지, 시간대까지 적은 값과 표에 찍힌 시각 그대로를 견줌.
   - 읽을 수 없는 값, 시각이 아닌 속성, 따옴표 없이 쓴 조건은 오류로 끝남.
-  - 한국 시간대인 기계 한 대에서만 돌림.
+  - 한국 시간대인 기계 한 대에서만 실행함.
 - 상대 시각(`7d`)은 software-factory(그쪽 PR #18의 `stats-since` 브랜치)로 프로젝트 셋을 돌린 뒤 두 실행의 시각을 저널에서 10일 전과 5일 전으로 고친 저널에 돌려 봄.
   - `'started_at>=7d'`의 결과별 수가 같은 때 돌린 `factory stats -since 7d`와 같음.
   - `3d`로 줄이면 5일 전 실행이 빠짐.
@@ -1294,7 +1294,7 @@ $ bin/ontology -d <저널> check
   - `-C`만 주면 프로젝트마다 자기 값으로 다섯 주를 채움.
   - `started_at:day`, 숫자 조건, `-json`과 함께 돌려도 같은 식임.
   - `outcome:week`, `started_at:month`, 묶는 열 둘은 오류로 끝남.
-  - 한국 시간대인 기계 한 대에서만 돌림.
+  - 한국 시간대인 기계 한 대에서만 실행함.
 - 주의 수(`4w`)는 software-factory(`claude-subscription` 브랜치)로 프로젝트 셋에서 실행 열을 돌린 뒤 일곱의 시각을 저널에서 2일 전부터 45일 전까지로 옮긴 저널에 2026-12-10 목요일에 돌려 봄.
   - `-sum count run started_at:week 'started_at>=4w'`가 11월 9일 주부터 다섯 줄(1, 1, 1, 2, 4)을 냄.
   - 합 9는 같은 때 돌린 `factory stats -since 2026-11-09`의 프로젝트별 수를 더한 것과 같음.
@@ -1342,4 +1342,4 @@ $ bin/ontology -d <저널> check
   - 병합률은 결말이 난 셋이 든 주마다 한 줄이었음.
   - 기다린 시간은 5시간과 72시간이었음.
   - 지금 기다리는 검토 요청은 넷, 3일 넘게 기다린 것은 하나였음.
-  - 한국 시간대인 기계 한 대에서만 돌림.
+  - 한국 시간대인 기계 한 대에서만 실행함.
