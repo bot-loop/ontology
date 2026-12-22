@@ -25,7 +25,7 @@ var firstActions = map[string]firstAction{
 	"block_ip":               {"ab81c8a3d1eec975", "high", "guard", 2, []string{"security-approver"}, "global", "unblock_ip"},
 	"unblock_ip":             {"a85fe978a9feedc4", "medium", "guard", 1, []string{"security-approver"}, "global", ""},
 	"post_review_comment":    {"a664643c393e7804", "low", "publisher", 0, []string{}, "global", "dismiss_review_comment"},
-	"dismiss_review_comment": {"1eaf00b1826a0550", "low", "guard", 1, []string{"member"}, "target_owner", ""},
+	"dismiss_review_comment": {"e2dcb7b972a77f8c", "low", "guard", 1, []string{"member"}, "target_owner", ""},
 	"create_issue":           {"6aa4853a8d67f1db", "medium", "guard", 1, []string{"member"}, "target_owner", "close_issue"},
 	"close_issue":            {"4f39ec8b744ccb03", "medium", "guard", 1, []string{"member"}, "target_owner", ""},
 	"promote_deploy":         {"8656ea2b88206f7f", "high", "guard", 2, []string{"release-approver"}, "target_owner", "rollback_deploy"},
@@ -128,6 +128,27 @@ func TestActionsRevertMustExist(t *testing.T) {
 				t.Errorf("오류 %q(%v)", got, err)
 			}
 		})
+	}
+}
+
+// 승인 팀은 pr로 정하고 철회할 리뷰는 review_id로 정함. 소속 확인이 빠지면 다른 저장소의 리뷰를 철회할 수 있음.
+func TestActionsDismissChecksReviewOfPR(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dismiss := actions["dismiss_review_comment"]
+	if want := (Target{Param: "pr", ObjectType: "PullRequest"}); dismiss.Target != want {
+		t.Fatalf("대상 %+v, 원함 %+v", dismiss.Target, want)
+	}
+	want := Check{
+		ID:      "review_of_pr",
+		Rule:    Rule{Name: "review_of_pr", Args: map[string]any{"review_id": "review_id", "pr": "pr"}},
+		Stages:  []string{"propose", "sign"},
+		Message: "봇이 그 PR에 올린 리뷰가 아님",
+	}
+	if !slices.ContainsFunc(dismiss.Validation, func(c Check) bool { return reflect.DeepEqual(c, want) }) {
+		t.Errorf("dismiss_review_comment의 검증 %+v에 %+v가 없음", dismiss.Validation, want)
 	}
 }
 
