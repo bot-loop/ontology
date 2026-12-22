@@ -144,6 +144,7 @@ func actionSet(t *testing.T) Set {
   tags: {type: string, list: true, writer: action}
 `),
 		"types/alert.yaml":        sourceObject("Alert", "alert", "source:alert", "rule: {type: string"),
+		"types/mute.yaml":         actionObject("Mute", "mute", "  until: {type: timestamp, writer: action}\n"),
 		"types/incident.yaml":     sourceObject("Incident", "incident", "source:incident", "title: {type: string"),
 		"types/pull_request.yaml": sourceObject("PullRequest", "pr", "source:github", "number: {type: int"),
 		"types/check_run.yaml":    sourceObject("CheckRun", "check", "source:github", "name: {type: string"),
@@ -595,6 +596,7 @@ func ruleCalls() map[string]ruleCall {
 		"matchers_single_alert":  stored(map[string]any{"matchers": "matchers", "alert": "alert"}),
 		"slo_alert_has_incident": stored(map[string]any{"alert": "alert"}),
 		"active_mutes_max":       stored(map[string]any{"alert": "alert", "max": 20}),
+		"mute_of_alert":          stored(map[string]any{"mute": "mute", "alert": "alert"}),
 	}
 }
 
@@ -623,6 +625,8 @@ parameters:
   - {name: check, type: object_ref, object_types: [CheckRun], required: true}
   - {name: service, type: object_ref, object_types: [Service], required: true}
   - {name: alert, type: object_ref, object_types: [Alert], required: true}
+  - {name: mute, type: object_ref, object_types: [Mute], required: true}
+  - {name: optional_mute, type: object_ref, object_types: [Mute], required: false}
 proposers: {roles: [member]}
 submission: {approvals: 1, approver_roles: [member], role_scope: global, distinct: true, self_approval: forbid, bind_sha: none, expires_in: 60}
 effect: {handler: probe, idempotency_key: proposal_id, readback: required}
@@ -710,6 +714,10 @@ func TestActionRuleArgKinds(t *testing.T) {
 		{"pr_of_run", "pr", "service", false},
 		{"pr_of_run", "pr", "evidence", false},
 		{"pr_of_run", "pr", "str", false},
+		{"mute_of_alert", "mute", "optional_mute", false},
+		{"mute_of_alert", "mute", "alert", false},
+		{"mute_of_alert", "alert", "mute", false},
+		{"mute_of_alert", "alert", "evidence", false},
 	}
 	for _, tc := range cases {
 		call := calls[tc.rule]
@@ -726,8 +734,8 @@ func TestActionRuleNames(t *testing.T) {
 	want := []string{
 		"active_mutes_max", "attachment_items_max", "attachment_paths_changed", "check_run_passed", "cidr_disjoint",
 		"cidr_not_in", "cidr_prefix_min", "digest_deployed_before", "digest_running", "evidence_not_marked",
-		"head_sha_current", "in_config", "matchers_single_alert", "no_active_overlap", "no_open_duplicate",
-		"no_open_incident", "once_per_run", "outside_window", "pr_of_run", "slo_alert_has_incident",
+		"head_sha_current", "in_config", "matchers_single_alert", "mute_of_alert", "no_active_overlap",
+		"no_open_duplicate", "no_open_incident", "once_per_run", "outside_window", "pr_of_run", "slo_alert_has_incident",
 	}
 	if got := RuleNames(); !slices.Equal(got, want) {
 		t.Errorf("규칙 %v, 원함 %v", got, want)

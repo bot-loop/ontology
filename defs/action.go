@@ -248,6 +248,7 @@ var rules = map[string]ruleSpec{
 	}),
 	"slo_alert_has_incident": readsStore(map[string]argCheck{"alert": refTo("Alert")}),
 	"active_mutes_max":       readsStore(map[string]argCheck{"alert": refTo("Alert"), "max": intIn(1, 1000)}),
+	"mute_of_alert":          readsStore(map[string]argCheck{"mute": refTo("Mute"), "alert": refTo("Alert")}),
 }
 
 // RuleNames는 등록된 규칙 함수 이름을 이름순으로 돌려줌.

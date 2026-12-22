@@ -221,8 +221,12 @@ audit:
 | 검증 | `matchers`가 그 알림 규칙 하나에만 맞음(넓은 매처 거부), tier 1 SLO 호출 알림이면 열린 Incident가 있을 때만, 팀당 동시 음소거 20개 이하 |
 | 승인 | 1인, `oncall` 역할, `role_scope: target_owner`, 자기 승인 금지, 1시간 만료 |
 | 실행 | bot-guard가 알림 관리자 silence API에 만료와 함께 넣고 readback |
-| 되돌리기 | `unmute_alert`(사람 1인 승인, 소유 팀 `oncall`) |
+| 온톨로지 편집 | `Mute`를 만들고 `mute_of` 링크로 대상 `Alert`에 이음 |
+| 되돌리기 | `unmute_alert`(사람 1인 승인, 소유 팀 `oncall`). 해제할 `mute`가 대상 `alert`에 건 음소거인지 확인함(`mute_of_alert`) |
 | 재채점 | 음소거 중 같은 규칙으로 실제 장애가 났는지(`Incident.incident_from`이 그 Alert), 만료 뒤 7일 반복 횟수 |
+
+- `unmute_alert`는 `alert`의 소유 팀이 승인하고 `mute`를 바꾼다. 둘이 다른 팀의 것이면 승인 권한이 없는 음소거가 풀리므로 제안과 서명 단계에서 `mute`의 `mute_of` 링크가 `alert`를 가리키는지 본다. 어긋나면 `validation:mute_of_alert`로 거부한다
+- `mute_of` 링크는 `mute_alert`만 만든다. 링크가 없는 음소거(알림 관리자에서 직접 건 것)는 소속을 확인할 수 없어 `unmute_alert`로 해제하지 못한다
 
 ## 다른 저장소에 생기는 일
 

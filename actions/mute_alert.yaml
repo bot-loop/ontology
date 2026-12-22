@@ -33,6 +33,8 @@ ontology_edits:
     set:
       until: {now_plus: duration}
       reason: {param: reason}
+  # unmute_alert의 mute_of_alert가 이 링크로 소속을 확인함
+  - {link: mute_of, from: {created: Mute}, to: {param: alert}}
 revert: {kind: action_and_expiry, action: unmute_alert}
 limits: {per_target_open_proposals: 1, per_day: 50}
 audit: {sensitive_params: [], record: [alert, matchers, duration]}

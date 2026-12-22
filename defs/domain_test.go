@@ -134,8 +134,8 @@ func TestDomainLinksMatchDoc(t *testing.T) {
 			}
 		}
 	}
-	if seen != 27 || len(set.Links) != 27 {
-		t.Errorf("문서의 링크 %d개, 정의 %d개. 둘 다 27이어야 함", seen, len(set.Links))
+	if seen != 28 || len(set.Links) != 28 {
+		t.Errorf("문서의 링크 %d개, 정의 %d개. 둘 다 28이어야 함", seen, len(set.Links))
 	}
 }
 

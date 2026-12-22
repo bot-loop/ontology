@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: mute_of
+description: 음소거를 건 알림
+writer: action
+ends:
+  - {from: [Mute], to: [Alert], cardinality: many_to_one}
