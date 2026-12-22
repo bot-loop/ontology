@@ -754,7 +754,7 @@ unblock_ip 03628c0f6ad65820
 
 | 코드 | 때 | `Pointer` |
 |---|---|---|
-| `yaml`, `schema/<키워드>`, `schema/value`, `unexpected_file` | `docs/design/tasks/on-schema.md`와 같음 | 같음 |
+| `yaml`, `merge_key`, `schema/<키워드>`, `schema/value`, `unexpected_file` | `docs/design/tasks/on-schema.md`와 같음 | 같음 |
 | `no_actions` | `actions/`가 없거나 비어 있음. `File`은 `actions` | 빈 글자 |
 | `name_mismatch` | 파일 이름과 `id`가 다름 | `/id` |
 | `too_long` | `description`·`message` 512바이트, `values` 값 1024바이트 초과 | 그 값 |

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
@@ -209,8 +210,8 @@ func (l *loader) dir(dir, wantKind string, decode func(file string, data []byte)
 // parse는 파일을 YAML 문서 하나로 풂. 중복 키는 yaml.v3가 오류로 냄.
 func (l *loader) parse(file string, data []byte) (any, bool) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var doc, next any
-	if err := dec.Decode(&doc); err != nil {
+	var root, next yaml.Node
+	if err := dec.Decode(&root); err != nil {
 		if errors.Is(err, io.EOF) {
 			l.add(file, "", "yaml", "빈 파일임")
 		} else {
@@ -220,6 +221,14 @@ func (l *loader) parse(file string, data []byte) (any, bool) {
 	}
 	switch err := dec.Decode(&next); {
 	case errors.Is(err, io.EOF):
+		if !l.checkNode(file, nil, &root) {
+			return nil, false
+		}
+		var doc any
+		if err := root.Decode(&doc); err != nil {
+			l.add(file, "", "yaml", "YAML을 읽지 못함: "+err.Error())
+			return nil, false
+		}
 		return doc, true
 	case err != nil:
 		l.add(file, "", "yaml", "YAML을 읽지 못함: "+err.Error())
@@ -227,6 +236,41 @@ func (l *loader) parse(file string, data []byte) (any, bool) {
 		l.add(file, "", "yaml", "파일 하나에는 YAML 문서 하나만 둠")
 	}
 	return nil, false
+}
+
+// checkNode는 푼 값에서는 드러나지 않거나 스키마가 거르지 못하는 입력을 거부함.
+// 병합 키는 풀면 사라지고, !!binary는 UTF-8이 아닌 바이트를 문자열로 만듦.
+func (l *loader) checkNode(file string, at []string, n *yaml.Node) bool {
+	ok := true
+	switch n.Kind {
+	case yaml.DocumentNode:
+		for _, child := range n.Content {
+			ok = l.checkNode(file, at, child) && ok
+		}
+	case yaml.SequenceNode:
+		for i, child := range n.Content {
+			ok = l.checkNode(file, append(at, strconv.Itoa(i)), child) && ok
+		}
+	case yaml.MappingNode:
+		// 문자열이 아닌 키(!!binary 포함)가 있는 매핑은 스키마가 거부하므로 값만 내려감.
+		for i := 0; i < len(n.Content); i += 2 {
+			key, value := n.Content[i], n.Content[i+1]
+			// yaml.v3가 병합 키로 보는 조건과 같음. 따옴표를 친 "<<"는 보통 키임.
+			if key.Kind == yaml.ScalarNode && key.Value == "<<" && key.ShortTag() == "!!merge" {
+				l.add(file, pointer(append(at, key.Value)), "merge_key", "YAML 병합 키(<<)는 쓸 수 없음")
+				ok = false
+			}
+			ok = l.checkNode(file, append(at, key.Value), value) && ok
+		}
+	case yaml.ScalarNode:
+		var s string
+		// base64가 깨진 값은 뒤의 Decode가 yaml 오류로 냄.
+		if n.ShortTag() == "!!binary" && n.Decode(&s) == nil && !utf8.ValidString(s) {
+			l.add(file, pointer(at), "schema/value", "JSON에 없는 값임: UTF-8이 아닌 문자열")
+			ok = false
+		}
+	}
+	return ok
 }
 
 // validate는 푼 값을 JSON으로 바꾸지 않고 스키마에 넘김.
