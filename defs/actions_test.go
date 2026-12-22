@@ -30,7 +30,7 @@ var firstActions = map[string]firstAction{
 	"close_issue":            {"4f39ec8b744ccb03", "medium", "guard", 1, []string{"member"}, "target_owner", ""},
 	"promote_deploy":         {"8656ea2b88206f7f", "high", "guard", 2, []string{"release-approver"}, "target_owner", "rollback_deploy"},
 	"rollback_deploy":        {"253a0d6b2ac8e359", "medium", "guard", 1, []string{"release-approver"}, "target_owner", ""},
-	"mute_alert":             {"65c5654c510aa2c6", "medium", "guard", 1, []string{"oncall"}, "target_owner", "unmute_alert"},
+	"mute_alert":             {"d0fba6d3dcb440c4", "medium", "guard", 1, []string{"oncall"}, "target_owner", "unmute_alert"},
 	"unmute_alert":           {"096bbde2c5bc3eec", "medium", "guard", 1, []string{"oncall"}, "target_owner", ""},
 }
 
@@ -192,5 +192,35 @@ func TestActionsMuteOfWrittenByMuteAlert(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("mute_of를 쓰는 편집 %+v, 원함 %+v", got, want)
+	}
+}
+
+// mute_alert가 만드는 Mute는 계산 열이 아닌 속성이 모두 채워져야 함.
+func TestActionsMuteAlertFillsMute(t *testing.T) {
+	set, err := newValidator(t).LoadSet(domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := actions["mute_alert"].OntologyEdits
+	if len(edits) == 0 || edits[0].Create != "Mute" {
+		t.Fatalf("첫 편집이 Mute 만들기가 아님: %+v", edits)
+	}
+	values := edits[0].Set
+	common := Object{Properties: map[string]Property{}}
+	addCommon(&common)
+	for name, p := range set.Objects["Mute"].Properties {
+		if _, ok := common.Properties[name]; ok || p.Writer != "action" {
+			continue
+		}
+		if _, ok := values[name]; !ok {
+			t.Errorf("Mute.%s를 채우지 않음", name)
+		}
+	}
+	if want := (Value{Param: "matchers"}); values["scope"] != want {
+		t.Errorf("scope = %+v, 원함 %+v", values["scope"], want)
 	}
 }

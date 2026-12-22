@@ -6,7 +6,7 @@ id_prefix: mute
 common: {writer: action}
 freshness: {event_p95: 1m, reconcile: 15m}
 properties:
-  alert_rule: {type: string, writer: action}
-  scope: {type: string, writer: action}
+  alert_rule: {type: string, writer: derived}
+  scope: {type: string, list: true, writer: action}
   until: {type: timestamp, writer: action}
   reason: {type: string, writer: action}

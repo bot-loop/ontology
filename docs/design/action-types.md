@@ -106,7 +106,7 @@ audit:
 | `risk` | `high`는 `approvals >= 2`, `executor: guard`, `revert != none`. `medium`은 `approvals >= 1`. `low`도 `approvals >= 1`이 기본이고, `approvals: 0`(정책 승인)은 `post_review_comment` 하나만 허용 |
 | `parameters.type` | `string`(길이 상한 필수), `int`(범위 필수), `duration`(상한 필수), `enum`, `cidr`, `sha`, `object_ref`(허용 객체 유형 필수), `markdown`(바이트 상한 필수), `attachment`(내용은 승인 문서 밖, 해시만 서명) |
 | `validation.rule` | 등록된 규칙 함수 이름과 인자. 자유 식을 받지 않는다. 규칙 함수는 온톨로지 서비스와 실행기에 같은 테스트 벡터로 구현 |
-| `submission.role_scope` | `target_owner`면 대상 객체에서 `repo_owned_by`·`path_owned_by`·`deploy_of`를 따라 소유 팀을 찾고 그 팀 안에서 역할을 가진 사람만 셈 |
+| `submission.role_scope` | `target_owner`면 대상 객체에서 `repo_owned_by`·`path_owned_by`·`deploy_of`를 따라 소유 팀을 찾고(Issue는 domain-ontology.md 「Issue의 소유 팀」) 그 팀 안에서 역할을 가진 사람만 셈 |
 | `submission.bind_sha` | `repo_head`는 대상 저장소 기본 브랜치나 PR head, `config_head`는 설정 저장소 head. 승인 문서의 `bound_sha`로 들어가고 실행기가 실행 직전 다시 비교 |
 | `effect.readback` | `required`만 허용. readback 실패는 실행 실패로 기록하고 재실행하지 않는다(bot-approval의 1회 실행 규칙) |
 | `revert.action` | 같은 저장소에 정의된 다른 액션 유형이어야 함. 되돌리기도 제안·승인·실행을 거친다 |
@@ -198,7 +198,7 @@ audit:
 | 파라미터 | `tracker`(enum), `container`(repo 또는 project 키), `title`(string 120자), `body`(attachment, 64KiB), `labels`(enum 배열, 허용 목록), `dedupe_key`(string 128자), `evidence`(object_ref Endpoint·Alert·Finding·Thread) |
 | 제안 | ops-board(늘 느린 엔드포인트), work-bot(메신저 요청), 사람 누구나 |
 | 검증 | `container`가 허용 목록 안, 같은 `dedupe_key`로 열린 이슈나 대기 제안 없음, 라벨이 허용 목록 안, 본문에 `data:customer` 표지 객체 내용이 없음 |
-| 승인 | 1인, `role_scope: target_owner`(대상 저장소나 서비스 소유 팀 구성원), 자기 승인 금지 |
+| 승인 | 1인, `role_scope: target_owner`(`container`의 소유 팀 구성원, domain-ontology.md 「Issue의 소유 팀」), 자기 승인 금지 |
 | 실행 | bot-guard 이슈 핸들러. 본문 끝에 `proposal_id`를 넣어 재시도해도 같은 이슈를 찾게 함. readback으로 제목·라벨 비교 |
 | 되돌리기 | `close_issue`(승인 1인, 같은 범위) |
 | 재채점 | 이슈 종료 뒤 대상 Endpoint의 p50 변화(`p50_delta_ms`), 30일 안에 「중복」·「안 함」으로 닫힘 |
@@ -228,11 +228,13 @@ audit:
 | 검증 | `matchers`가 그 알림 규칙 하나에만 맞음(넓은 매처 거부), tier 1 SLO 호출 알림이면 열린 Incident가 있을 때만, 팀당 동시 음소거 20개 이하 |
 | 승인 | 1인, `oncall` 역할, `role_scope: target_owner`, 자기 승인 금지, 1시간 만료 |
 | 실행 | bot-guard가 알림 관리자 silence API에 만료와 함께 넣고 readback |
-| 온톨로지 편집 | `Mute`를 만들고 `mute_of` 링크로 대상 `Alert`에 이음 |
+| 온톨로지 편집 | `Mute`를 만들어 `scope`에 `matchers`, `until`, `reason`을 쓰고 `mute_of` 링크로 대상 `Alert`에 이음 |
 | 되돌리기 | `unmute_alert`(사람 1인 승인, 소유 팀 `oncall`). 해제할 `mute`가 대상 `alert`에 건 음소거인지 확인함(`mute_of_alert`) |
 | 재채점 | 음소거 중 같은 규칙으로 실제 장애가 났는지(`Incident.incident_from`이 그 Alert), 만료 뒤 7일 반복 횟수 |
 
 - `unmute_alert`는 `alert`의 소유 팀이 승인하고 `mute`를 바꾼다. 둘이 다른 팀의 것이면 승인 권한이 없는 음소거가 풀리므로 제안과 서명 단계에서 `mute`의 `mute_of` 링크가 `alert`를 가리키는지 본다. 어긋나면 `validation:mute_of_alert`로 거부한다
+- `Mute.alert_rule`은 액션이 쓰지 않는 `derived` 속성이다. 계산 작업이 `mute_of`가 가리키는 `Alert.rule`에서 채운다
+  - 액션 정의의 값 표현은 대상 객체의 속성을 읽지 못한다. 파라미터로 따로 받으면 `matchers`와 다른 규칙 이름이 적힐 수 있다
 - `mute_of` 링크는 `mute_alert`만 만든다. 링크가 없는 음소거(알림 관리자에서 직접 건 것)는 소속을 확인할 수 없어 `unmute_alert`로 해제하지 못한다
 
 ## 다른 저장소에 생기는 일
