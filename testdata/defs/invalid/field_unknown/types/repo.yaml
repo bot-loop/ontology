@@ -1,0 +1,9 @@
+api_version: ontology.v1
+kind: object
+name: Repo
+description: 저장소 하나
+id_prefix: repo
+table: repos
+common: {writer: source:github}
+properties:
+  full_name: {type: string, writer: source:github}

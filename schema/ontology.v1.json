@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bot-loop/ontology/schema/ontology.v1.json",
+  "title": "ontology.v1 객체·링크 유형 정의",
+  "type": "object",
+  "required": ["api_version", "kind"],
+  "properties": {
+    "api_version": {"const": "ontology.v1"},
+    "kind": {"enum": ["object", "link"]}
+  },
+  "allOf": [
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "object"}}},
+      "then": {"$ref": "#/$defs/object"}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "link"}}},
+      "then": {"$ref": "#/$defs/link"}
+    }
+  ],
+  "$defs": {
+    "object": {
+      "type": "object",
+      "required": ["name", "description", "id_prefix", "common", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "api_version": true,
+        "kind": true,
+        "name": {"$ref": "#/$defs/type_name"},
+        "description": {"$ref": "#/$defs/line"},
+        "id_prefix": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+        "common": {
+          "type": "object",
+          "required": ["writer"],
+          "additionalProperties": false,
+          "properties": {
+            "writer": {"type": "string", "pattern": "^(source:[a-z][a-z0-9_]{0,47}|action)$"}
+          }
+        },
+        "freshness": {
+          "type": "object",
+          "required": ["event_p95"],
+          "additionalProperties": false,
+          "properties": {
+            "event_p95": {"$ref": "#/$defs/duration"},
+            "reconcile": {"$ref": "#/$defs/duration"}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "id": false,
+            "source_system": false,
+            "source_version": false,
+            "observed_at": false,
+            "deleted_at": false,
+            "markings": false
+          },
+          "patternProperties": {"^[a-z][a-z0-9_]{0,62}$": {"$ref": "#/$defs/object_property"}},
+          "additionalProperties": false
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": ["name", "description", "writer", "ends"],
+      "additionalProperties": false,
+      "properties": {
+        "api_version": true,
+        "kind": true,
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+        "description": {"$ref": "#/$defs/line"},
+        "writer": {"$ref": "#/$defs/writer"},
+        "ends": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "cardinality"],
+            "additionalProperties": false,
+            "properties": {
+              "from": {"$ref": "#/$defs/type_names"},
+              "to": {"$ref": "#/$defs/type_names"},
+              "cardinality": {"enum": ["one_to_one", "one_to_many", "many_to_one", "many_to_many"]}
+            }
+          }
+        },
+        "properties": {
+          "type": "object",
+          "minProperties": 1,
+          "patternProperties": {"^[a-z][a-z0-9_]{0,62}$": {"$ref": "#/$defs/link_property"}},
+          "additionalProperties": false
+        }
+      }
+    },
+    "object_property": {
+      "type": "object",
+      "required": ["type", "writer"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"$ref": "#/$defs/value_type"},
+        "list": {"const": true},
+        "values": {"$ref": "#/$defs/enum_values"},
+        "description": {"$ref": "#/$defs/line"},
+        "writer": {"$ref": "#/$defs/writer"},
+        "markings": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["security", "data:customer", "pii"]}
+        }
+      },
+      "allOf": [{"$ref": "#/$defs/value_rules"}]
+    },
+    "link_property": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"$ref": "#/$defs/value_type"},
+        "list": {"const": true},
+        "values": {"$ref": "#/$defs/enum_values"},
+        "description": {"$ref": "#/$defs/line"}
+      },
+      "allOf": [{"$ref": "#/$defs/value_rules"}]
+    },
+    "value_rules": {
+      "if": {"required": ["type"], "properties": {"type": {"const": "enum"}}},
+      "then": {"required": ["values"]},
+      "dependentSchemas": {
+        "values": {"properties": {"type": {"const": "enum"}}},
+        "list": {"properties": {"type": {"enum": ["string", "int", "float", "bool", "timestamp", "date", "enum"]}}}
+      }
+    },
+    "writer": {"type": "string", "pattern": "^(source:[a-z][a-z0-9_]{0,47}|action|derived)$"},
+    "type_name": {"type": "string", "maxLength": 32, "pattern": "^([A-Z][a-z0-9]+)+$"},
+    "type_names": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/type_name"}
+    },
+    "value_type": {"enum": ["string", "int", "float", "bool", "timestamp", "date", "enum", "json"]},
+    "enum_values": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "duration": {"type": "string", "pattern": "^[1-9][0-9]*[mhd]$"},
+    "line": {"type": "string", "pattern": "^[^\\r\\n]*[^\\s][^\\r\\n]*$"}
+  }
+}

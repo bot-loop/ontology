@@ -1,0 +1,8 @@
+api_version: ontology.v1
+kind: object
+name: Repo
+description: 저장소 하나
+id_prefix: repo
+common: {writer: source:github}
+properties:
+  full_name: {type: enum, values: [2026-01-01], writer: source:github}

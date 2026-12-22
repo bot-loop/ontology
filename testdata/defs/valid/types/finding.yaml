@@ -1,0 +1,25 @@
+api_version: ontology.v1
+kind: object
+name: Finding
+description: 리뷰 봇이 PR에 남긴 지적 하나
+id_prefix: finding
+common: {writer: source:botrun}
+freshness: {event_p95: 1m, reconcile: 1d}
+properties:
+  rule_id: {type: string, writer: source:botrun}
+  line: {type: int, writer: source:botrun}
+  score: {type: float, writer: source:botrun}
+  found_at: {type: timestamp, writer: source:botrun}
+  due_on: {type: date, writer: action}
+  raw: {type: json, writer: source:botrun}
+  files: {type: string, list: true, writer: source:botrun}
+  detail:
+    type: string
+    writer: source:botrun
+    markings: [security, "data:customer", pii]
+  label:
+    type: enum
+    values: [correct, wrong]
+    writer: action
+    description: 사람이 붙인 판정
+  outdated_7d: {type: bool, writer: derived}

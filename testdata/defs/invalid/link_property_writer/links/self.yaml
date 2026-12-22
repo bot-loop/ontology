@@ -1,0 +1,9 @@
+api_version: ontology.v1
+kind: link
+name: self
+description: 저장소가 저장소를 가리킴
+writer: source:github
+ends:
+  - {from: [Repo], to: [Repo], cardinality: many_to_many}
+properties:
+  a: {type: string, writer: source:github}

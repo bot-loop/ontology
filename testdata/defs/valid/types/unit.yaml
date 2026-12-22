@@ -1,0 +1,8 @@
+api_version: ontology.v1
+kind: object
+name: Unit
+description: 조직 단위 하나
+id_prefix: unit
+common: {writer: action}
+properties:
+  title: {type: string, writer: action}
