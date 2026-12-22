@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: check_for
+description: 점검이 돈 커밋
+writer: source:github
+ends:
+  - {from: [CheckRun], to: [Commit], cardinality: many_to_one}

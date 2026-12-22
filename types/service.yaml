@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Service
+description: 서비스 카탈로그 파일에 적은 서비스 하나
+id_prefix: service
+common: {writer: source:catalog}
+freshness: {event_p95: 2m, reconcile: 6h}
+properties:
+  name: {type: string, writer: source:catalog}
+  tier: {type: int, writer: source:catalog}
+  runtime: {type: string, writer: source:catalog}
+  deploy_target: {type: string, writer: source:catalog}
+  slo_ref: {type: string, writer: source:catalog}

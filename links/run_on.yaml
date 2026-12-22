@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: run_on
+description: 실행이 맡은 대상
+writer: source:botrun
+ends:
+  - {from: [BotRun], to: [PullRequest, Issue, Thread, Deploy, Alert], cardinality: many_to_one}

@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: deploy_includes
+description: 지난 배포와 견줘 새로 든 커밋
+writer: source:deploy
+ends:
+  - {from: [Deploy], to: [Commit], cardinality: many_to_many}

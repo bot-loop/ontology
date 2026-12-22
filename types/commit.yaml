@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Commit
+description: 푸시된 커밋 하나
+id_prefix: commit
+common: {writer: source:github}
+freshness: {event_p95: 2m, reconcile: 6h}
+properties:
+  sha: {type: string, writer: source:github}
+  author_login: {type: string, writer: source:github}
+  committed_at: {type: timestamp, writer: source:github}
+  message_title: {type: string, writer: source:github}
+  paths_ref: {type: string, writer: source:github}

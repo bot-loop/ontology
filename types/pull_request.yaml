@@ -1,0 +1,20 @@
+api_version: ontology.v1
+kind: object
+name: PullRequest
+description: GitHub PR 하나
+id_prefix: pr
+common: {writer: source:github}
+freshness: {event_p95: 2m, reconcile: 1h}
+properties:
+  number: {type: int, writer: source:github}
+  title: {type: string, writer: source:github}
+  state: {type: string, writer: source:github}
+  draft: {type: bool, writer: source:github}
+  author: {type: string, writer: source:github}
+  base: {type: string, writer: source:github}
+  head_sha: {type: string, writer: source:github}
+  merge_sha: {type: string, writer: source:github}
+  merged_at: {type: timestamp, writer: source:github}
+  closed_at: {type: timestamp, writer: source:github}
+  changed_paths_ref: {type: string, writer: source:github}
+  labels: {type: string, list: true, writer: source:github}

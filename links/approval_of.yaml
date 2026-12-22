@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: approval_of
+description: 승인이 달린 제안
+writer: action
+ends:
+  - {from: [Approval], to: [Proposal], cardinality: many_to_one}

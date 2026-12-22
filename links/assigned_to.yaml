@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: assigned_to
+description: 이슈 담당자
+writer: source:issue
+ends:
+  - {from: [Issue], to: [Person], cardinality: many_to_one}

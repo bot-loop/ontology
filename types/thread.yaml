@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Thread
+description: 메신저 스레드 하나. 메시지 본문은 두지 않음
+id_prefix: thread
+common: {writer: source:slack}
+freshness: {event_p95: 1m}
+properties:
+  channel_id: {type: string, writer: source:slack}
+  thread_ts: {type: string, writer: source:slack}
+  started_at: {type: timestamp, writer: source:slack}
+  bot_replies: {type: int, writer: source:slack}
+  resolved: {type: bool, writer: source:slack}

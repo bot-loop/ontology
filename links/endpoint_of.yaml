@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: endpoint_of
+description: 엔드포인트를 가진 서비스
+writer: source:ops_board
+ends:
+  - {from: [Endpoint], to: [Service], cardinality: many_to_one}

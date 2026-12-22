@@ -1,0 +1,16 @@
+api_version: ontology.v1
+kind: object
+name: CheckRun
+description: 커밋에 돈 점검 하나
+id_prefix: check_run
+common: {writer: source:github}
+freshness: {event_p95: 2m, reconcile: 1h}
+properties:
+  name: {type: string, writer: source:github}
+  head_sha: {type: string, writer: source:github}
+  status: {type: string, writer: source:github}
+  conclusion: {type: string, writer: source:github}
+  started_at: {type: timestamp, writer: source:github}
+  completed_at: {type: timestamp, writer: source:github}
+  attempt: {type: int, writer: source:github}
+  workflow_ref: {type: string, writer: source:github}

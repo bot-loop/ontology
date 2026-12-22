@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: service_in_repo
+description: 서비스 코드가 있는 저장소
+writer: source:catalog
+ends:
+  - {from: [Service], to: [Repo], cardinality: many_to_one}
