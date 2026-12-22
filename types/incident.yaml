@@ -1,0 +1,15 @@
+api_version: ontology.v1
+kind: object
+name: Incident
+description: 장애 하나
+id_prefix: incident
+common: {writer: source:incident}
+freshness: {event_p95: 2m, reconcile: 1h}
+properties:
+  title: {type: string, writer: source:incident}
+  severity: {type: string, writer: source:incident}
+  opened_at: {type: timestamp, writer: source:incident}
+  mitigated_at: {type: timestamp, writer: source:incident}
+  resolved_at: {type: timestamp, writer: source:incident}
+  commander: {type: string, writer: source:incident}
+  postmortem_ref: {type: string, writer: source:incident}

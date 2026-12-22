@@ -1,0 +1,11 @@
+api_version: ontology.v1
+kind: object
+name: Unit
+description: 조직도의 조직 단위 하나
+id_prefix: unit
+common: {writer: source:idp}
+freshness: {event_p95: 1d, reconcile: 1d}
+properties:
+  name: {type: string, writer: source:idp}
+  kind: {type: string, writer: source:idp}
+  lead: {type: string, writer: source:idp}

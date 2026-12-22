@@ -1,0 +1,14 @@
+api_version: ontology.v1
+kind: object
+name: Doc
+description: 위키, 명세, 계획, 런북 문서 하나
+id_prefix: doc
+common: {writer: source:doc}
+freshness: {event_p95: 10m, reconcile: 1d}
+properties:
+  kind: {type: enum, values: [wiki, spec, plan, runbook], writer: source:doc}
+  title: {type: string, writer: source:doc}
+  url: {type: string, writer: source:doc}
+  source_hash: {type: string, writer: source:doc}
+  canonical: {type: bool, writer: source:doc}
+  stale: {type: bool, writer: derived}

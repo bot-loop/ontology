@@ -1,0 +1,18 @@
+api_version: ontology.v1
+kind: object
+name: Issue
+description: GitHub 또는 Jira 이슈 하나
+id_prefix: issue
+common: {writer: source:issue}
+freshness: {event_p95: 2m, reconcile: 1h}
+properties:
+  tracker: {type: enum, values: [github, jira], writer: source:issue}
+  key: {type: string, writer: source:issue}
+  title: {type: string, writer: source:issue}
+  status: {type: string, writer: source:issue}
+  status_category: {type: string, writer: source:issue}
+  assignee: {type: string, writer: source:issue}
+  reporter: {type: string, writer: source:issue}
+  labels: {type: string, list: true, writer: source:issue}
+  due: {type: date, writer: source:issue}
+  updated_at: {type: timestamp, writer: source:issue}

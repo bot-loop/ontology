@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: doc_owned_by
+description: 문서의 담당 팀
+writer: source:doc
+ends:
+  - {from: [Doc], to: [Team], cardinality: many_to_one}

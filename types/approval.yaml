@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Approval
+description: 제안에 대한 승인자 한 사람의 결정
+id_prefix: approval
+common: {writer: action}
+freshness: {event_p95: 1m, reconcile: 1d}
+properties:
+  proposal: {type: string, writer: action}
+  approver: {type: string, writer: action}
+  decision: {type: enum, values: [approve, reject], writer: action}
+  decided_at: {type: timestamp, writer: action}
+  role_at_decision: {type: string, writer: action}

@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: repo_owned_by
+description: 저장소의 기본 소유 팀
+writer: source:github
+ends:
+  - {from: [Repo], to: [Team], cardinality: many_to_one}

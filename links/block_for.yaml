@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: block_for
+description: 차단의 근거가 된 장애나 알림
+writer: action
+ends:
+  - {from: [IpBlock], to: [Incident, Alert], cardinality: many_to_one}

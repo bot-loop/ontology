@@ -33,6 +33,7 @@ const usage = `사용법: ontology [-s schema.yaml] [-json | -csv] [-fail] [-wid
                                     이름 없이 주면 목록 (저널 없이도 된다)
   report                            저장된 질의 모두를 기본 매개변수로 차례로. 질의마다 "# 이름: 설명" 줄 뒤에 표 (-C만)
   version                           빌드 판과 -json 출력 모양의 판 번호(json_contract). 스키마와 저널 없이 된다
+  lint types                        지금 폴더의 types/, links/ 정의를 ontology.v1로 검사 (-s와 저널 없이 된다)
   lint actions [-handlers <파일>] [-bots <폴더>]
                                     지금 폴더의 types/, links/, actions/ 정의를 검사 (-s와 저널 없이 된다)
 

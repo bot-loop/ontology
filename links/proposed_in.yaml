@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: proposed_in
+description: 제안을 낸 실행
+writer: action
+ends:
+  - {from: [Proposal], to: [BotRun], cardinality: many_to_one}

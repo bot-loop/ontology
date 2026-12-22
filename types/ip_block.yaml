@@ -1,0 +1,15 @@
+api_version: ontology.v1
+kind: object
+name: IpBlock
+description: 게이트웨이의 IP 대역 차단 하나
+id_prefix: ip_block
+common: {writer: action}
+freshness: {event_p95: 1m, reconcile: 15m}
+properties:
+  cidr: {type: string, writer: action}
+  reason: {type: string, writer: action}
+  expires_at: {type: timestamp, writer: action}
+  applied_at: {type: timestamp, writer: action}
+  readback_ok: {type: bool, writer: action}
+  removed_at: {type: timestamp, writer: action}
+  gateway: {type: string, writer: action}

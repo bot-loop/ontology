@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: outcome_of
+description: 판정 대상
+writer: action
+ends:
+  - {from: [Outcome], to: [Proposal, Finding], cardinality: many_to_one}

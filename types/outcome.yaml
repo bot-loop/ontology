@@ -1,0 +1,13 @@
+api_version: ontology.v1
+kind: object
+name: Outcome
+description: 결정이나 지적이 나중에 맞았는지의 판정 하나
+id_prefix: outcome
+common: {writer: action}
+freshness: {event_p95: 1d}
+properties:
+  subject: {type: string, writer: action}
+  kind: {type: string, writer: action}
+  value: {type: json, writer: action}
+  decided_by: {type: enum, values: [human, rule], writer: action}
+  decided_at: {type: timestamp, writer: action}

@@ -1,0 +1,8 @@
+api_version: ontology.v1
+kind: link
+name: member_of
+description: 사람은 팀에, 팀은 조직 단위에 속함
+writer: source:idp
+ends:
+  - {from: [Person], to: [Team], cardinality: many_to_many}
+  - {from: [Team], to: [Unit], cardinality: many_to_one}

@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: incident_from
+description: 장애로 이어진 알림
+writer: source:incident
+ends:
+  - {from: [Incident], to: [Alert], cardinality: one_to_many}

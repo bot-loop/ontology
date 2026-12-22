@@ -21,5 +21,6 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+      - run: go run . lint types
       - run: go test ./...
       - run: TZ=America/Los_Angeles go test ./...

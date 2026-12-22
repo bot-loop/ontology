@@ -1,0 +1,7 @@
+api_version: ontology.v1
+kind: link
+name: finding_on
+description: 지적이 달린 PR
+writer: source:botrun
+ends:
+  - {from: [Finding], to: [PullRequest], cardinality: many_to_one}

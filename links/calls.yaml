@@ -1,0 +1,10 @@
+api_version: ontology.v1
+kind: link
+name: calls
+description: 엔드포인트 사이의 호출
+writer: source:ops_board
+ends:
+  - {from: [Endpoint], to: [Endpoint], cardinality: many_to_many}
+properties:
+  calls_per_h: {type: float}
+  p50_ms: {type: float}
