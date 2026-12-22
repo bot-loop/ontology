@@ -1,0 +1,21 @@
+api_version: action_type.v1
+id: unblock_ip
+version: auto
+description: IP 차단을 만료 전에 해제한다
+owner_team: team:security
+risk: medium
+executor: guard
+target: {param: ip_block, object_type: IpBlock}
+parameters:
+  - {name: ip_block, type: object_ref, object_types: [IpBlock], required: true}
+  # 오차단 수(Outcome kind=wrong_block)를 자유 글이 아닌 값으로 셈
+  - {name: cause, type: enum, values: [false_positive, threat_ended, other], required: true}
+proposers: {roles: [security-oncall]}
+validation: []
+submission: {approvals: 1, approver_roles: [security-approver], role_scope: global, distinct: true, self_approval: forbid, bind_sha: none, expires_in: 1800}
+effect: {handler: unblock_ip, idempotency_key: proposal_id, readback: required}
+ontology_edits:
+  - {update: ip_block, set: {removed_at: {now: true}}}
+revert: {kind: none}
+limits: {per_target_open_proposals: 1, per_day: 50}
+audit: {sensitive_params: [], record: [ip_block, cause]}

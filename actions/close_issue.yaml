@@ -1,0 +1,18 @@
+api_version: action_type.v1
+id: close_issue
+version: auto
+description: 만든 이슈를 닫는다
+owner_team: team:devex
+risk: medium
+executor: guard
+target: {param: issue, object_type: Issue}
+parameters:
+  - {name: issue, type: object_ref, object_types: [Issue], required: true}
+proposers: {roles: [member]}
+validation: []
+submission: {approvals: 1, approver_roles: [member], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: none, expires_in: 86400}
+effect: {handler: close_issue, idempotency_key: proposal_id, readback: required}
+ontology_edits: []
+revert: {kind: none}
+limits: {per_target_open_proposals: 1, per_day: 50}
+audit: {sensitive_params: [], record: [issue]}

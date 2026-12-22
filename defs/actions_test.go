@@ -1,0 +1,131 @@
+package defs
+
+import (
+	"io/fs"
+	"slices"
+	"testing"
+	"testing/fstest"
+)
+
+// 저장소 actions/의 운영 정의를 검사함. action_test.go의 기준 파일은 운영 정의가 아님.
+
+type firstAction struct {
+	version       string
+	risk          string
+	executor      string
+	approvals     int
+	approverRoles []string
+	roleScope     string
+	revert        string // 없으면 빈 글자
+}
+
+// 정의 파일을 고치면 version도 함께 고침. 이미 나간 제안과 실행기 허용 목록이 이 값을 가리킴.
+var firstActions = map[string]firstAction{
+	"block_ip":               {"ab81c8a3d1eec975", "high", "guard", 2, []string{"security-approver"}, "global", "unblock_ip"},
+	"unblock_ip":             {"a85fe978a9feedc4", "medium", "guard", 1, []string{"security-approver"}, "global", ""},
+	"post_review_comment":    {"a664643c393e7804", "low", "publisher", 0, []string{}, "global", "dismiss_review_comment"},
+	"dismiss_review_comment": {"1eaf00b1826a0550", "low", "guard", 1, []string{"member"}, "target_owner", ""},
+	"create_issue":           {"6aa4853a8d67f1db", "medium", "guard", 1, []string{"member"}, "target_owner", "close_issue"},
+	"close_issue":            {"4f39ec8b744ccb03", "medium", "guard", 1, []string{"member"}, "target_owner", ""},
+	"promote_deploy":         {"8656ea2b88206f7f", "high", "guard", 2, []string{"release-approver"}, "target_owner", "rollback_deploy"},
+	"rollback_deploy":        {"253a0d6b2ac8e359", "medium", "guard", 1, []string{"release-approver"}, "target_owner", ""},
+	"mute_alert":             {"41ebe215fcd35f36", "medium", "guard", 1, []string{"oncall"}, "target_owner", "unmute_alert"},
+	"unmute_alert":           {"561771edf39ae4f2", "medium", "guard", 1, []string{"oncall"}, "target_owner", ""},
+}
+
+// repoActions는 저장소의 actions/를 고칠 수 있는 사본으로 읽음.
+func repoActions(t *testing.T) fstest.MapFS {
+	t.Helper()
+	files := fstest.MapFS{}
+	entries, err := fs.ReadDir(domainFS(), actionsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		file := actionsDir + "/" + e.Name()
+		data, err := fs.ReadFile(domainFS(), file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[file] = &fstest.MapFile{Data: data}
+	}
+	return files
+}
+
+func loadRepoActions(t *testing.T, fsys fs.FS) (map[string]Action, error) {
+	t.Helper()
+	set, err := newValidator(t).LoadSet(domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newActionValidator(t).LoadActions(fsys, set)
+}
+
+func TestActionsFirstSet(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != len(firstActions) {
+		t.Errorf("정의 %d개, 원함 %d개", len(actions), len(firstActions))
+	}
+	for id, want := range firstActions {
+		a, ok := actions[id]
+		if !ok {
+			t.Errorf("%s가 없음", id)
+			continue
+		}
+		s := a.Submission
+		if a.Risk != want.risk || a.Executor != want.executor || s.Approvals != want.approvals ||
+			!slices.Equal(s.ApproverRoles, want.approverRoles) || s.RoleScope != want.roleScope {
+			t.Errorf("%s: risk %s, executor %s, 승인 %d %v %s, 원함 %+v",
+				id, a.Risk, a.Executor, s.Approvals, s.ApproverRoles, s.RoleScope, want)
+		}
+		if a.Revert.Action != want.revert {
+			t.Errorf("%s: 되돌리기 %q, 원함 %q", id, a.Revert.Action, want.revert)
+		}
+	}
+}
+
+func TestActionsVersionsPinned(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range firstActions {
+		if got := actions[id].Version; got != want.version {
+			t.Errorf("%s: 버전 %s, 원함 %s", id, got, want.version)
+		}
+	}
+	// 뜻이 같아도 바이트가 바뀌면 버전이 바뀜.
+	files := repoActions(t)
+	files["actions/block_ip.yaml"].Data = append(files["actions/block_ip.yaml"].Data, "# 주석\n"...)
+	changed, err := loadRepoActions(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := changed["block_ip"].Version; got == firstActions["block_ip"].version {
+		t.Errorf("파일을 고쳐도 버전이 %s임", got)
+	}
+}
+
+func TestActionsRevertMustExist(t *testing.T) {
+	for id, want := range firstActions {
+		if want.revert == "" {
+			continue
+		}
+		t.Run(id, func(t *testing.T) {
+			files := repoActions(t)
+			file := actionFile(want.revert)
+			if _, ok := files[file]; !ok {
+				t.Fatalf("%s가 없음", file)
+			}
+			delete(files, file)
+			actions, err := loadRepoActions(t, files)
+			problems, _ := err.(Problems)
+			if got := where(problems); actions != nil || !slices.Equal(got, []string{actionFile(id) + "#/revert/action: unknown_action"}) {
+				t.Errorf("오류 %q(%v)", got, err)
+			}
+		})
+	}
+}

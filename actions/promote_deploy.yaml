@@ -1,0 +1,39 @@
+api_version: action_type.v1
+id: promote_deploy
+version: auto
+description: 서비스의 이미지를 다음 환경으로 승격한다
+owner_team: team:platform
+risk: high
+executor: guard
+target: {param: service, object_type: Service}
+parameters:
+  - {name: service, type: object_ref, object_types: [Service], required: true}
+  - {name: from_env, type: enum, values_from: config.deploy_envs, required: true}
+  - {name: to_env, type: enum, values_from: config.deploy_envs, required: true}
+  - {name: image_digest, type: sha, required: true}
+  - {name: check_run, type: object_ref, object_types: [CheckRun], required: true}
+  - {name: notes, type: attachment, max_bytes: 65536, required: true}
+proposers: {bots: [deploy-check], roles: [member]}
+validation:
+  - id: check_passed
+    rule: {name: check_run_passed, args: {check_run: check_run, digest: image_digest, max_age: 86400}}
+    stages: [propose, sign]
+    message: 같은 digest에서 24시간 안에 통과한 확인이 없음
+  - id: running_in_source
+    rule: {name: digest_running, args: {service: service, env: from_env, digest: image_digest}}
+    stages: [propose, sign]
+    message: 출발 환경에 그 digest가 떠 있지 않음
+  - id: no_open_incident
+    rule: {name: no_open_incident, args: {service: service, severities: [sev1, sev2]}}
+    stages: [propose, sign]
+    message: 대상 서비스에 열린 sev1·sev2 장애가 있음
+  - id: outside_freeze
+    rule: {name: outside_window, args: {config: config.deploy_freeze}}
+    stages: [propose, sign, execute]
+    message: 배포 금지 시간대임
+submission: {approvals: 2, approver_roles: [release-approver], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: config_head, expires_in: 7200}
+effect: {handler: promote_deploy, idempotency_key: proposal_id, readback: required}
+ontology_edits: []
+revert: {kind: action, action: rollback_deploy}
+limits: {per_target_open_proposals: 1, per_day: 20}
+audit: {sensitive_params: [], record: [service, from_env, to_env, image_digest, check_run]}
