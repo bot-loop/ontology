@@ -1,0 +1,9 @@
+api_version: ontology.v1
+kind: object
+name: Person
+description: 사람 하나
+id_prefix: person
+common: {writer: source:idp}
+freshness: {event_p95: 5m}
+properties:
+  login: {type: string, writer: source:idp}
