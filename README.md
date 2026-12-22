@@ -1227,6 +1227,20 @@ $ bin/ontology -d <저널> check
   - 시각이 UTC보다 하루 앞 날짜로 찍히는 시간대임.
 - Go 버전은 `go.mod`에서 읽음.
 
+#### 액션 유형 정의
+
+- `ontology lint actions`는 지금 폴더의 `types/`, `links/`, `actions/`를 검사함. `-s`와 저널이 필요 없음.
+  - 형식은 `schema/action_type.v1.json`, 규칙과 오류 코드는 `docs/design/tasks/on-action-schema.md`에 있음.
+  - 통과하면 액션마다 `<id> <버전>` 한 줄을 찍음. 버전은 정의 파일 바이트의 SHA-256 앞 16자임.
+  - `-handlers <파일>`은 `executor: guard` 액션의 핸들러를 이름이 한 줄에 하나인 목록과 대조함.
+  - `-bots <폴더>`는 `proposers.bots`를 `<봇 id>/bot.yaml`의 `actions`와 대조함.
+  - 주지 않은 대조는 마지막 줄에 `대조하지 않음:`으로 적음.
+- 저장소에 `actions/`가 아직 없어 CI는 이 명령을 실행하지 않음(이슈 #7).
+
+```sh
+go run . lint actions -handlers <파일> -bots <폴더>
+```
+
 #### readme_test.go
 
 - `readme_test.go`는 이 README의 코드 블록에서 `bin/ontology `나 `$ bin/ontology `로 시작하는 줄을 모두 뽑아 테스트의 고정 저널(두 프로젝트)로 실행함.
