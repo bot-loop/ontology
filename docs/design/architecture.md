@@ -110,7 +110,8 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 대상 | 방식 | 보관 |
 |---|---|---|
 | Postgres 전체 | 형태별 백업 도구(CloudNativePG는 Barman Cloud Plugin, Compose는 pgBackRest)로 원격지 S3 호환 저장소에 기본 백업과 WAL | 시점 복구 35일 |
-| 액션 기록 표 | 매일 논리 덤프, Object Lock(compliance 모드) 저장소 | 5년 |
+| 액션 기록의 연쇄(`action_log`) | 매일 논리 덤프, Object Lock(compliance 모드) 저장소. `docs/design/worm-export.md` | 5년 |
+| 액션 기록의 본문 | 매일 지울 수 있는 다른 버킷에 백업. 지운 기록은 백업에서도 지움 | DB와 같음 |
 | OpenSearch | 백업하지 않음. Postgres에서 다시 색인 | 해당 없음 |
 | inbox 원본 이벤트(bot-runtime) | bot-runtime 보관 정책 | 30일(재처리 창) |
 
@@ -139,7 +140,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 1. 이벤트 경로: 관문 inbox의 이벤트를 `ontology` 소비자 커서로 읽는다. 이벤트 본문으로 바로 쓰지 않고 출처 API로 그 객체를 다시 읽어 쓴다(웹훅 본문이 부분적이거나 순서가 뒤바뀔 수 있음)
 2. 재대조 경로: 출처마다 정기적으로 전체(또는 갱신 시각 기준 창)를 읽어 객체 저장소와 비교한다. 놓친 이벤트와 지워진 객체를 여기서 잡는다
 
-- 쓰기는 `source_version`이 저장된 값보다 클 때만 한다. 오래된 응답이 새 값을 덮지 않는다
+- 쓰기는 `source_version`이 저장된 값보다 클 때 한다. 같으면 출처를 나중에 읽은 쪽만 쓴다. 오래된 응답이 새 값을 덮지 않는다(`docs/design/collector.md`)
 - 쓰기는 객체 ID 기준으로 멱등이다. 같은 이벤트를 두 번 처리해도 결과가 같다
 - 재대조에서 발견한 차이 수를 `drift`로 센다. 이벤트 경로가 건강하면 0에 가까워야 한다
 - 액션 실행 결과는 실행기의 readback 값을 Execution에 남기고, 바깥 시스템의 객체(이슈)는 수집기가 출처에서 다시 읽어 반영한다. 실행은 성공했는데 온톨로지 반영이 늦는 구간은 Execution의 `external_ref`로 이어 본다
@@ -282,6 +283,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 재대조 drift 급증 | 하루 drift가 지난 7일 중앙값의 5배 | 티켓 |
 | 권한 표지 동기화 실패 | 저장소 접근 목록 동기화 2회 연속 실패 | 티켓(권한 축소 반영 지연 위험) |
 | 색인 지연 | 10분 초과 | 티켓 |
+| 액션 기록 내보내기 실패 | `action-log`의 `export`, `verify-export`, `backup`이 0이 아닌 종료 코드로 끝남 | 티켓 |
 
 - DB 경보(주 노드 없음, 동기 대기 없음, 백업 나이, 복구 리허설 실패)는 bot-deploy 경보 규칙에 있다
 - 호출 경보마다 런북을 `ontology` 저장소 `docs/runbooks/`에 둔다

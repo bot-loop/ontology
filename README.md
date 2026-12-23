@@ -1241,11 +1241,13 @@ $ bin/ontology -d <저널> check
   - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
-- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./retention/...`를 실행함.
-  - `-p 1`: `store`, `actionlog`, `retention`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./worm/... ./retention/...`를 실행함.
+  - `-p 1`: `store`, `actionlog`, `collect/core`, `worm`, `retention`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
   - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
+  - `collect/core`: 수집기의 쓰기 규칙과 inbox 읽기를 확인함. bot-runtime의 마이그레이션과 Temporal CLI를 내려받아 이벤트가 객체가 되기까지를 실제 서버로 실행함.
+  - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
   - `retention`: 월 파티션과 보관 기간의 경계, 지워진 객체의 정리, Temporal 예약을 확인함. Temporal 개발 서버는 테스트가 내려받아 띄움.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
@@ -1267,6 +1269,28 @@ go run ./cmd/action-log verify -anchor <번호>:<해시>     # 앞서 적어 둔
 - 어긋남마다 `<코드> <번호> <기록 ID>` 한 줄, 마지막에 행의 수와 머리의 `<번호>:<해시>`를 찍음.
 - 종료 코드: 어긋남이 없으면 0, 있으면 1, 잘못된 인자는 2, 검사하지 못하면 3.
 - 형식, 어긋남의 코드, 지우는 방법은 `docs/design/object-store.md` 「액션 기록의 연쇄」에 있음.
+
+#### 액션 기록의 내보내기와 본문 백업
+
+```sh
+go run ./cmd/action-log export            # 앞 덤프 다음의 연쇄를 오늘 덤프로. Object Lock 버킷에 5년
+go run ./cmd/action-log verify-export     # 내보낸 덤프를 모두 검사
+go run ./cmd/action-log backup            # 본문 백업을 DB와 맞추고 지운 기록의 백업을 지움
+go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
+```
+
+- 저장소는 `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ACTION_LOG_WORM_BUCKET`, `ACTION_LOG_BODY_BUCKET`에서 읽음.
+- 종료 코드의 뜻은 위와 같음. 날마다 실행할 순서, 삭제 요청, 실패했을 때 할 일은 `docs/design/worm-export.md`에 있음.
+
+#### 수집기
+
+```sh
+go run ./cmd/collector
+```
+
+- bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
+- 지금은 골격만 있어 `수집기가 없음`으로 끝남. 출처별 수집기는 #15~#20에서 더함.
+- 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
 
 #### 보관 기간 정리
 
