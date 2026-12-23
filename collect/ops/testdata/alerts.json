@@ -1,0 +1,51 @@
+[
+  {
+    "annotations": {
+      "summary": "p95 초과"
+    },
+    "endsAt": "2026-12-24T02:03:16.400+09:00",
+    "fingerprint": "7eebe8cecd1e5486",
+    "receivers": [
+      {
+        "name": "hook"
+      }
+    ],
+    "startsAt": "2026-12-23T16:58:16.370Z",
+    "status": {
+      "inhibitedBy": [],
+      "mutedBy": [],
+      "silencedBy": [],
+      "state": "active"
+    },
+    "updatedAt": "2026-12-24T01:58:16.400+09:00",
+    "labels": {
+      "alertname": "slo-burn",
+      "service": "demo-shop",
+      "severity": "page",
+      "subject": "demo-shop-latency"
+    }
+  },
+  {
+    "annotations": {},
+    "endsAt": "2026-12-24T02:03:16.400+09:00",
+    "fingerprint": "f5c3c869cc7442f6",
+    "receivers": [
+      {
+        "name": "hook"
+      }
+    ],
+    "startsAt": "2026-12-23T16:58:16.370Z",
+    "status": {
+      "inhibitedBy": [],
+      "mutedBy": [],
+      "silencedBy": [],
+      "state": "active"
+    },
+    "updatedAt": "2026-12-24T01:58:16.400+09:00",
+    "labels": {
+      "alertname": "login-flood",
+      "severity": "ticket",
+      "team": "security"
+    }
+  }
+]

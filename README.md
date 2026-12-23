@@ -1250,6 +1250,7 @@ $ bin/ontology -d <저널> check
   - `collect/botrun`: 나뉘거나 겹쳐서 온 span이 `BotRun` 하나로 합쳐지는지 확인함.
   - `collect/endpoint`: ops-board의 골든 파일과 고정 입력으로 `Endpoint`의 객체와 파생 속성을 확인함.
   - `collect/idp`: 그룹 파일에 맞추기, 인원 감소의 거부, 퇴사자의 가명 처리 뒤에도 액션 기록이 이어지는지를 확인함.
+  - `collect/ops`: 알림의 해소, 재대조, 게이트웨이와 다른 차단의 표시, inbox에서 객체까지의 지연을 확인함.
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
   - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
@@ -1294,7 +1295,9 @@ go run ./cmd/collector endpoint   # ops-board가 내보낸 시간별 지연을 �
 ```
 
 - bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
-- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음. 다른 출처는 #16, #20에서 더함.
+- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음.
+- 알림, 장애, 배포 수집기는 출처의 환경 변수가 있을 때 켜짐. 나머지 출처는 #16에서 더함.
+- `go run ./cmd/collector reconcile-ops`는 알림, 장애, 배포를 한 번 재대조하고 게이트웨이의 차단 목록과 다른 `IpBlock`을 표시함(`docs/design/collect-ops.md`).
 - `endpoint`는 `Endpoint` 객체와 `p50_ms_by_hour`, `slow_hours_14d` 같은 파생 속성을 씀. 환경 변수, 종료 코드마다 할 일은 `docs/design/collector-endpoint.md`에 있음.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
 
