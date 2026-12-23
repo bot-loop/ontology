@@ -135,6 +135,10 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
 - Jira 프로젝트와 팀을 잇는 객체가 없어 설정으로 둔다
 - `issue_in`은 GitHub 이슈에만 만든다
 
+### 새 PR의 소유 팀
+
+`open_pr`은 `role_scope: target_owner`인데 승인할 때 대상 PR이 아직 없다. `repo`와 `full_name`이 같은 `Repo` → `repo_owned_by` → `Team`으로 찾는다. 어느 단계든 값이 없으면 승인을 거부한다.
+
 ## 회의 메모의 쓰임과 질의
 
 질의는 온톨로지 질의 API의 형식(architecture.md 「질의」)으로 적는다. 모두 읽기 전용이고 호출한 사람(또는 봇이 대신하는 사람)의 권한으로 걸러진다.

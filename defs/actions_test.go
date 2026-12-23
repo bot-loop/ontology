@@ -1,6 +1,7 @@
 package defs
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"reflect"
@@ -35,6 +36,7 @@ var firstActions = map[string]firstAction{
 	"rollback_deploy":        {"253a0d6b2ac8e359", "medium", "guard", 1, []string{"release-approver"}, "target_owner", ""},
 	"mute_alert":             {"d0fba6d3dcb440c4", "medium", "guard", 1, []string{"oncall"}, "target_owner", "unmute_alert"},
 	"unmute_alert":           {"096bbde2c5bc3eec", "medium", "guard", 1, []string{"oncall"}, "target_owner", ""},
+	"open_pr":                {"a1650f9d1a11a2b2", "medium", "guard", 1, []string{"member"}, "target_owner", ""},
 }
 
 // repoActions는 저장소의 actions/를 고칠 수 있는 사본으로 읽음.
@@ -318,5 +320,49 @@ func TestActionsCreateIssueUIQAByHuman(t *testing.T) {
 		if !slices.Contains(evidence, typ) {
 			t.Errorf("%s가 evidence에 없음: %v", typ, evidence)
 		}
+	}
+}
+
+// 파라미터 이름과 상한, 설정 이름은 bot-guard의 open_pr 핸들러와 설정이 그대로 읽음.
+func TestActionsOpenPRMatchesHandler(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := actions["open_pr"]
+	if want := (Target{Param: "repo", ObjectType: "PullRequest", Creates: true}); open.Target != want {
+		t.Errorf("대상 %+v, 원함 %+v", open.Target, want)
+	}
+	var params []string
+	for _, p := range open.Parameters {
+		params = append(params, fmt.Sprintf("%s %s %d %t", p.Name, p.Type, p.MaxBytes, p.Required))
+	}
+	if want := []string{
+		"repo string 200 true", "base string 200 true", "title string 480 true",
+		"body attachment 65536 true", "changes attachment 262144 true",
+	}; !slices.Equal(params, want) {
+		t.Errorf("파라미터 %q, 원함 %q", params, want)
+	}
+	if want := []Check{{
+		ID:      "repo_allowed",
+		Rule:    Rule{Name: "in_config", Args: map[string]any{"param": "repo", "config": "config.pr_repos"}},
+		Stages:  []string{"propose", "sign", "execute"},
+		Message: "PR을 열 수 있는 저장소가 아님",
+	}}; !reflect.DeepEqual(open.Validation, want) {
+		t.Errorf("검증 %+v, 원함 %+v", open.Validation, want)
+	}
+	if open.Effect.Handler != "open_pr" {
+		t.Errorf("핸들러 %q, 원함 open_pr", open.Effect.Handler)
+	}
+	// none이면 승인한 뒤 기준 브랜치가 움직여도 핸들러가 비교할 값이 없음.
+	if open.Submission.BindSHA != "repo_head" {
+		t.Errorf("bind_sha %q, 원함 repo_head", open.Submission.BindSHA)
+	}
+	// PR을 제안하는 봇이 없어 사람만 제안함.
+	if want := (Proposers{Roles: []string{"member"}}); !reflect.DeepEqual(open.Proposers, want) {
+		t.Errorf("제안자 %+v, 원함 %+v", open.Proposers, want)
+	}
+	if got := actionDocRows(t, "### `open_pr` PR 열기")["제안"]; got != "사람 누구나" {
+		t.Errorf("문서의 제안 = %q, 원함 사람 누구나", got)
 	}
 }
