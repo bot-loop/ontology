@@ -1,7 +1,7 @@
 # 표지와 저장소 접근 목록
 
 - 이슈: #23. 근거: ADR-0003 「권한」, `architecture.md` 「객체 단위 권한: 표지」. 정한 이유와 한계는 `tasks/on-markings.md`
-- 코드: `authz`(표지), `collect/access`(동기화와 예약), `collect/github/access.go`(GitHub 읽기), `cmd/collector/access.go`(명령), `migrations/0009_repo_access.sql`(표와 DB 함수)
+- 코드: `authz`(표지), `collect/access`(동기화와 예약), `collect/github/access.go`(GitHub 읽기), `cmd/collector/access.go`(명령), `migrations/0010_repo_access.sql`(표와 DB 함수)
 - `BotRun`, `Deploy`, `Endpoint`, `Alert`, `Incident`, `Doc`의 표지는 각 수집기가 정한 값을 그대로 씀
 
 ## 표지의 계산

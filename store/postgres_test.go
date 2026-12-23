@@ -258,6 +258,12 @@ func testPrivileges(t *testing.T, set defs.Set) {
 	for _, column := range []string{"repo", "read_at"} {
 		allow("ontology_sync_github", "SELECT", "repo_access", column)
 	}
+	// 받은 span의 표. 수집기만 읽고 더함
+	for _, column := range []string{"trace_id", "span_id", "parent_id", "started_at", "ended_at", "bot", "model", "trigger", "task_key",
+		"execution_status", "data_scope", "prompt_version", "cost_usd", "latency_ms", "verified", "unverified"} {
+		allow("ontology_sync_botrun", "SELECT", "bot_run_span", column)
+		allow("ontology_sync_botrun", "INSERT", "bot_run_span", column)
+	}
 	for table, columns := range map[string][]string{
 		"endpoint_hour":   {"window_start"},
 		"endpoint_window": {"service", "method", "route", "window_start", "revision", "request_count", "error_count", "p50_ms", "p99_ms"},

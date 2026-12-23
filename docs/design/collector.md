@@ -2,6 +2,7 @@
 
 - 이슈: #14. 근거: ADR-0003, `architecture.md` 「객체 동기화」
 - 코드: `collect/core`(골격), `cmd/collector`(프로세스). 출처별 수집기는 `collect/<이름>`에 둠
+- 봇의 실행은 inbox가 아니라 OTLP로 받음. 쓰기 규칙만 이 문서를 따르고 나머지는 `collect-botrun.md`에 있음
 - inbox를 읽는 순서와 잠금은 bot-runtime `docs/design/tasks/rt-inbox.md` 「Go를 쓰지 않는 소비자」, 커서는 같은 저장소 `rt-dedupe.md`의 계약임
 
 ## 흐름
