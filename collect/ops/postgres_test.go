@@ -252,7 +252,9 @@ func testMarkBlocks(t *testing.T, db *pgxpool.Pool) {
 	insert("widened", "198.51.100.3/32", "edge-1", end)
 	insert("cleaned", "198.51.100.4/32", "edge-1", time.Now().Add(-time.Minute))
 	insert("other", "198.51.100.5/32", "edge-2", end)
-	entries := []Block{{"same", "198.51.100.1/32", end}, {"widened", "198.51.100.0/24", end}, {"manual", "203.0.113.9/32", end}}
+	insert("released", "198.51.100.7/32", "edge-1", end)
+	must(t, db, "UPDATE obj_ip_block SET removed_at = now() WHERE id = 'ip_block:released'")
+	entries := []Block{{"same", "198.51.100.1/32", end}, {"widened", "198.51.100.0/24", end}, {"released", "198.51.100.7/32", end}, {"manual", "203.0.113.9/32", end}}
 	mark := func(read func() ([]Block, error), want Marked) {
 		t.Helper()
 		got, err := MarkBlocks(t.Context(), db, gate{read})
@@ -265,16 +267,16 @@ func testMarkBlocks(t *testing.T, db *pgxpool.Pool) {
 	}
 	list := func() ([]Block, error) { return entries, nil }
 	const state = `SELECT concat_ws(' ', id, readback_ok, CASE WHEN removed_at IS NOT NULL THEN 'removed' END) FROM obj_ip_block ORDER BY id`
-	untouched := []string{"ip_block:cleaned t", "ip_block:missing t", "ip_block:other t", "ip_block:same t", "ip_block:widened t"}
+	untouched := []string{"ip_block:cleaned t", "ip_block:missing t", "ip_block:other t", "ip_block:released t removed", "ip_block:same t", "ip_block:widened t"}
 	wantRows(t, "처음", state, untouched...)
 	if _, err := MarkBlocks(t.Context(), db, gate{func() ([]Block, error) { return nil, errors.New("읽지 못함") }}); err == nil {
 		t.Error("목록을 읽지 못했는데 성공함")
 	}
 	wantRows(t, "목록을 읽지 못한 뒤", state, untouched...)
 
-	differ := []Mismatch{{"ip_block:missing", "missing"}, {"ip_block:widened", "cidr"}}
-	mark(list, Marked{Mismatched: differ, Unrecorded: []string{"manual"}, Drift: 4})
-	marked := []string{"ip_block:cleaned t removed", "ip_block:missing f", "ip_block:other t", "ip_block:same t", "ip_block:widened f"}
+	differ := []Mismatch{{"ip_block:missing", "missing"}, {"ip_block:released", "not_removed"}, {"ip_block:widened", "cidr"}}
+	mark(list, Marked{Mismatched: differ, Unrecorded: []string{"manual"}, Drift: 5})
+	marked := []string{"ip_block:cleaned t removed", "ip_block:missing f", "ip_block:other t", "ip_block:released f removed", "ip_block:same t", "ip_block:widened f"}
 	wantRows(t, "대조 뒤", state, marked...)
 	wantRows(t, "맞춘 만료", "SELECT (expires_at = '"+end.Format(time.RFC3339)+"')::text FROM obj_ip_block WHERE id = 'ip_block:same'", "true")
 	mark(list, Marked{Mismatched: differ, Unrecorded: []string{"manual"}})
@@ -286,9 +288,9 @@ func testMarkBlocks(t *testing.T, db *pgxpool.Pool) {
 	mark(func() ([]Block, error) {
 		insert("late", "198.51.100.6/32", "edge-1", end)
 		return entries, nil
-	}, Marked{Drift: 2})
+	}, Marked{Drift: 3})
 	wantRows(t, "다시 같아진 뒤", state, "ip_block:cleaned t removed", "ip_block:late t", "ip_block:missing t removed",
-		"ip_block:other t", "ip_block:same t", "ip_block:widened t removed")
+		"ip_block:other t", "ip_block:released t removed", "ip_block:same t", "ip_block:widened t removed")
 	mark(list, Marked{Mismatched: []Mismatch{{"ip_block:late", "missing"}}, Drift: 1})
 }
 
