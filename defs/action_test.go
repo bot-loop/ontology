@@ -886,6 +886,7 @@ func TestActionBotsMergeKeyAndNonUTF8(t *testing.T) {
 		"actions를 채움": {"x: &x {actions: [promote_deploy]}\nid: b\n<<: *x\n", []string{"b/bot.yaml#/<<: merge_key"}},
 		"id를 채움":      {"x: &x {id: b}\nactions: []\n<<: *x\n", []string{"b/bot.yaml#/<<: merge_key"}},
 		"태그로 적음":      {"id: b\n? !!merge \"<<\"\n: {actions: [promote_deploy]}\n", []string{"b/bot.yaml#/<<: merge_key"}},
+		"태그만 붙은 키":    {"id: b\n!!merge actions: [promote_deploy]\n", []string{"b/bot.yaml#/actions: merge_key"}},
 		"안쪽 매핑": {"id: b\nactions: []\nlimits: {<<: {a: 1}}\nlist: [{<<: {a: 1}}]\n",
 			[]string{"b/bot.yaml#/limits/<<: merge_key", "b/bot.yaml#/list/0/<<: merge_key"}},
 		"UTF-8 아님": {"id: b\nactions: [!!binary /w==]\n", []string{"b/bot.yaml#/actions/0: schema/value"}},
