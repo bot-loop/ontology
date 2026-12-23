@@ -1233,13 +1233,16 @@ $ bin/ontology -d <저널> check
 
 ## 검사
 
-- main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 여섯 가지를 이 순서로 실행함.
+- main에 push할 때와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 일곱 가지를 이 순서로 실행함.
   - `test -z "$(gofmt -l .)"`
   - `go vet ./...`
   - golangci-lint: 공식 액션(`golangci/golangci-lint-action`)으로 v2.15.0을 받아 설정 파일 없이 기본 린터로 실행함.
   - `go run . lint types`: `types/`와 `links/`의 정의를 `schema/ontology.v1.json`으로 검사함. 지금 폴더를 읽고 `-s`와 저널이 필요 없음. 이름의 원본은 `docs/design/domain-ontology.md`의 표이고 `defs/domain_test.go`가 대조함.
+  - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -tags integration ./migrate/...`를 실행함.
+  - 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
   - golangci-lint는 CI에서만 실행됨.
@@ -1261,6 +1264,18 @@ $ bin/ontology -d <저널> check
 
 ```sh
 go run . lint actions -handlers <파일> -bots <폴더>
+```
+
+#### 마이그레이션 SQL 초안
+
+- `types/`나 `links/`를 고친 PR은 아래 명령으로 만든 SQL을 함께 넣음.
+  - 저장소 루트에서 실행하고, `HEAD`가 `origin/main`에서 갈라진 커밋의 정의와 지금 폴더를 비교함.
+  - 열이나 표를 한 배포에서 지우는 차이, 이름 바꾸기, 형식 변경은 오류로 끝나고 파일을 만들지 않음.
+  - 규칙은 `docs/design/migration-gen.md`에 있음.
+
+```sh
+go run ./cmd/migrate-gen -name add_repo_owner   # migrations/NNNN_add_repo_owner.sql
+go run ./cmd/migrate-gen -check                 # 초안의 문장이 새 파일에 있는지 확인
 ```
 
 #### readme_test.go

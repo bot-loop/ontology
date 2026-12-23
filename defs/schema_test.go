@@ -150,6 +150,8 @@ var invalidCases = []struct {
 	{"values_without_enum", "types/repo.yaml", prop + "/type", "schema/const"},
 	{"enum_value_date", "types/repo.yaml", prop + "/values/0", "schema/value"},
 	{"json_list", "types/repo.yaml", prop + "/type", "schema/enum"},
+	{"deprecated_false", "types/repo.yaml", prop + "/deprecated", "schema/const"},
+	{"link_property_deprecated", "links/self.yaml", "/properties/a", "schema/additionalProperties"},
 	{"marking_unknown", "types/repo.yaml", prop + "/markings/0", "schema/enum"},
 	{"freshness_zero", "types/repo.yaml", "/freshness/event_p95", "schema/pattern"},
 	{"merge_key", "types/repo.yaml", prop + "/<<", "merge_key"},

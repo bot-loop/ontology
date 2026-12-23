@@ -100,6 +100,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 ### 마이그레이션
 
 - 정의(`ontology.v1`) 변경 PR에서 검사기가 이전 정의와 비교해 마이그레이션 SQL 초안을 만들고, 그 SQL 파일을 같은 PR에 넣는다. 사람이 SQL까지 리뷰한다
+  - 명령과 규칙은 `docs/design/migration-gen.md`에 있다
 - 확장 후 축소(expand, migrate, contract) 순서만 허용한다. 열 삭제·이름 바꾸기는 두 번의 배포로 나누고, 한 판 전 API가 새 스키마에서 돌아가야 한다(CI가 이전 판 API 테스트를 새 스키마에 돌림)
 - 마이그레이션은 배포 전 Job이 `ontology_migrator` 역할로 적용한다. 잠금 시간 상한(`lock_timeout`)을 걸고 넘으면 실패로 끝낸다
 - 객체 유형 삭제는 표를 바로 지우지 않고 읽기 전용으로 바꾼 뒤 보관 기간이 지나면 지운다
