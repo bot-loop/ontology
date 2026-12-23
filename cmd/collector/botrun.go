@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -12,6 +13,20 @@ import (
 
 	"ontology/collect/botrun"
 )
+
+func init() { commands["botrun"] = runBotRun }
+
+func runBotRun(ctx context.Context, args []string, stderr io.Writer) int {
+	if len(args) > 0 {
+		_, _ = fmt.Fprintf(stderr, "모르는 인자 %q\n", args)
+		return 2
+	}
+	if err := receiveRuns(ctx, stderr); err != nil {
+		_, _ = fmt.Fprintln(stderr, "botrun을 멈춤:", err)
+		return 1
+	}
+	return 0
+}
 
 // receiveRuns는 OTel Collector가 보내는 span을 받음. inbox와 Temporal을 쓰지 않아 다른 수집기와 프로세스를 나눔.
 func receiveRuns(ctx context.Context, stderr io.Writer) error {

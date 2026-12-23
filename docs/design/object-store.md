@@ -10,7 +10,9 @@
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
 | `migrations/0003_grants.sql`, `0005_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
-| `migrations/0006_bot_run_span.sql` | 받은 봇 실행 span의 표와 권한. `collect-botrun.md` |
+| `migrations/0006_person_lookup.sql` | GitHub 로그인으로 `Person`의 ID만 찾는 함수. `ontology_sync_github`만 실행함 |
+| `migrations/0007_pseudonymize_person.sql` | 퇴사자의 이름과 도구 ID를 행과 이력에서 지우는 함수. `collector-idp.md` |
+| `migrations/0008_bot_run_span.sql` | 받은 봇 실행 span의 표와 권한. `collect-botrun.md` |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
@@ -38,6 +40,7 @@ cp sql/grants.sql migrations/NNNN_grants.sql   # sql/grants.sql이 바뀌었을 
 - `jsonb`로 둔 이유: 속성을 더하거나 지울 때 이력 표를 고치지 않아도 되고 지운 속성의 옛 값이 남음. 열 형식은 지금 표의 형식으로 되살림
 - 트리거 함수는 표 소유자 권한으로 돌고, 이력 표에 쓸 수 있는 역할은 없음
 - 정의에서 지운 유형의 이력 표는 남음
+- 이력의 행을 고치는 것은 `pseudonymize_person()`뿐. 구간은 두고 이름과 도구 ID만 비움
 
 `$2` 시각의 객체 하나를 읽는 질의
 
@@ -156,8 +159,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 | 항목 | 이슈 |
 |---|---|
 | `BotRun`, `Commit`, 이력 표의 월 파티션과 13개월 정리 | #12 |
-| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`, `authored`) | #15, #16 |
-| 가명 처리한 사람의 옛 표시 이름과 도구 ID. 트리거가 이전 행을 남기므로 `obj_person_history`에서도 지워야 함 | #17 |
+| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`). `authored`는 `person_by_github_login` 함수로 정함 | #16 |
 | 행 보안과 `ontology_analyst`의 `SELECT` | #24 |
 
 ## 확인

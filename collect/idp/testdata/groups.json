@@ -1,0 +1,44 @@
+{
+  "api_version": "idp_groups.v1",
+  "users": [
+    {
+      "id": "1001",
+      "display_name": "사용자 하나",
+      "github_login": "user-one",
+      "slack_user_id": "U0000000001",
+      "jira_account_id": "jira-1001",
+      "active": true,
+      "updated_at": "2026-12-01T00:00:00Z"
+    },
+    {
+      "id": "1002",
+      "display_name": "사용자 둘",
+      "github_login": "user-two",
+      "slack_user_id": null,
+      "active": true,
+      "updated_at": "2026-12-01T00:00:00Z"
+    },
+    {
+      "id": "1003",
+      "active": false,
+      "updated_at": "2026-12-20T00:00:00Z"
+    }
+  ],
+  "groups": [
+    {
+      "slug": "platform",
+      "name": "플랫폼",
+      "channel_id": "C0000000001",
+      "members": ["1001"],
+      "updated_at": "2026-12-01T00:00:00Z"
+    },
+    {
+      "slug": "payments",
+      "name": "결제",
+      "parent": "platform",
+      "oncall_schedule_ref": "payments-primary",
+      "members": ["1001", "1002", "1003"],
+      "updated_at": "2026-12-20T00:00:00Z"
+    }
+  ]
+}

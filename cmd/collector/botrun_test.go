@@ -30,6 +30,13 @@ func TestRun_BotrunNeedsSettings(t *testing.T) {
 	}
 }
 
+func TestRun_BotrunRejectsArguments(t *testing.T) {
+	var stderr strings.Builder
+	if code := run(t.Context(), []string{"botrun", "extra"}, &stderr); code != 2 || !strings.Contains(stderr.String(), "extra") {
+		t.Errorf("종료 코드 %d, 출력 %q", code, stderr.String())
+	}
+}
+
 // 배포로 멈출 때 받던 요청을 끊지 않음.
 func TestServe_FinishesRequestOnStop(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

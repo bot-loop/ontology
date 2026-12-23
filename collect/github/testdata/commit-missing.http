@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:30 GMT
+X-Github-Request-Id: DE06:3FC902:1770E68:28AC690:6B2BFD3E
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4336
+X-Ratelimit-Reset: 1798045209
+X-Ratelimit-Resource: graphql
+
+{"data":{"node":{"nameWithOwner":"bot-loop/ontology","visibility":"PUBLIC","object":null}}}
