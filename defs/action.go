@@ -686,11 +686,20 @@ func ReadBots(fsys fs.FS) (map[string][]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
+		var root yaml.Node
+		if err := yaml.Unmarshal(data, &root); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		// 병합 키는 actions를 다른 자리에서 채울 수 있어, 풀기 전에 정의 파일과 같은 검사로 거부함.
+		var l loader
+		if !l.checkNode(file, nil, &root) {
+			return nil, l.problems
+		}
 		var bot struct {
 			ID      string    `yaml:"id"`
 			Actions *[]string `yaml:"actions"`
 		}
-		if err := yaml.Unmarshal(data, &bot); err != nil {
+		if err := root.Decode(&bot); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 		if bot.ID != path.Dir(file) {
