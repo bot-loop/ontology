@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # migrate-gen이 HEAD^1의 정의를 읽음
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -21,7 +23,31 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+          args: --build-tags=integration
       - run: go run . lint types
+      - run: go run ./cmd/migrate-gen -check -base HEAD^1
       - run: go test ./...
       - run: TZ=America/Los_Angeles go test ./...
       - run: go run . lint actions
+
+  migrate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["127.0.0.1::5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -tags integration ./migrate/...
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          PGUSER: postgres
+          PGPASSWORD: ci
+          PGSSLMODE: prefer

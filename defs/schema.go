@@ -38,7 +38,7 @@ type Freshness struct {
 	Reconcile string `yaml:"reconcile"` // 없으면 빈 글자
 }
 
-// 링크 속성에서는 Writer와 Markings가 비어 있음.
+// Deprecated는 이 배포부터 읽지도 쓰지도 않는다는 표시. 링크 속성에서는 Deprecated, Writer, Markings가 비어 있음.
 type Property struct {
 	Type        ValueType `yaml:"type"`
 	List        bool      `yaml:"list"`
@@ -46,6 +46,7 @@ type Property struct {
 	Description string    `yaml:"description"`
 	Writer      Writer    `yaml:"writer"`
 	Markings    []string  `yaml:"markings"`
+	Deprecated  bool      `yaml:"deprecated"`
 }
 
 type Object struct {
@@ -53,6 +54,7 @@ type Object struct {
 	Description string              `yaml:"description"`
 	IDPrefix    string              `yaml:"id_prefix"`
 	Common      Common              `yaml:"common"`
+	Deprecated  bool                `yaml:"deprecated"`
 	Freshness   *Freshness          `yaml:"freshness"`  // 없으면 nil
 	Properties  map[string]Property `yaml:"properties"` // LoadSet 뒤에는 공통 속성 여섯을 포함
 }
@@ -67,6 +69,7 @@ type Link struct {
 	Name        string              `yaml:"name"`
 	Description string              `yaml:"description"`
 	Writer      Writer              `yaml:"writer"`
+	Deprecated  bool                `yaml:"deprecated"`
 	Ends        []End               `yaml:"ends"`
 	Properties  map[string]Property `yaml:"properties"`
 }

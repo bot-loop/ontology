@@ -74,6 +74,7 @@ properties:
 | `description` | 예 | 비어 있지 않은 한 줄 |
 | `id_prefix` | 예 | 객체 ID `<id_prefix>:<출처 자연 키>`의 앞부분. 정의 집합 안에서 유일 |
 | `common.writer` | 예 | 공통 속성 여섯을 쓰는 쪽. `source:<수집기>` 또는 `action` |
+| `deprecated` | 아니오 | 이 배포부터 읽지도 쓰지도 않으면 `true`. `false`는 적지 않음. 다음 배포에서 정의를 지울 수 있음(`docs/design/migration-gen.md`) |
 | `freshness` | 아니오 | `event_p95`는 필수, `reconcile`은 선택. `m`, `h`, `d` 단위의 1 이상 정수. `freshness`가 없으면 `stale` 판정 대상이 아님. `reconcile`이 없으면 이벤트로만 받는 유형 |
 | `properties` | 예 | 고유 속성 하나 이상. 공통 속성 이름은 쓸 수 없음 |
 
@@ -86,6 +87,7 @@ properties:
 | `list` | 아니오 | 목록이면 `true`. `false`는 적지 않음. `json`에는 쓸 수 없음 |
 | `values` | `enum`만 | 허용 값. 비어 있지 않은 문자열 하나 이상, 중복 없음. 다른 형식에는 쓸 수 없음 |
 | `markings` | 아니오 | 속성 단위 가림 표지. `security`, `data:customer`, `pii`. 객체마다 달라지는 `repo:`와 `team:` 표지는 공통 속성 `markings`의 값으로 둠 |
+| `deprecated` | 아니오 | 객체 유형의 `deprecated`와 같음 |
 | `description` | 아니오 | 비어 있지 않은 한 줄 |
 
 값 형식과 이슈 #8 생성기가 쓸 Postgres 형식:
@@ -137,8 +139,9 @@ ends:
 | `name` | 예 | 소문자, 숫자, `_`. 40자 이하 |
 | `description` | 예 | 비어 있지 않은 한 줄 |
 | `writer` | 예 | 링크 행 전체를 쓰는 쪽 하나. 값은 속성의 `writer`와 같음 |
+| `deprecated` | 아니오 | 객체 유형의 `deprecated`와 같음 |
 | `ends` | 예 | 끝 조합 하나 이상 |
-| `properties` | 아니오 | 링크 속성. 객체 속성에서 `writer`와 `markings`를 뺀 모양이고 링크의 `writer`가 함께 씀 |
+| `properties` | 아니오 | 링크 속성. 객체 속성에서 `writer`, `markings`, `deprecated`를 뺀 모양이고 링크의 `writer`가 함께 씀 |
 
 - `ends` 항목의 `from`과 `to`는 객체 유형 이름의 목록, `cardinality`는 `one_to_one`, `one_to_many`, `many_to_one`, `many_to_many` 중 하나임
 - `cardinality`는 항목의 유형을 모두 합쳐서 셈
@@ -195,6 +198,7 @@ ends:
         "kind": true,
         "name": {"$ref": "#/$defs/type_name"},
         "description": {"$ref": "#/$defs/line"},
+        "deprecated": {"const": true},
         "id_prefix": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
         "common": {
           "type": "object",
@@ -238,6 +242,7 @@ ends:
         "kind": true,
         "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
         "description": {"$ref": "#/$defs/line"},
+        "deprecated": {"const": true},
         "writer": {"$ref": "#/$defs/writer"},
         "ends": {
           "type": "array",
@@ -270,6 +275,7 @@ ends:
         "list": {"const": true},
         "values": {"$ref": "#/$defs/enum_values"},
         "description": {"$ref": "#/$defs/line"},
+        "deprecated": {"const": true},
         "writer": {"$ref": "#/$defs/writer"},
         "markings": {
           "type": "array",
@@ -344,7 +350,7 @@ type Freshness struct {
 	Reconcile string `yaml:"reconcile"` // 없으면 빈 글자
 }
 
-// 링크 속성에서는 Writer와 Markings가 비어 있음.
+// Deprecated는 이 배포부터 읽지도 쓰지도 않는다는 표시. 링크 속성에서는 Deprecated, Writer, Markings가 비어 있음.
 type Property struct {
 	Type        ValueType `yaml:"type"`
 	List        bool      `yaml:"list"`
@@ -352,6 +358,7 @@ type Property struct {
 	Description string    `yaml:"description"`
 	Writer      Writer    `yaml:"writer"`
 	Markings    []string  `yaml:"markings"`
+	Deprecated  bool      `yaml:"deprecated"`
 }
 
 type Object struct {
@@ -359,6 +366,7 @@ type Object struct {
 	Description string              `yaml:"description"`
 	IDPrefix    string              `yaml:"id_prefix"`
 	Common      Common              `yaml:"common"`
+	Deprecated  bool                `yaml:"deprecated"`
 	Freshness   *Freshness          `yaml:"freshness"` // 없으면 nil
 	Properties  map[string]Property `yaml:"properties"` // LoadSet 뒤에는 공통 속성 여섯을 포함
 }
@@ -373,6 +381,7 @@ type Link struct {
 	Name        string              `yaml:"name"`
 	Description string              `yaml:"description"`
 	Writer      Writer              `yaml:"writer"`
+	Deprecated  bool                `yaml:"deprecated"`
 	Ends        []End               `yaml:"ends"`
 	Properties  map[string]Property `yaml:"properties"`
 }
@@ -511,6 +520,8 @@ func TableName(objectName string) string
 | `values_without_enum` | `type: string`에 `values` | `P/type` | `schema/const` |
 | `enum_value_date` | `values: [2026-01-01]` | `P/values/0` | `schema/value` |
 | `json_list` | `type: json`에 `list: true` | `P/type` | `schema/enum` |
+| `deprecated_false` | `deprecated: false` | `P/deprecated` | `schema/const` |
+| `link_property_deprecated` | 링크 속성 `a`에 `deprecated` | `/properties/a` | `schema/additionalProperties` |
 | `marking_unknown` | `markings: [secret]` | `P/markings/0` | `schema/enum` |
 | `freshness_zero` | `event_p95: 0m` | `/freshness/event_p95` | `schema/pattern` |
 | `merge_key` | `full_name: {<<: [{writer: action}, {writer: derived}], type: string}` | `P/<<` | `merge_key` |

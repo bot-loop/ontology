@@ -28,6 +28,7 @@
         "kind": true,
         "name": {"$ref": "#/$defs/type_name"},
         "description": {"$ref": "#/$defs/line"},
+        "deprecated": {"const": true},
         "id_prefix": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
         "common": {
           "type": "object",
@@ -71,6 +72,7 @@
         "kind": true,
         "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
         "description": {"$ref": "#/$defs/line"},
+        "deprecated": {"const": true},
         "writer": {"$ref": "#/$defs/writer"},
         "ends": {
           "type": "array",
@@ -103,6 +105,7 @@
         "list": {"const": true},
         "values": {"$ref": "#/$defs/enum_values"},
         "description": {"$ref": "#/$defs/line"},
+        "deprecated": {"const": true},
         "writer": {"$ref": "#/$defs/writer"},
         "markings": {
           "type": "array",
