@@ -18,6 +18,7 @@ import (
 	"go.temporal.io/sdk/contrib/envconfig"
 	temporallog "go.temporal.io/sdk/log"
 
+	"ontology/collect/access"
 	"ontology/collect/core"
 )
 
@@ -71,13 +72,24 @@ func collect(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("temporal 설정: %w", err)
 	}
-	options.Logger = temporallog.NewStructuredLogger(slog.New(slog.NewJSONHandler(stderr, nil)))
+	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	options.Logger = temporallog.NewStructuredLogger(log)
 	c, err := client.DialContext(ctx, options)
 	if err != nil {
 		return fmt.Errorf("temporal 접속: %w", err)
 	}
 	defer c.Close()
-	return core.Run(ctx, c, core.NewInbox(inbox), core.NewStore(objects), built)
+	runs := []func(context.Context) error{
+		func(ctx context.Context) error {
+			return core.Run(ctx, c, core.NewInbox(inbox), core.NewStore(objects), built)
+		},
+	}
+	for _, source := range built {
+		if readers, ok := source.(access.Source); ok {
+			runs = append(runs, func(ctx context.Context) error { return access.Run(ctx, c, objects, readers, log) })
+		}
+	}
+	return together(ctx, runs...)
 }
 
 // open은 비어 있는 설정을 거부함. 빈 접속 문자열은 PG* 환경 변수를 따라가 두 풀이 같은 DB를 볼 수 있음.

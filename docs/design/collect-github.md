@@ -50,7 +50,7 @@ bot-guard의 변경용 App과 따로 만든 App의 설치 하나를 씀.
 
 | 권한 | 읽는 것 |
 |---|---|
-| Metadata, Contents | 저장소, 커밋, CODEOWNERS |
+| Metadata, Contents | 저장소, 커밋, CODEOWNERS, 저장소의 협력자(`markings.md`) |
 | Pull requests, Issues | PR, PR이 닫는 이슈 |
 | Checks, Actions | 체크, 재실행한 작업의 시도 |
 
@@ -92,7 +92,7 @@ bot-guard의 변경용 App과 따로 만든 App의 설치 하나를 씀.
 | `CheckRun` | 열린 PR의 head에서 돈 체크. 이름마다 마지막 것 |
 
 - 저장된 객체가 목록에 없다고 지우지 않음. `Store.Sync`로 다시 읽어 없을 때만 `deleted_at`을 적음. 닫힌 PR도 열린 PR의 목록에서 빠짐
-- 저장소를 비공개로 바꾸면 `Repo`의 표지는 이벤트로 바뀌지만 이미 저장한 PR, 커밋, 체크의 표지는 그 객체를 다시 읽을 때 바뀜. 목록에 나오지 않는 닫힌 PR과 옛 커밋까지 다시 읽는 일은 #21
+- 저장소를 비공개로 바꾸면 `Repo`의 표지는 이벤트로 바뀌지만 이미 저장한 PR, 커밋, 체크의 표지는 30분마다 도는 접근 목록 동기화가 붙임(`markings.md`). 공개로 바꾼 저장소의 표지는 객체를 다시 읽을 때 떨어지고, 목록에 나오지 않는 닫힌 PR과 옛 커밋까지 다시 읽는 일은 #21
 
 ## 알려진 한계
 
