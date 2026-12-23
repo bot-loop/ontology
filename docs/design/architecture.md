@@ -209,8 +209,8 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 | 표지 | 붙는 곳 | 통과 조건 |
 |---|---|---|
-| `repo:<id>` | 비공개 저장소의 Repo, PR, Commit, CheckRun, Finding | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 1시간마다 동기화) |
-| `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀 구성원 |
+| `repo:<id>` | 비공개 저장소의 Repo, PR, Commit, CheckRun, Finding, Issue | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 30분마다 동기화). 24시간 넘게 동기화하지 못한 목록은 아무도 통과하지 못함. `markings.md` |
+| `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀이나 하위 팀의 구성원 |
 | `security` | IpBlock, 보안 Incident, 차단 근거 Alert | `security` 그룹 |
 | `data:customer` | 고객 데이터가 들어간 객체 | 사람은 `customer-data` 그룹, 봇은 `data_scope: customer`이고 사내 모델만 |
 | `pii` | Person의 도구 ID | 연락이 필요한 기능(담당 추천 등)과 `admin` |
@@ -281,7 +281,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 운영 묶음 수집 지연 | Alert·Incident·Deploy·IpBlock 반영 지연 15분 초과 | 호출 |
 | 그 밖 수집 지연 | 목표의 3배 초과 30분 | 티켓 |
 | 재대조 drift 급증 | 하루 drift가 지난 7일 중앙값의 5배 | 티켓 |
-| 권한 표지 동기화 실패 | 저장소 접근 목록 동기화 2회 연속 실패 | 티켓(권한 축소 반영 지연 위험) |
+| 권한 표지 동기화 실패 | 저장소 접근 목록을 1시간 넘게 맞추지 못한 저장소가 있음(2회 연속 실패). `collector`의 로그 `경보 access:` | 티켓(권한 축소 반영 지연 위험) |
 | 색인 지연 | 10분 초과 | 티켓 |
 | 액션 기록 내보내기 실패 | `action-log`의 `export`, `verify-export`, `backup`이 0이 아닌 종료 코드로 끝남 | 티켓 |
 

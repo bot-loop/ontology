@@ -255,6 +255,9 @@ func testPrivileges(t *testing.T, set defs.Set) {
 		allow("ontology_api", "INSERT", "proposal_event", column)
 	}
 	allow("ontology_api", "SELECT", "proposal_event", "recorded_at")
+	for _, column := range []string{"repo", "read_at"} {
+		allow("ontology_sync_github", "SELECT", "repo_access", column)
+	}
 	recordLinks := map[string]bool{"approval_of": true, "execution_of": true, "outcome_of": true, "proposal_targets": true, "proposed_in": true}
 	for name, l := range set.Links {
 		table := "link_" + name

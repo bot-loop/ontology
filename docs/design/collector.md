@@ -75,6 +75,12 @@
 - 여러 객체를 함께 커밋하려면 `NewStore`에 트랜잭션을 줌
 - 객체를 쓰지 않고 링크만 쓰는 수집기(`doc_extract`)는 이 골격으로 쓰지 못함. 순서를 비교할 자기 객체가 없음
 
+## 예약 `sync-access`
+
+- 수집기 가운데 `access.Source`를 구현한 것(GitHub)이 있으면 같은 프로세스가 워커와 예약 `sync-access`를 함께 띄움. 저장소의 접근 목록을 30분마다 맞춤. 규칙은 `markings.md`
+- inbox를 읽는 쪽과 이 워커 가운데 하나가 멈추면 다른 쪽도 멈추고 프로세스가 오류로 끝남
+- `collector access`는 한 번 맞추고 끝남. `INBOX_DATABASE_URL`과 Temporal 설정이 필요 없음
+
 ## 설정
 
 | 환경 변수 | 값 |

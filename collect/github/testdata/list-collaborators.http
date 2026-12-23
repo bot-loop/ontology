@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:30 GMT
+X-Github-Request-Id: DE06:3FC902:1770E92:28AC6E4:6B2BFD3E
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4999
+X-Ratelimit-Reset: 1798048375
+X-Ratelimit-Resource: core
+
+[{"login":"octocat","permissions":{"pull":true,"triage":true,"push":true,"maintain":false,"admin":false},"role_name":"write"}]

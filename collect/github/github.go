@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"ontology/authz"
 	"ontology/collect/core"
 )
 
@@ -145,11 +146,7 @@ func (r repository) snapshot(node string, version time.Time, properties map[stri
 	if r.NameWithOwner == "" { // node_id가 다른 유형을 가리키면 빈 객체가 옴
 		return core.Snapshot{}, fmt.Errorf("%w: ID가 가리키는 객체의 유형이 다름", core.ErrInvalid)
 	}
-	markings := []string{}
-	if r.Visibility != "PUBLIC" {
-		markings = append(markings, repoID(node))
-	}
-	return core.Snapshot{System: "github", Version: version, Markings: markings, Properties: properties, Links: links}, nil
+	return core.Snapshot{System: "github", Version: version, Markings: authz.RepoMarkings(repoID(node), r.Visibility), Properties: properties, Links: links}, nil
 }
 
 func (s *Source) repo(ctx context.Context, node string) (core.Snapshot, error) {
