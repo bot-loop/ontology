@@ -11,7 +11,7 @@ BEGIN
     FOR target IN
         SELECT oid::regclass FROM pg_class
          WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
-           AND (relname ~ '^(obj|link)_' OR relname IN ('proposal_event', 'action_log', 'action_log_head', 'action_ref', 'retention_policy'))
+           AND (relname ~ '^(obj|link)_' OR relname IN ('proposal_event', 'action_log', 'action_log_head', 'action_ref'))
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, %s', target, service_roles);
     END LOOP;
@@ -110,8 +110,8 @@ GRANT INSERT ("applied_at", "cidr", "deleted_at", "expires_at", "gateway", "id",
 GRANT SELECT ON obj_issue, obj_issue_history TO ontology_api;
 GRANT SELECT ON obj_issue TO ontology_derive;
 GRANT SELECT,
-    INSERT ("assignee", "deleted_at", "due", "id", "key", "labels", "markings", "observed_at", "reporter", "source_system", "source_version", "status", "status_category", "title", "tracker", "updated_at"),
-    UPDATE ("assignee", "deleted_at", "due", "key", "labels", "markings", "observed_at", "reporter", "source_system", "source_version", "status", "status_category", "title", "tracker", "updated_at")
+    INSERT ("assignee", "body_hash", "deleted_at", "due", "id", "key", "labels", "markings", "observed_at", "reporter", "source_system", "source_version", "status", "status_category", "title", "tracker", "updated_at", "url"),
+    UPDATE ("assignee", "body_hash", "deleted_at", "due", "key", "labels", "markings", "observed_at", "reporter", "source_system", "source_version", "status", "status_category", "title", "tracker", "updated_at", "url")
     ON obj_issue TO ontology_sync_issue;
 
 GRANT SELECT ON obj_mute, obj_mute_history TO ontology_api;

@@ -145,7 +145,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 - 쓰기는 객체 ID 기준으로 멱등이다. 같은 이벤트를 두 번 처리해도 결과가 같다
 - 재대조에서 발견한 차이 수를 `drift`로 센다. 이벤트 경로가 건강하면 0에 가까워야 한다
 - 액션 실행 결과는 실행기의 readback 값을 Execution에 남기고, 바깥 시스템의 객체(이슈)는 수집기가 출처에서 다시 읽어 반영한다. 실행은 성공했는데 온톨로지 반영이 늦는 구간은 Execution의 `external_ref`로 이어 본다
-- `IpBlock`은 수집기가 아니라 액션이 쓴다. `block_ip`가 readback 성공 뒤 만들고 `readback_ok`까지 쓰며, 해제와 만료 청소 결과(`removed_at`)도 같다. 쓰는 쪽은 `action` 하나
+- `IpBlock`은 수집기가 아니라 액션이 쓴다. `block_ip`가 readback 성공 뒤 만들고 `readback_ok`까지 쓰며, 해제와 만료 청소 결과(`removed_at`)도 같다. 쓰는 쪽은 `action` 하나. 게이트웨이의 차단 목록과 비교하는 재대조도 `ontology_api` 역할로 쓴다(`docs/design/collect-ops.md`)
 
 ### 장애와 재처리
 
@@ -210,7 +210,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 | 표지 | 붙는 곳 | 통과 조건 |
 |---|---|---|
-| `repo:<id>` | 비공개 저장소의 Repo, PR, Commit, CheckRun, Finding | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 1시간마다 동기화) |
+| `repo:<id>` | 비공개 저장소의 Repo, PR, Issue, Commit, CheckRun, Finding | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 1시간마다 동기화) |
 | `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀 구성원 |
 | `security` | IpBlock, 보안 Incident, 차단 근거 Alert | `security` 그룹 |
 | `data:customer` | 고객 데이터가 들어간 객체 | 사람은 `customer-data` 그룹, 봇은 `data_scope: customer`이고 사내 모델만 |
