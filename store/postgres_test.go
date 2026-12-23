@@ -261,6 +261,25 @@ func testPrivileges(t *testing.T, set defs.Set) {
 		allow("ontology_api", "INSERT", "proposal_event", column)
 	}
 	allow("ontology_api", "SELECT", "proposal_event", "recorded_at")
+	// 받은 span의 표. 수집기만 읽고 더함
+	for _, column := range []string{"trace_id", "span_id", "parent_id", "started_at", "ended_at", "bot", "model", "trigger", "task_key",
+		"execution_status", "data_scope", "prompt_version", "cost_usd", "latency_ms", "verified", "unverified"} {
+		allow("ontology_sync_botrun", "SELECT", "bot_run_span", column)
+		allow("ontology_sync_botrun", "INSERT", "bot_run_span", column)
+	}
+	for table, columns := range map[string][]string{
+		"endpoint_hour":   {"window_start"},
+		"endpoint_window": {"service", "method", "route", "window_start", "revision", "request_count", "error_count", "p50_ms", "p99_ms"},
+	} {
+		allow("ontology_sync_ops_board", "DELETE", table, "*")
+		for i, column := range columns {
+			allow("ontology_sync_ops_board", "SELECT", table, column)
+			allow("ontology_sync_ops_board", "INSERT", table, column)
+			if i >= 4 {
+				allow("ontology_sync_ops_board", "UPDATE", table, column)
+			}
+		}
+	}
 	recordLinks := map[string]bool{"approval_of": true, "execution_of": true, "outcome_of": true, "proposal_targets": true, "proposed_in": true}
 	for name, l := range set.Links {
 		table := "link_" + name

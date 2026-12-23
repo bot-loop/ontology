@@ -24,7 +24,7 @@ import (
 // sources는 이 이미지에 든 수집기를 만드는 함수. 수집기마다 파일 하나(github.go 등)를 두고 그 init에서 더함.
 var sources = map[string]func(context.Context) (core.Source, error){}
 
-// commands는 한 번 실행하고 끝나는 하위 명령. 파일마다 init에서 더하고 종료 코드를 돌려줌.
+// commands는 첫 인자로 고르는 하위 명령. 파일마다 init에서 더하고 종료 코드를 돌려줌.
 var commands = map[string]func(ctx context.Context, args []string, stderr io.Writer) int{}
 
 func main() {
