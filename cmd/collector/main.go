@@ -1,4 +1,5 @@
 // collector는 bot-runtime inbox의 이벤트를 따라 출처의 객체를 다시 읽어 객체 저장소에 씀.
+// collector reconcile <수집기>는 이벤트를 기다리지 않고 출처 전체를 저장된 것과 한 번 맞춤.
 // 접속 설정은 환경 변수에서 읽음. 이름은 docs/design/collector.md 「설정」에 있음.
 package main
 
@@ -24,6 +25,9 @@ import (
 // sources는 이 이미지에 든 수집기를 만드는 함수. 수집기마다 파일 하나(github.go 등)를 두고 그 init에서 더함.
 var sources = map[string]func(context.Context) (core.Source, error){}
 
+// reconcilers는 출처 전체를 저장된 것과 한 번 맞추는 함수. 수집기의 파일이 sources와 함께 더함.
+var reconcilers = map[string]func(context.Context, *slog.Logger) error{}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -31,11 +35,14 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) int {
-	if len(args) > 0 {
+	work := func() error { return collect(ctx, stderr) }
+	if len(args) == 2 && args[0] == "reconcile" && reconcilers[args[1]] != nil {
+		work = func() error { return reconcilers[args[1]](ctx, slog.New(slog.NewJSONHandler(stderr, nil))) }
+	} else if len(args) > 0 {
 		_, _ = fmt.Fprintf(stderr, "모르는 인자 %q\n", args)
 		return 2
 	}
-	if err := collect(ctx, stderr); err != nil {
+	if err := work(); err != nil {
 		_, _ = fmt.Fprintln(stderr, "수집기를 멈춤:", err)
 		return 1
 	}

@@ -71,6 +71,7 @@
 - `Fetch`는 그 수집기가 쓰는 속성을 모두 채움. 빠뜨린 속성은 옛 값이 남음
 - 출처의 인증이 실패하면 `ErrGone`이 아닌 오류를 돌려줌. 모든 객체가 지워진 것으로 적힘
 - `Markings`가 nil이면 쓰기가 거부됨. 표지가 없는 객체는 빈 목록을 줌
+- 재대조가 있으면 같은 파일에서 `reconcilers["<이름>"]`에도 더함. `collector reconcile <이름>`이 한 번 실행함
 - 이벤트가 없는 출처와 재대조는 `Store.Sync`나 `Store.Write`를 직접 부름
 - 객체를 쓰지 않고 링크만 쓰는 수집기(`doc_extract`)는 이 골격으로 쓰지 못함. 순서를 비교할 자기 객체가 없음
 
@@ -82,6 +83,7 @@
 | `INBOX_DATABASE_URL` | bot-runtime DB의 주소. 복제본이 아닌 주 서버 |
 | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TLS_*` | Temporal SDK의 환경 설정. 네임스페이스는 `ontology` |
 
+- 출처별 값은 수집기의 문서에 있음. 이슈는 `collect-issue.md`
 - 비밀번호는 주소에 적지 않고 `passfile=<파일>`로 줌
 - inbox DB의 역할에는 `inbox`와 `inbox_cursor`의 `SELECT`, `inbox_cursor`의 `UPDATE (last_id)`만 필요함
 

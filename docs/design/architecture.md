@@ -209,7 +209,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 | 표지 | 붙는 곳 | 통과 조건 |
 |---|---|---|
-| `repo:<id>` | 비공개 저장소의 Repo, PR, Commit, CheckRun, Finding | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 1시간마다 동기화) |
+| `repo:<id>` | 비공개 저장소의 Repo, PR, Issue, Commit, CheckRun, Finding | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 1시간마다 동기화) |
 | `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀 구성원 |
 | `security` | IpBlock, 보안 Incident, 차단 근거 Alert | `security` 그룹 |
 | `data:customer` | 고객 데이터가 들어간 객체 | 사람은 `customer-data` 그룹, 봇은 `data_scope: customer`이고 사내 모델만 |

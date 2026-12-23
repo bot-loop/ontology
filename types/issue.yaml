@@ -16,3 +16,5 @@ properties:
   labels: {type: string, list: true, writer: source:issue}
   due: {type: date, writer: source:issue}
   updated_at: {type: timestamp, writer: source:issue}
+  url: {type: string, writer: source:issue}
+  body_hash: {type: string, description: 본문의 SHA-256. 본문은 저장하지 않음, writer: source:issue}

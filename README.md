@@ -1284,11 +1284,12 @@ go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
 #### 수집기
 
 ```sh
-go run ./cmd/collector
+go run ./cmd/collector                   # inbox의 이벤트를 따라 계속 수집
+go run ./cmd/collector reconcile issue   # GitHub·Jira 이슈 전체를 저장된 것과 한 번 맞춤
 ```
 
 - bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
-- 지금은 골격만 있어 `수집기가 없음`으로 끝남. 출처별 수집기는 #15~#20에서 더함.
+- 지금은 이슈 수집기만 있음. 설정과 재대조는 `docs/design/collect-issue.md`에 있음. 나머지는 #15, #17~#20에서 더함.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
 
 #### 액션 유형 정의

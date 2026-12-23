@@ -8,8 +8,9 @@
 |---|---|
 | `migrations/0001_objects.sql` | `migrate-gen`이 만든 객체 표 24개와 링크 표 29개. 손으로 더한 문장 없음 |
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
-| `migrations/0003_grants.sql`, `0005_grants.sql` | 그때의 `sql/grants.sql` |
+| `migrations/0003_grants.sql`, `0005_grants.sql`, `0007_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
+| `migrations/0006_issue_collector.sql` | `Issue`의 `url`, `body_hash`와 함수 `people_by_account()` |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
@@ -68,7 +69,7 @@ SELECT (jsonb_populate_record(NULL::obj_repo, state)).* FROM obj_repo_history
 |---|---|
 | `ontology_api` | 객체, 링크, 이력 전부와 `proposal_event`. 표지 판단을 API가 함. 연쇄 표는 못 읽음 |
 | `ontology_derive` | 객체와 링크. 가림 표지(`pii` 등)가 붙은 열은 뺌 |
-| `ontology_sync_<수집기>` | 자기가 쓰는 표 |
+| `ontology_sync_<수집기>` | 자기가 쓰는 표. `ontology_sync_issue`는 함수 `people_by_account()`로 계정의 `Person` ID도 찾음. 도구 ID는 읽지 못함 |
 | `ontology_analyst` | 아직 없음. 행 보안(#24)보다 먼저 `SELECT`를 주면 표지가 붙은 객체까지 보임 |
 
 - `action`을 `ontology_api`로 정한 이유: 액션 결과를 쓰는 역할이 따로 없고, 제안과 실행 결과가 모두 온톨로지 API로 들어옴
@@ -155,7 +156,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 | 항목 | 이슈 |
 |---|---|
 | `BotRun`, `Commit`, 이력 표의 월 파티션과 13개월 정리 | #12 |
-| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`, `authored`) | #15, #16 |
+| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`authored`). `assigned_to`는 위 「권한」 | #15 |
 | 가명 처리한 사람의 옛 표시 이름과 도구 ID. 트리거가 이전 행을 남기므로 `obj_person_history`에서도 지워야 함 | #17 |
 | 행 보안과 `ontology_analyst`의 `SELECT` | #24 |
 
