@@ -87,7 +87,7 @@ func (s *Store) Write(ctx context.Context, source string, ref Ref, observed time
 		  AND (deleted_at IS NULL OR deleted_at < $4)
 		RETURNING old.valid_from <> new.valid_from`, table, strings.Join(sets, ", "))
 	object := func(tx pgx.Tx) (Result, error) {
-		// 행이 없는 것과 저장된 것이 더 새것이라 고치지 않은 것을 구분함
+		// 행이 없는 것과 저장된 것이 더 새것이라 고치지 않은 것을 구분함. 잠그지 않으면 그 사이 정리 작업이 지운 행을 더 새것으로 봄
 		found, err := tx.Exec(ctx, "SELECT FROM "+table+" WHERE id = $1 FOR NO KEY UPDATE", ref.ID)
 		if err != nil {
 			return "", err

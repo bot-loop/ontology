@@ -45,7 +45,7 @@ func TestPostgres(t *testing.T) {
 	t.Run("삭제", func(t *testing.T) { testDelete(t, store) })
 	for _, typ := range []string{"Repo", "BotRun", "Commit"} {
 		t.Run("쓰기_순서_"+typ, func(t *testing.T) { testOrder(t, store, typ) })
-		t.Run("동시에_넣기_"+typ, func(t *testing.T) { testInsertRace(t, store, typ) })
+		t.Run("겹친_쓰기_"+typ, func(t *testing.T) { testOverlap(t, store, typ) })
 	}
 	t.Run("지난_달의_행", func(t *testing.T) { testOldMonth(t, store) })
 	t.Run("링크", func(t *testing.T) { testLinks(t, store) })
@@ -361,19 +361,21 @@ func testOrder(t *testing.T, s *Store, typ string) {
 	wantObject(t, race, "19")
 }
 
-// 행이 없음을 본 뒤에 다른 쓰기가 같은 객체를 넣어도 버전으로 순서를 정함.
-func testInsertRace(t *testing.T, s *Store, typ string) {
+// 다른 트랜잭션이 같은 객체를 넣거나 지우는 중이면 끝나기를 기다렸다가 그 결과와 비교함.
+func testOverlap(t *testing.T, s *Store, typ string) {
 	admin := connect(t, "", pgtest.Database)
 	for _, test := range []struct {
 		name    string
 		version time.Time
+		purge   bool // 넣는 대신 있던 행을 지움
 		commit  bool
 		result  Result
 		value   string
 	}{
-		{"newer", v2, true, Changed, "mine"},
-		{"older", v1.Add(-time.Second), true, Skipped, "theirs"},
-		{"rollback", v1.Add(-time.Second), false, Changed, "mine"},
+		{"newer", v2, false, true, Changed, "mine"},
+		{"older", v1.Add(-time.Second), false, true, Skipped, "theirs"},
+		{"rollback", v1.Add(-time.Second), false, false, Changed, "mine"},
+		{"purged", v1.Add(-time.Second), true, true, Changed, "mine"},
 	} {
 		ref := Ref{typ, test.name + ":" + typ}
 		tx, err := admin.Begin(t.Context())
@@ -381,8 +383,14 @@ func testInsertRace(t *testing.T, s *Store, typ string) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
-		if _, err := tx.Exec(t.Context(), "INSERT INTO "+objectTable(ref)+" (id, source_system, source_version, observed_at, markings) VALUES ($1, 'theirs', $2, now(), '{}')",
-			ref.ID, v1.UTC().Format(versionFormat)); err != nil {
+		insert := "INSERT INTO " + objectTable(ref) + " (id, source_system, source_version, observed_at, markings) VALUES ($1, 'theirs', $2, now(), '{}')"
+		if version := v1.UTC().Format(versionFormat); test.purge {
+			must(t, admin, insert, ref.ID, version)
+			_, err = tx.Exec(t.Context(), "DELETE FROM "+objectTable(ref)+" WHERE id = $1", ref.ID)
+		} else {
+			_, err = tx.Exec(t.Context(), insert, ref.ID, version)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		type outcome struct {
