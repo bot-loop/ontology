@@ -303,6 +303,8 @@ func TestMergeKeyAndNonUTF8Forms(t *testing.T) {
 			[]string{"types/repo.yaml#/properties/b/<<: merge_key"}},
 		"explicit_tag": {"  a: {? !!merge \"<<\" : {type: string}, writer: action}\n",
 			[]string{"types/repo.yaml#/properties/a/<<: merge_key"}},
+		"tag_only_key": {"  a: {!!merge type: string, writer: action}\n",
+			[]string{"types/repo.yaml#/properties/a/type: merge_key"}},
 		"every_merge_key": {"  a: {<<: {type: string}, writer: action}\n  b: {<<: {type: string}, writer: action}\n",
 			[]string{"types/repo.yaml#/properties/a/<<: merge_key", "types/repo.yaml#/properties/b/<<: merge_key"}},
 		"in_list": {"  a: {type: enum, values: [x, {<<: {a: 1}}], writer: action}\n",

@@ -258,9 +258,10 @@ func (l *loader) checkNode(file string, at []string, n *yaml.Node) bool {
 		// 문자열이 아닌 키(!!binary 포함)가 있는 매핑은 스키마가 거부하므로 값만 내려감.
 		for i := 0; i < len(n.Content); i += 2 {
 			key, value := n.Content[i], n.Content[i+1]
-			// yaml.v3가 병합 키로 보는 조건과 같음. 따옴표를 친 "<<"는 보통 키임.
-			if key.Kind == yaml.ScalarNode && key.Value == "<<" && key.ShortTag() == "!!merge" {
-				l.add(file, pointer(append(at, key.Value)), "merge_key", "YAML 병합 키(<<)는 쓸 수 없음")
+			// 태그 없는 <<의 태그도 !!merge임. 따옴표를 친 "<<"는 보통 키임.
+			// !!merge type처럼 태그만 붙은 키는 yaml.v3가 보통 키로 풀지만 함께 거부함.
+			if key.Kind == yaml.ScalarNode && key.ShortTag() == "!!merge" {
+				l.add(file, pointer(append(at, key.Value)), "merge_key", "YAML 병합 키(<<)와 !!merge 태그를 붙인 키는 쓸 수 없음")
 				ok = false
 			}
 			ok = l.checkNode(file, append(at, key.Value), value) && ok

@@ -422,7 +422,7 @@ func TableName(objectName string) string
 ### `LoadSet`
 
 1. `types/`, `links/`의 항목을 이름순으로 읽음
-2. 파일마다 `yaml.v3`로 노드에 풀고, 두 번째 문서가 `io.EOF`인지 확인. 노드에서 병합 키와 UTF-8이 아닌 `!!binary` 값을 거부한 뒤 `any`에 풂
+2. 파일마다 `yaml.v3`로 노드에 풀고, 두 번째 문서가 `io.EOF`인지 확인. 노드에서 `merge_key` 대상 키와 UTF-8이 아닌 `!!binary` 값을 거부한 뒤 `any`에 풂
 3. 푼 값을 JSON으로 바꾸지 않고 스키마에 넘김. 따옴표 없는 날짜(`time.Time`)와 문자열이 아닌 키가 다른 값으로 바뀌지 않고 오류가 됨
 4. 통과한 파일만 `yaml.v3`로 구조체에 풀고 폴더와 `kind`, 파일 이름과 `name`을 견줌
 5. 객체 유형에 공통 속성 여섯을 채움
@@ -435,7 +435,7 @@ func TableName(objectName string) string
 | 코드 | 때 | `Pointer` |
 |---|---|---|
 | `yaml` | YAML 문법 오류, 빈 파일, 중복 키, 문서 둘 이상 | 빈 글자 |
-| `merge_key` | YAML 병합 키(`<<`, `!!merge`). 풀면 어느 값이 이겼는지 남지 않음. 따옴표를 친 `"<<"`는 보통 키라서 해당하지 않음 | 그 `<<` 키 |
+| `merge_key` | YAML 병합 키(`<<`)와 `!!merge` 태그를 붙인 키. 병합 키는 풀면 어느 값이 이겼는지 남지 않음. `!!merge type`처럼 태그만 붙은 키는 보통 키로 풀리지만 함께 거부함. 따옴표를 친 `"<<"`는 보통 키라서 해당하지 않음. 값에 붙인 태그는 보지 않음 | 그 키 |
 | `schema/<키워드>` | JSON Schema 위반. 키워드는 라이브러리 `ErrorKind.KeywordPath()`의 첫 값(`required`, `pattern`, `type`, `enum`, `const`, `additionalProperties` 등) | 위반한 값. `required`와 `additionalProperties`는 그 객체 |
 | `schema/false` | `properties`에 공통 속성 이름을 적음(`kind.FalseSchema`) | `/properties/<이름>` |
 | `schema/value` | JSON에 없는 값. 따옴표 없는 날짜, 문자열이 아닌 키(`kind.InvalidJsonValue`), `.nan`과 `.inf`, UTF-8이 아닌 `!!binary` 값 | 그 값. `!!binary` 키는 문자열이 아닌 키라서 그 키를 가진 매핑 |
