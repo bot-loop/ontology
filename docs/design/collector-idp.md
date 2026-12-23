@@ -1,7 +1,7 @@
 # IdP 사람·팀 동기화와 퇴사자 가명 처리
 
 - 이슈: #17. 근거: ADR-0003, `architecture.md` 「보관 기간과 개인정보」
-- 코드: `collect/idp`, `cmd/collector/idp.go`, `migrations/0006_pseudonymize_person.sql`
+- 코드: `collect/idp`, `cmd/collector/idp.go`, `migrations/0007_pseudonymize_person.sql`
 - IdP의 사람과 그룹 전체를 한 번에 읽어 `Person`, `Team`, 사람의 `member_of`를 맞춤. inbox에는 IdP의 이벤트가 없어 `collect-inbox` 워크플로를 쓰지 않음
 
 ## 실행

@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:32 GMT
+X-Github-Request-Id: DE06:3FC902:1770F99:28AC8B3:6B2BFD40
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4335
+X-Ratelimit-Reset: 1798045209
+X-Ratelimit-Resource: graphql
+
+{"data":{"node":{"nameWithOwner":"bot-loop/ontology","visibility":"PUBLIC","pullRequest":{"title":"inbox의 이벤트를 따라 출처를 다시 읽어 쓰는 수집기 골격을 추가합니다","state":"MERGED","isDraft":false,"updatedAt":"2026-12-23T16:32:33Z","mergedAt":"2026-12-23T16:32:31Z","closedAt":"2026-12-23T16:32:31Z","baseRefName":"main","headRefOid":"6511e82e41550706ca2ec89448304448cbd2a9d7","mergeCommit":{"oid":"aa1a6ac4fc166ef904f112e64784566df6a932fe"},"author":{"__typename":"User","login":"octocat"},"labels":{"nodes":[]},"closingIssuesReferences":{"nodes":[{"id":"I_kwDOWcgrvs8AAAABq6rW-g"}]},"commits":{"nodes":[{"commit":{"oid":"6511e82e41550706ca2ec89448304448cbd2a9d7"}}],"pageInfo":{"hasNextPage":false,"endCursor":"MQ"}}}}}}

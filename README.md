@@ -1289,7 +1289,7 @@ go run ./cmd/collector
 ```
 
 - bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
-- 이벤트로 도는 수집기는 아직 없어 `수집기가 없음`으로 끝남. 출처별 수집기는 #15, #16, #18~#20에서 더함.
+- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음. 다른 출처는 #16, #18~#20에서 더함.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
 
 ```sh

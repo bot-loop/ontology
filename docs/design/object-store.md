@@ -10,7 +10,8 @@
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
 | `migrations/0003_grants.sql`, `0005_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
-| `migrations/0006_pseudonymize_person.sql` | 퇴사자의 이름과 도구 ID를 행과 이력에서 지우는 함수. `collector-idp.md` |
+| `migrations/0006_person_lookup.sql` | GitHub 로그인으로 `Person`의 ID만 찾는 함수. `ontology_sync_github`만 실행함 |
+| `migrations/0007_pseudonymize_person.sql` | 퇴사자의 이름과 도구 ID를 행과 이력에서 지우는 함수. `collector-idp.md` |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
@@ -157,7 +158,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 | 항목 | 이슈 |
 |---|---|
 | `BotRun`, `Commit`, 이력 표의 월 파티션과 13개월 정리 | #12 |
-| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`, `authored`) | #15, #16 |
+| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`). `authored`는 `person_by_github_login` 함수로 정함 | #16 |
 | 행 보안과 `ontology_analyst`의 `SELECT` | #24 |
 
 ## 확인
