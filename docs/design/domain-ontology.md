@@ -166,7 +166,7 @@ list Endpoint[slow_hours_14d>=24, p50_ms_by_hour.max>=300]
   order by slow_hours_14d desc
 ```
 
-- `slow_hours_14d`는 최근 14일 가운데 p50이 300ms를 넘은 시간 수다. 기준(300·500·1000ms, 최소 표본 수)은 ops-board 규칙 정의가 원본이고 온톨로지는 그 값을 derived 속성으로 받는다
+- `slow_hours_14d`는 최근 14일 가운데 p50이 300ms 이상이고 요청이 10건 이상인 시간 수다. 기준은 ops-board `rules/slow.yaml`이 원본이고 온톨로지는 ops-board가 내보낸 시간별 값에 그 기준을 적용해 계산한다(`collector-endpoint.md`)
 - 이미 이슈 제안이 있는 엔드포인트를 빼서 같은 후보를 두 번 올리지 않는다
 
 ### 영향 범위 추적

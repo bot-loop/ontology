@@ -261,6 +261,19 @@ func testPrivileges(t *testing.T, set defs.Set) {
 		allow("ontology_sync_botrun", "SELECT", "bot_run_span", column)
 		allow("ontology_sync_botrun", "INSERT", "bot_run_span", column)
 	}
+	for table, columns := range map[string][]string{
+		"endpoint_hour":   {"window_start"},
+		"endpoint_window": {"service", "method", "route", "window_start", "revision", "request_count", "error_count", "p50_ms", "p99_ms"},
+	} {
+		allow("ontology_sync_ops_board", "DELETE", table, "*")
+		for i, column := range columns {
+			allow("ontology_sync_ops_board", "SELECT", table, column)
+			allow("ontology_sync_ops_board", "INSERT", table, column)
+			if i >= 4 {
+				allow("ontology_sync_ops_board", "UPDATE", table, column)
+			}
+		}
+	}
 	recordLinks := map[string]bool{"approval_of": true, "execution_of": true, "outcome_of": true, "proposal_targets": true, "proposed_in": true}
 	for name, l := range set.Links {
 		table := "link_" + name

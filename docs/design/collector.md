@@ -72,7 +72,7 @@
 - `Fetch`는 그 수집기가 쓰는 속성을 모두 채움. 빠뜨린 속성은 옛 값이 남음
 - 출처의 인증이 실패하면 `ErrGone`이 아닌 오류를 돌려줌. 모든 객체가 지워진 것으로 적힘
 - `Markings`가 nil이면 쓰기가 거부됨. 표지가 없는 객체는 빈 목록을 줌
-- 이벤트가 없는 출처와 재대조는 `Store.Sync`나 `Store.Write`를 직접 부름. 한 번 실행하고 끝나는 명령은 `cmd/collector/<이름>.go`의 `init`에서 `commands`에 더함. 예: `collector-idp.md`
+- 이벤트가 없는 출처와 재대조는 `Store.Sync`나 `Store.Write`를 직접 부름. 한 번 실행하고 끝나는 명령은 `cmd/collector/<이름>.go`의 `init`에서 `commands`에 더함. 예: `collector-endpoint.md`, `collector-idp.md`
 - 여러 객체를 함께 커밋하려면 `NewStore`에 트랜잭션을 줌
 - 객체를 쓰지 않고 링크만 쓰는 수집기(`doc_extract`)는 이 골격으로 쓰지 못함. 순서를 비교할 자기 객체가 없음
 
