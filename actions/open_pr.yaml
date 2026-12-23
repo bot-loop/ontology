@@ -1,0 +1,27 @@
+api_version: action_type.v1
+id: open_pr
+version: auto
+description: 허용한 저장소에 파일 변경을 담은 PR을 연다
+owner_team: team:devex
+risk: medium
+executor: guard
+target: {param: repo, object_type: PullRequest, creates: true}
+parameters:
+  - {name: repo, type: string, max_bytes: 200, required: true}
+  - {name: base, type: string, max_bytes: 200, required: true}
+  # 120자를 모두 받는 UTF-8 바이트 상한
+  - {name: title, type: string, max_bytes: 480, required: true}
+  - {name: body, type: attachment, max_bytes: 65536, required: true}
+  - {name: changes, type: attachment, max_bytes: 262144, required: true}
+proposers: {roles: [member]}
+validation:
+  - id: repo_allowed
+    rule: {name: in_config, args: {param: repo, config: config.pr_repos}}
+    stages: [propose, sign, execute]
+    message: PR을 열 수 있는 저장소가 아님
+submission: {approvals: 1, approver_roles: [member], role_scope: target_owner, distinct: true, self_approval: forbid, bind_sha: repo_head, expires_in: 86400}
+effect: {handler: open_pr, idempotency_key: proposal_id, readback: required}
+ontology_edits: []
+revert: {kind: none}
+limits: {per_target_open_proposals: 10, per_day: 20}
+audit: {sensitive_params: [], record: [repo, base]}

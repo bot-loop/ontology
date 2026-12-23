@@ -106,8 +106,8 @@ audit:
 | `risk` | `high`는 `approvals >= 2`, `executor: guard`, `revert != none`. `medium`은 `approvals >= 1`. `low`도 `approvals >= 1`이 기본이고, `approvals: 0`(정책 승인)은 `post_review_comment` 하나만 허용 |
 | `parameters.type` | `string`(길이 상한 필수), `int`(범위 필수), `duration`(상한 필수), `enum`, `cidr`, `sha`, `object_ref`(허용 객체 유형 필수), `markdown`(바이트 상한 필수), `attachment`(내용은 승인 문서 밖, 해시만 서명) |
 | `validation.rule` | 등록된 규칙 함수 이름과 인자. 자유 식을 받지 않는다. 규칙 함수는 온톨로지 서비스와 실행기에 같은 테스트 벡터로 구현 |
-| `submission.role_scope` | `target_owner`면 대상 객체에서 `repo_owned_by`·`path_owned_by`·`deploy_of`를 따라 소유 팀을 찾고(Issue는 domain-ontology.md 「Issue의 소유 팀」) 그 팀 안에서 역할을 가진 사람만 셈 |
-| `submission.bind_sha` | `repo_head`는 대상 저장소 기본 브랜치나 PR head, `config_head`는 설정 저장소 head. 승인 문서의 `bound_sha`로 들어가고 실행기가 실행 직전 다시 비교 |
+| `submission.role_scope` | `target_owner`면 대상 객체에서 `repo_owned_by`·`path_owned_by`·`deploy_of`를 따라 소유 팀을 찾고(Issue는 domain-ontology.md 「Issue의 소유 팀」, 새 PR은 「새 PR의 소유 팀」) 그 팀 안에서 역할을 가진 사람만 셈 |
+| `submission.bind_sha` | `repo_head`는 대상 저장소 기본 브랜치나 PR head(`open_pr`은 `base` 브랜치의 head), `config_head`는 설정 저장소 head. 승인 문서의 `bound_sha`로 들어가고 실행기가 실행 직전 다시 비교 |
 | `effect.readback` | `required`만 허용. readback 실패는 실행 실패로 기록하고 재실행하지 않는다(bot-approval의 1회 실행 규칙) |
 | `revert.action` | 같은 저장소에 정의된 다른 액션 유형이어야 함. 되돌리기도 제안·승인·실행을 거친다 |
 | `version` | 정의를 바꾸면 버전이 바뀐다. 이미 나간 제안은 제안 당시 버전으로 승인·실행하고, 실행기는 허용 목록에 그 버전이 있을 때만 실행 |
@@ -260,6 +260,28 @@ audit:
 - `Mute.alert_rule`은 액션이 쓰지 않는 `derived` 속성이다. 계산 작업이 `mute_of`가 가리키는 `Alert.rule`에서 채운다
   - 액션 정의의 값 표현은 대상 객체의 속성을 읽지 못한다. 파라미터로 따로 받으면 `matchers`와 다른 규칙 이름이 적힐 수 있다
 - `mute_of` 링크는 `mute_alert`만 만든다. 링크가 없는 음소거(알림 관리자에서 직접 건 것)는 소속을 확인할 수 없어 `unmute_alert`로 해제하지 못한다
+
+## 뒤에 더한 액션 유형
+
+### `open_pr` PR 열기
+
+| 항목 | 값 |
+|---|---|
+| risk, executor | `medium`, `guard` |
+| 대상 | 새 `PullRequest`. 승인 문서의 `target`은 `repo` 값 |
+| 파라미터 | `repo`(string 200바이트, `소유자/이름`), `base`(string 200바이트, 기준 브랜치), `title`(string 120자), `body`(attachment, 64KiB), `changes`(attachment, 256KiB, 파일 전체 내용 JSON) |
+| 제안 | 사람 누구나 |
+| 검증 | `repo`가 허용 목록 `config.pr_repos` 안 |
+| 승인 | 1인, `member` 역할, `role_scope: target_owner`(`repo`의 소유 팀 구성원, domain-ontology.md 「새 PR의 소유 팀」), 자기 승인 금지, `bind_sha: repo_head`, 24시간 만료 |
+| 실행 | bot-guard `open_pr` 핸들러가 새 브랜치에 커밋 하나를 올리고 PR을 엶. `base`의 head가 `bound_sha`와 다르면 거부. readback은 작성자, 기준 브랜치, 제목, 본문, 첫 커밋의 파일 내용 |
+| 되돌리기 | 없음. 사람이 PR을 닫음 |
+
+- `changes`의 형식, 바꿀 수 있는 경로, readback 순서의 원본은 `bot-guard` 저장소 `docs/design/v0.1-executor.md`의 「`open_pr`」 절이다
+- `config.pr_repos`는 bot-guard `guard.toml`의 `[exec.lists]`에 `pr_repos`로 적는다. 온톨로지 서비스 설정도 같은 이름을 쓴다
+  - bot-guard는 `[[exec.open_pr]]`에서 `(repo, base)`와 경로를 한 번 더 본다. 저장소가 두 곳에 모두 있어야 실행한다
+  - `open_pr`을 허용 목록에 적고 `pr_repos`를 빠뜨리면 bot-guard가 설정 오류(`list_missing`)로 시작하지 않는다
+- 봇은 제안하지 못한다. 지금 PR을 제안하는 봇이 없다. 필요한 봇이 생기면 `proposers.bots`에 더하고 허용 목록의 버전을 올린다
+- 되돌리기 액션을 두지 않은 이유: 핸들러는 머지하지 않아 PR을 닫으면 기본 브랜치에 남는 변경이 없다. PR을 닫는 핸들러도 없다
 
 ## 다른 저장소에 생기는 일
 
