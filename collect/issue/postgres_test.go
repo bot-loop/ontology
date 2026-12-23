@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -148,7 +147,7 @@ func TestPostgres(t *testing.T) {
 		w.gh.nodes[0]["title"], w.gh.nodes[0]["updatedAt"] = "바뀐 제목", "2026-12-23T02:00:00Z"
 		w.jira.issues[2]["fields"].(object)["summary"] = "\x00" // DB가 받지 않는 글
 		w.jira.issues[2]["fields"].(object)["updated"] = "2026-12-24T11:00:00.000+0900"
-		w.reconcile(t, Report{Listed: 6, Drift: 1, Invalid: 2}) // 목록에서 한 번, 다시 읽어서 한 번
+		w.reconcile(t, Report{Listed: 6, Drift: 1, Invalid: 1})
 		w.jira.issues[2] = jiraIssueJSON("3", "OPS-3")
 		if got := w.rows(t, "SELECT title FROM obj_issue WHERE id = 'issue:I_1'"); !slices.Equal(got, []string{"바뀐 제목"}) {
 			t.Errorf("제목 %q", got)
@@ -191,7 +190,10 @@ func TestPostgres(t *testing.T) {
 	t.Run("목록을_읽다가_실패", func(t *testing.T) {
 		searches := 0
 		w.jira.reply = func(r http.ResponseWriter, path string) bool {
-			if searches += strings.Count(path, "search"); searches != 3 { // OPS 다음 PAY의 둘째 쪽
+			if path != "search" {
+				return false
+			}
+			if searches++; searches != 3 { // OPS 다음 PAY의 둘째 쪽. 이슈 하나씩은 읽힘
 				return false
 			}
 			r.WriteHeader(http.StatusBadGateway)

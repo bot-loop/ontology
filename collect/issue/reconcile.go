@@ -30,9 +30,11 @@ func (s *Source) Reconcile(ctx context.Context, log *slog.Logger) (Report, error
 	if err != nil {
 		return report, err
 	}
+	rejected := map[string]bool{}
 	count := func(ref core.Ref, result core.Result, err error) error {
 		if errors.Is(err, core.ErrInvalid) {
-			report.Invalid++
+			rejected[ref.ID] = true
+			report.Invalid = len(rejected)
 			log.Error("이슈를 건너뜀", "id", ref.ID, "error", err)
 			return nil
 		}
@@ -64,6 +66,9 @@ func (s *Source) Reconcile(ctx context.Context, log *slog.Logger) (Report, error
 		return report, fmt.Errorf("목록에 없는 이슈 찾기: %w", err)
 	}
 	for _, id := range unseen {
+		if rejected[id] {
+			continue
+		}
 		ref := core.Ref{Type: "Issue", ID: id}
 		var result core.Result
 		err := patiently(ctx, func() (err error) {
