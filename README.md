@@ -1241,11 +1241,12 @@ $ bin/ontology -d <저널> check
   - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
-- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/...`를 실행함.
-  - `-p 1`: `store`와 `actionlog`가 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./worm/...`를 실행함.
+  - `-p 1`: `store`, `actionlog`, `worm`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
   - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
+  - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
@@ -1266,6 +1267,18 @@ go run ./cmd/action-log verify -anchor <번호>:<해시>     # 앞서 적어 둔
 - 어긋남마다 `<코드> <번호> <기록 ID>` 한 줄, 마지막에 행의 수와 머리의 `<번호>:<해시>`를 찍음.
 - 종료 코드: 어긋남이 없으면 0, 있으면 1, 잘못된 인자는 2, 검사하지 못하면 3.
 - 형식, 어긋남의 코드, 지우는 방법은 `docs/design/object-store.md` 「액션 기록의 연쇄」에 있음.
+
+#### 액션 기록의 내보내기와 본문 백업
+
+```sh
+go run ./cmd/action-log export            # 앞 덤프 다음의 연쇄를 오늘 덤프로. Object Lock 버킷에 5년
+go run ./cmd/action-log verify-export     # 내보낸 덤프를 모두 검사
+go run ./cmd/action-log backup            # 본문 백업을 DB와 맞추고 지운 기록의 백업을 지움
+go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
+```
+
+- 저장소는 `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ACTION_LOG_WORM_BUCKET`, `ACTION_LOG_BODY_BUCKET`에서 읽음.
+- 종료 코드의 뜻은 위와 같음. 날마다 실행할 순서, 삭제 요청, 실패했을 때 할 일은 `docs/design/worm-export.md`에 있음.
 
 #### 액션 유형 정의
 
