@@ -1290,13 +1290,15 @@ go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
 #### 수집기
 
 ```sh
-go run ./cmd/collector            # inbox를 따라 계속 실행
-go run ./cmd/collector endpoint   # ops-board가 내보낸 시간별 지연을 한 번 반영
+go run ./cmd/collector                   # inbox를 따라 계속 실행
+go run ./cmd/collector reconcile-issue   # GitHub·Jira 이슈 전체를 저장된 것과 한 번 맞춤
+go run ./cmd/collector endpoint          # ops-board가 내보낸 시간별 지연을 한 번 반영
 ```
 
 - bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
 - GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음.
-- 알림, 장애, 배포 수집기는 출처의 환경 변수가 있을 때 켜짐. 나머지 출처는 #16에서 더함.
+- GitHub과 Jira의 이슈를 읽음. 둘 다 설정하지 않으면 시작하지 않음. 설정과 `reconcile-issue`의 동작은 `docs/design/collect-issue.md`에 있음.
+- 알림, 장애, 배포 수집기는 출처의 환경 변수가 있을 때 켜짐.
 - `go run ./cmd/collector reconcile-ops`는 알림, 장애, 배포를 한 번 재대조하고 게이트웨이의 차단 목록과 다른 `IpBlock`을 표시함(`docs/design/collect-ops.md`).
 - `endpoint`는 `Endpoint` 객체와 `p50_ms_by_hour`, `slow_hours_14d` 같은 파생 속성을 씀. 환경 변수, 종료 코드마다 할 일은 `docs/design/collector-endpoint.md`에 있음.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
