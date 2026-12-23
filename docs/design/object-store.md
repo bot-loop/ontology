@@ -185,7 +185,11 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 ### `BotRun`과 `Commit`에 쓰기
 
 - 파티션 표의 고유 제약에는 파티션 키가 들어가야 해서 기본 키가 `(id, recorded_at)`임. `ON CONFLICT (id)`를 쓰면 오류가 남
-- 같은 ID를 다시 넣으면 달이 달라도 트리거가 `23505`로 거부함. 수집기는 `UPDATE ... WHERE id = $1`을 먼저 하고, 고친 행이 없을 때 `INSERT`하고, `23505`면 `UPDATE`부터 다시 함
+- 같은 ID를 다시 넣으면 달이 달라도 트리거가 `23505`로 거부함
+- 쓰는 순서는 `collect/core`의 `Store.Write`가 모든 유형에 똑같이 지킴
+  1. `SELECT ... WHERE id = $1 FOR NO KEY UPDATE`로 행을 잠금
+  2. 행이 있으면 버전을 비교하는 `UPDATE`. 고친 행이 없으면 저장된 것이 더 새것임
+  3. 행이 없으면 `INSERT`. `23505`면 롤백하고 1부터 다시 함
 - 트리거는 ID마다 권고 잠금 하나를 커밋까지 쥠. 잠금 표가 차지 않게 한 트랜잭션에 1,000개까지만 넣음
 - `REPEATABLE READ`에서는 먼저 커밋된 같은 ID가 보이지 않을 수 있어 `READ COMMITTED`로 씀
 - `recorded_at`은 DB가 채우고 어느 역할도 쓰지 못함
@@ -194,7 +198,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 
 | 항목 | 이슈 |
 |---|---|
-| 13개월이 지난 액션 기록의 `erase_action`과 연쇄 앞부분의 정리. 5년 보관할 내보내기(#11)가 먼저 있어야 함 | #12 |
+| 13개월이 지난 액션 기록의 `erase_action`과 연쇄 앞부분의 정리. 5년 보관은 `worm-export.md`의 덤프가 맡음. 본문까지 5년이 필요한지 #2에서 정한 뒤에 함 | #12 |
 | 지운 `BotRun`과 `Commit`을 가리키는 링크. 링크 표에는 끝난 시각이 없어 월 파티션으로 지울 수 없음 | #15, #18 |
 | 퇴사한 `Person`의 행. `deleted_at`을 채우면 90일 뒤 행이 지워지므로 `person:<id>` 키를 남기려면 채우지 않음 | #17 |
 | 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`, `authored`) | #15, #16 |
