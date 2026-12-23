@@ -3,6 +3,8 @@
 --
 -- 커밋: software-factory 3744144895911dc6bbd2785e6e305e47e57d3690 (origin/112-review-fixes, 2026-12-14)
 -- 만든 날: 2026-12-14, go1.27.4 darwin/arm64
+-- 더한 표: shadow_merges만 커밋 faf0127b734271921aee52fcfdb33470b526196b(2026-12-23, go1.27.5)의 출력에서 옮겨 끝에 붙였다.
+--   그 커밋의 runs.factory_version, runs.agent_version, findings는 schema.yaml이 읽지 않아 옮기지 않았다.
 -- 만든 방법:
 --   git -C ~/Desktop/software-factory worktree add --detach ~/.cache/wt-sf112 <커밋>
 --   아래 프로그램을 ~/.cache/wt-sf112/zz-dumpddl/main.go로 두고 (팩토리의 internal 패키지라 그 모듈 안에서만 빌드된다)
@@ -104,4 +106,11 @@ CREATE TABLE checks (
 	name       TEXT    PRIMARY KEY,
 	task_id    TEXT    NOT NULL,
 	created_at INTEGER NOT NULL
+);
+CREATE TABLE shadow_merges (
+	run_id      INTEGER PRIMARY KEY REFERENCES runs(id),
+	risk        TEXT    NOT NULL,
+	would_merge INTEGER NOT NULL,
+	reason      TEXT    NOT NULL DEFAULT '',
+	created_at  INTEGER NOT NULL
 );

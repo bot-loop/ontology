@@ -65,6 +65,17 @@ objects:
       page: 문맥 폴더(memory.dir) 기준 상대 경로
       dropped: 문맥 상한(memory.max_bytes) 때문에 지시에서 뺀 페이지면 1, 넣은 페이지면 0
       started_at: 그 실행의 시작 시각(runs.started_at)
+  shadow_merge:
+    table: shadow_merges
+    key: run_id
+    properties: [risk, would_merge, reason, created_at]
+    times: [created_at]
+    descriptions:
+      run_id: 판정한 실행의 id. 실행마다 판정은 하나
+      risk: 위험 등급(low, medium, high)
+      would_merge: 자동 병합을 했다면 병합했을 판정이면 1, 아니면 0. 실제 병합은 하지 않음
+      reason: 병합하지 않는다고 본 까닭(high_risk, no_review, no_second_review, retried, flaky를 쉼표로 이음). would_merge=1이면 빈 값
+      created_at: 판정을 저널에 적은 때
   check:
     table: checks
     key: name
@@ -75,6 +86,7 @@ links:
   - {name: task, from: run, column: task_id, to: task}
   - {name: run, from: step, column: run_id, to: run}
   - {name: run, from: context, column: run_id, to: run}
+  - {name: run, from: shadow_merge, column: run_id, to: run}
 # 저장된 질의. ontology -C <폴더> q <이름> [매개변수=값]으로 돌린다. args는 명령줄에서 -d나 -C 뒤에 적는 인자 그대로다.
 queries:
   - name: results

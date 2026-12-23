@@ -34,6 +34,8 @@ CREATE TABLE steps (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES r
 CREATE TABLE checks (name TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE context_pages (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), page TEXT NOT NULL,
 	dropped INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE shadow_merges (run_id INTEGER PRIMARY KEY REFERENCES runs(id), risk TEXT NOT NULL, would_merge INTEGER NOT NULL,
+	reason TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
 INSERT INTO checks (name, task_id, created_at) VALUES ('테스트', 'T-2', 6000);
 INSERT INTO runs (id, task_id, title, started_at, ended_at, outcome, attempts, url) VALUES
 	(1, 'T-1', 'hello 추가', 1000, 2000, 'escalated', 3, ''),
@@ -161,8 +163,9 @@ func TestShowFollowsLinksBothWays(t *testing.T) {
 		{Link: "task", Out: true, Type: "task", Keys: []string{"T-1"}},
 		{Link: "run", Type: "step", Keys: []string{"1", "2"}},
 		{Link: "run", Type: "context"},
+		{Link: "run", Type: "shadow_merge"},
 	}
-	if len(related) != 3 || !same(related[0], want[0]) || !same(related[1], want[1]) || !same(related[2], want[2]) {
+	if !slices.EqualFunc(related, want, same) {
 		t.Errorf("이어진 것 = %+v", related)
 	}
 
@@ -1092,7 +1095,7 @@ INSERT INTO context_pages (id, run_id, page, dropped, started_at) VALUES
 
 	store := open(t, ddl)
 	_, related, err := store.Show("run", "2")
-	if err != nil || len(related) != 3 || !same(related[2], Related{Link: "run", Type: "context", Keys: []string{"2", "3", "4"}}) {
+	if err != nil || len(related) != 4 || !same(related[2], Related{Link: "run", Type: "context", Keys: []string{"2", "3", "4"}}) {
 		t.Errorf("실행에서 이어진 것 = %+v, 오류 = %v", related, err)
 	}
 	_, related, err = store.Show("context", "4")
@@ -1117,6 +1120,66 @@ func TestCheckReportsJournalWithoutContextPages(t *testing.T) {
 		t.Errorf("list run 오류 = %v", err)
 	}
 	if _, _, err := store.Show("run", "2"); err == nil || !strings.Contains(err.Error(), "no such table: context_pages") {
+		t.Errorf("show run 오류 = %v", err)
+	}
+}
+
+// 그림자 병합 판정 행 하나가 shadow_merge 객체 하나다. key는 실행의 id이고 실행과 링크로 이어진다.
+func TestShadowMergeVerdictsAreRead(t *testing.T) {
+	recent := testNow.AddDate(0, 0, -1).UnixMilli()
+	ddl := journalDDL + fmt.Sprintf(`UPDATE runs SET settled = 'merged', settled_at = %[1]d WHERE id = 2;
+INSERT INTO shadow_merges (run_id, risk, would_merge, reason, created_at) VALUES
+	(1, 'high', 0, 'high_risk', 1000),
+	(2, 'low', 1, '', %[1]d);`, recent)
+	path := newJournal(t, ddl)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"count", "shadow_merge", "risk,would_merge"}, "risk\twould_merge\tcount\nhigh\t0\t1\nlow\t1\t1\n"},
+		{[]string{"count", "shadow_merge", "reason", "would_merge=0"}, "reason\tcount\nhigh_risk\t1\n"},
+		{[]string{"count", "shadow_merge", "risk", "created_at>=7d"}, "risk\tcount\nlow\t1\n"},
+		{[]string{"count", "shadow_merge", "would_merge", "run.settled=merged"}, "would_merge\tcount\n1\t1\n"},
+		{[]string{"count", "run", "outcome", "shadow_merge.would_merge=1"}, "outcome\tcount\npublished\t1\n"},
+	} {
+		if got := table(t, append([]string{"-d", path}, c.args...)...); got != c.want {
+			t.Errorf("%v = %q, 기대 %q", c.args, got, c.want)
+		}
+	}
+
+	store := open(t, ddl)
+	verdict, related, err := store.Show("shadow_merge", "2")
+	if err != nil || len(verdict.Values) != 4 || !slices.Equal(verdict.Values[:3], []string{"low", "1", ""}) ||
+		verdict.Values[3] != time.UnixMilli(recent).Format(time.RFC3339) ||
+		len(related) != 1 || !same(related[0], Related{Link: "run", Out: true, Type: "run", Keys: []string{"2"}}) {
+		t.Errorf("판정 = %+v, 이어진 것 = %+v, 오류 = %v", verdict, related, err)
+	}
+	_, related, err = store.Show("run", "2")
+	if err != nil || len(related) != 4 || !same(related[3], Related{Link: "run", Type: "shadow_merge", Keys: []string{"2"}}) {
+		t.Errorf("실행에서 이어진 것 = %+v, 오류 = %v", related, err)
+	}
+	// would_merge는 0과 1의 표시라 크기로 견주지 않는다.
+	if _, err := store.List("shadow_merge", "would_merge>=1"); err == nil {
+		t.Error("would_merge>=1에 오류가 없음")
+	}
+}
+
+// software-factory가 shadow_merges를 적기 전에 만든 저널이면 shadow_merge만 어긋난다. 빈 판정으로 읽지 않고,
+// 판정 조회와 실행을 보이는 show가 그 표를 찾다 끝난다.
+func TestCheckReportsJournalWithoutShadowMerges(t *testing.T) {
+	store := open(t, journalDDL+"DROP TABLE shadow_merges;")
+	err := store.Check()
+	if err == nil || !strings.Contains(err.Error(), "객체 shadow_merge: SQL logic error: no such table: shadow_merges") ||
+		strings.Contains(err.Error(), "객체 run") || strings.Contains(err.Error(), "객체 context") {
+		t.Fatalf("오류 = %v", err)
+	}
+	if _, err := store.List("run"); err != nil {
+		t.Errorf("list run 오류 = %v", err)
+	}
+	if _, err := store.List("shadow_merge"); err == nil || !strings.Contains(err.Error(), "no such table: shadow_merges") {
+		t.Errorf("list shadow_merge 오류 = %v", err)
+	}
+	if _, _, err := store.Show("run", "2"); err == nil || !strings.Contains(err.Error(), "no such table: shadow_merges") {
 		t.Errorf("show run 오류 = %v", err)
 	}
 }
@@ -1929,7 +1992,7 @@ func TestLinkedConditionErrors(t *testing.T) {
 		typ, condition, want string
 	}{
 		{"task", "step.ok=0", `조건 "step.ok=0": step는 task와 링크로 이어진 종류가 아닙니다 (check, run)`},
-		{"run", "nope.ok=0", `조건 "nope.ok=0": nope는 run와 링크로 이어진 종류가 아닙니다 (context, step, task)`},
+		{"run", "nope.ok=0", `조건 "nope.ok=0": nope는 run와 링크로 이어진 종류가 아닙니다 (context, shadow_merge, step, task)`},
 		{"task", "run.step.ok=0", `조건 "run.step.ok=0": 링크는 한 번만 건넙니다`},
 		{"task", "run.nope=1", `조건 "run.nope=1": run의 조건 "nope=1"를 읽을 수 없습니다`},
 		{"run", "task.task_id>=T-1", `조건 "task.task_id>=T-1": task의 조건 "task_id>=T-1": >=는 시각 속성과 숫자 속성()에만 씁니다`},
