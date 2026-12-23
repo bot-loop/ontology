@@ -1,0 +1,53 @@
+[
+  {
+    "name": "대상 알림에 건 음소거",
+    "rule": "mute_of_alert",
+    "args": {"mute": "mute", "alert": "alert"},
+    "params": {"mute": "mute:1", "alert": "alert:a"},
+    "links": [{"link": "mute_of", "from": "mute:1", "to": "alert:a"}],
+    "pass": true
+  },
+  {
+    "name": "mute_of 링크 없음",
+    "rule": "mute_of_alert",
+    "args": {"mute": "mute", "alert": "alert"},
+    "params": {"mute": "mute:1", "alert": "alert:a"},
+    "links": [],
+    "pass": false
+  },
+  {
+    "name": "다른 알림에 연결된 음소거",
+    "rule": "mute_of_alert",
+    "args": {"mute": "mute", "alert": "alert"},
+    "params": {"mute": "mute:1", "alert": "alert:a"},
+    "links": [{"link": "mute_of", "from": "mute:1", "to": "alert:b"}],
+    "pass": false
+  },
+  {
+    "name": "대상 알림의 링크가 다른 음소거의 것",
+    "rule": "mute_of_alert",
+    "args": {"mute": "mute", "alert": "alert"},
+    "params": {"mute": "mute:1", "alert": "alert:a"},
+    "links": [{"link": "mute_of", "from": "mute:2", "to": "alert:a"}],
+    "pass": false
+  },
+  {
+    "name": "mute_of가 아닌 링크로 연결",
+    "rule": "mute_of_alert",
+    "args": {"mute": "mute", "alert": "alert"},
+    "params": {"mute": "mute:1", "alert": "alert:a"},
+    "links": [{"link": "proposal_targets", "from": "mute:1", "to": "alert:a"}],
+    "pass": false
+  },
+  {
+    "name": "알림 둘에 연결된 음소거",
+    "rule": "mute_of_alert",
+    "args": {"mute": "mute", "alert": "alert"},
+    "params": {"mute": "mute:1", "alert": "alert:a"},
+    "links": [
+      {"link": "mute_of", "from": "mute:1", "to": "alert:a"},
+      {"link": "mute_of", "from": "mute:1", "to": "alert:b"}
+    ],
+    "pass": false
+  }
+]
