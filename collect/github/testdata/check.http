@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:30 GMT
+X-Github-Request-Id: DE06:3FC902:1770E92:28AC6E4:6B2BFD3E
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 3597
+X-Ratelimit-Reset: 1798045583
+X-Ratelimit-Resource: graphql
+
+{"data":{"node":{"databaseId":158729175037,"name":"verify","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-23T15:57:03Z","completedAt":"2026-12-23T15:58:29Z","repository":{"id":"R_kgDOWcgrvg","nameWithOwner":"bot-loop/ontology","visibility":"PUBLIC"},"checkSuite":{"createdAt":"2026-12-23T15:55:52Z","commit":{"oid":"6511e82e41550706ca2ec89448304448cbd2a9d7"},"workflowRun":{"runAttempt":1,"file":{"path":".github/workflows/ci.yml"}}}}}}

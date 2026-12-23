@@ -19,6 +19,7 @@ func init() {
 	for name, build := range opsSources() {
 		sources[name] = func(ctx context.Context) (core.Source, error) { return build(ctx) }
 	}
+	commands["reconcile-ops"] = runReconcileOps
 }
 
 // opsSources는 주소가 설정된 알림, 장애, 배포 수집기. 설정하지 않은 도구는 수집하지 않음.
@@ -64,6 +65,18 @@ func gateways() (list []ops.Gateway, err error) {
 		list = append(list, ops.Blocklist{Gateway: name, Path: path})
 	}
 	return list, nil
+}
+
+func runReconcileOps(ctx context.Context, args []string, stderr io.Writer) int {
+	if len(args) > 0 {
+		_, _ = fmt.Fprintf(stderr, "모르는 인자 %q\n", args)
+		return 2
+	}
+	if err := reconcileOps(ctx, stderr); err != nil {
+		_, _ = fmt.Fprintln(stderr, "재대조 실패:", err)
+		return 1
+	}
+	return 0
 }
 
 // reconcileOps는 설정된 운영 출처를 한 번씩 재대조함. 하나가 실패해도 나머지를 계속함.

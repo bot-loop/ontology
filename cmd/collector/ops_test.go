@@ -68,3 +68,11 @@ func TestRun_ReconcileOpsRejectsBadSetup(t *testing.T) {
 		}
 	}
 }
+
+func TestRun_ReconcileOpsRejectsUnknownArgs(t *testing.T) {
+	setOps(t, map[string]string{"INCIDENT_FILE": missing})
+	var stderr strings.Builder
+	if code := run(t.Context(), []string{"reconcile-ops", "alert"}, &stderr); code != 2 || !strings.Contains(stderr.String(), "모르는 인자 [\"alert\"]") {
+		t.Errorf("종료 코드 %d, 출력 %q", code, stderr.String())
+	}
+}
