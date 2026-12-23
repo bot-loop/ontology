@@ -514,5 +514,11 @@ func testPrivileges(t *testing.T) {
 	for _, sql := range statements {
 		expectRefusal(t, sql, commit(t.Context(), writer, sql), "42501", "")
 	}
+	callable := query[string](t, owner, `SELECT proname::text FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+		AND proname IN ('action_log_hash', 'action_body', 'extend_action_log', 'append_action', 'project_proposal_status', 'erase_action')
+		AND has_function_privilege($1, oid, 'EXECUTE')`, api)
+	if len(callable) > 0 {
+		t.Errorf("%s가 부를 수 있는 함수 %q", api, callable)
+	}
 	expectBreaks(t, owner, Point{}, nil, true)
 }
