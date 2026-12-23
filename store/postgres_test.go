@@ -66,10 +66,14 @@ func sample(p defs.Property) string {
 
 // 모든 표에서 행을 바꾸고 지운 뒤, 이력으로 되살린 행 둘이 그때의 행과 같은지 봄.
 // 견본의 proposal은 없는 제안이라 커밋하면 연쇄 트리거가 거부함.
+// 쓰지 않는다고 표시한 것은 뺌. 다음 배포가 그것을 지우면 tools/compat/run.sh가 이 테스트를 지운 뒤의 표에서 실행함.
 func testHistory(t *testing.T, set defs.Set) {
 	insert := map[string]string{}
 	for name, o := range set.Objects {
-		names := slices.Sorted(maps.Keys(o.Properties))
+		if o.Deprecated {
+			continue
+		}
+		names := slices.DeleteFunc(slices.Sorted(maps.Keys(o.Properties)), func(name string) bool { return o.Properties[name].Deprecated })
 		values := make([]string, len(names))
 		for i, property := range names {
 			values[i] = sample(o.Properties[property])
@@ -77,7 +81,10 @@ func testHistory(t *testing.T, set defs.Set) {
 		table := "obj_" + defs.TableName(name)
 		insert[table] = fmt.Sprintf(`INSERT INTO %s ("%s") VALUES (%s)`, table, strings.Join(names, `", "`), strings.Join(values, ", "))
 	}
-	for name := range set.Links {
+	for name, l := range set.Links {
+		if l.Deprecated {
+			continue
+		}
 		table := "link_" + name
 		insert[table] = "INSERT INTO " + table + ` (from_id, to_id, props, source_version, observed_at) VALUES ('a', 'b', '{"n": 1.50}', '1', now())`
 	}

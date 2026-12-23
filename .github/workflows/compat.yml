@@ -1,0 +1,21 @@
+name: compat
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  previous-on-new-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # base.sh가 이력과 릴리스 태그를 읽음
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: tools/compat/run.sh
