@@ -1,6 +1,7 @@
 # 수집기 골격
 
 - 이슈: #14. 근거: ADR-0003, `architecture.md` 「객체 동기화」
+- 알림·장애·배포 수집기: `collect-ops.md`
 - 코드: `collect/core`(골격), `cmd/collector`(프로세스). 출처별 수집기는 `collect/<이름>`에 둠
 - inbox를 읽는 순서와 잠금은 bot-runtime `docs/design/tasks/rt-inbox.md` 「Go를 쓰지 않는 소비자」, 커서는 같은 저장소 `rt-dedupe.md`의 계약임
 
