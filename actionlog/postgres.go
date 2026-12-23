@@ -20,6 +20,15 @@ type Report struct {
 
 // Verify는 DB의 연쇄를 봄. bodies면 본문까지 맞춰 봄. 오류는 검사하지 못했다는 뜻이고 어긋남은 Report에 있음.
 func Verify(ctx context.Context, conn *pgx.Conn, start Point, anchors []Point, bodies bool) (Report, error) {
+	return read(ctx, conn, start, anchors, bodies, func(Row) {})
+}
+
+// Read는 본문을 뺀 Verify와 같이 검사하면서 start 다음 행을 차례로 visit에 넘김.
+func Read(ctx context.Context, conn *pgx.Conn, start Point, visit func(Row)) (Report, error) {
+	return read(ctx, conn, start, nil, false, visit)
+}
+
+func read(ctx context.Context, conn *pgx.Conn, start Point, anchors []Point, bodies bool, visit func(Row)) (Report, error) {
 	// 문장마다 스냅숏이 다르면 검사하는 동안 더해진 행 때문에 머리가 어긋나 보임
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -28,7 +37,7 @@ func Verify(ctx context.Context, conn *pgx.Conn, start Point, anchors []Point, b
 	defer func() { _ = tx.Rollback(ctx) }() // 읽기만 했으므로 되돌리지 못해도 잃는 것이 없음
 
 	var report Report
-	report.Head, report.Breaks, err = VerifyChain(readChain(ctx, tx, start, &report), start, anchors...)
+	report.Head, report.Breaks, err = VerifyChain(readChain(ctx, tx, start, &report, visit), start, anchors...)
 	if err != nil {
 		return Report{}, err
 	}
@@ -56,8 +65,8 @@ func Verify(ctx context.Context, conn *pgx.Conn, start Point, anchors []Point, b
 	return report, nil
 }
 
-// readChain은 start 다음 행을 차례로 읽으며 report에 수를 셈.
-func readChain(ctx context.Context, tx pgx.Tx, start Point, report *Report) iter.Seq2[Row, error] {
+// readChain은 start 다음 행을 차례로 읽으며 report에 수를 세고 visit에 넘김.
+func readChain(ctx context.Context, tx pgx.Tx, start Point, report *Report, visit func(Row)) iter.Seq2[Row, error] {
 	return func(yield func(Row, error) bool) {
 		rows, err := tx.Query(ctx, "SELECT seq, ref, kind, digest, prev_hash, hash FROM action_log WHERE seq > $1 ORDER BY seq", start.Seq)
 		if err != nil {
@@ -77,6 +86,7 @@ func readChain(ctx context.Context, tx pgx.Tx, start Point, report *Report) iter
 			if row.Kind == "erase" {
 				report.Erased++
 			}
+			visit(row)
 			if !yield(row, nil) {
 				return
 			}
@@ -120,7 +130,8 @@ func (c check) run(ctx context.Context, tx pgx.Tx, breaks *[]Break) error {
 	return rows.Err()
 }
 
-const allBodies = `WITH body (record, id, body) AS (
+// AllBodies는 본문 다섯 표를 body(record, id, body) 하나로 모은 WITH 절.
+const AllBodies = `WITH body (record, id, body) AS (
 	SELECT 'proposal', id, to_jsonb(t) FROM obj_proposal t
 	UNION ALL SELECT 'proposal_event', id, to_jsonb(t) FROM proposal_event t
 	UNION ALL SELECT 'approval', id, to_jsonb(t) FROM obj_approval t
@@ -130,7 +141,7 @@ const allBodies = `WITH body (record, id, body) AS (
 
 // matchBodies는 start 다음 행을 본문과 맞춰 봄.
 func matchBodies(start Point) check {
-	return check{allBodies + `
+	return check{AllBodies + `
 		SELECT l.seq, l.kind = 'erase', e.ref IS NOT NULL, l.digest, coalesce(r.record_id, ''), r.salt, action_body(b.record, b.body)
 		  FROM action_log l
 		  LEFT JOIN (SELECT DISTINCT ref FROM action_log WHERE kind = 'erase') e USING (ref)
@@ -160,7 +171,7 @@ func matchBodies(start Point) check {
 }
 
 // findUnlogged는 연쇄 어디에도 없는 본문을 찾음. start 앞의 행에 이어진 본문은 연쇄에 있는 것으로 봄.
-var findUnlogged = check{sql: allBodies + `
+var findUnlogged = check{sql: AllBodies + `
 	SELECT id FROM body b
 	 WHERE NOT EXISTS (SELECT FROM action_ref r JOIN action_log l USING (ref)
 	                    WHERE r.record_id = b.id AND r.record = b.record AND l.kind <> 'erase')
