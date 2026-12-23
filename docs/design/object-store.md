@@ -13,6 +13,7 @@
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
+| `worm/` | 연쇄의 일일 내보내기와 본문 백업. `worm-export.md` |
 
 ## 정의를 고칠 때
 
@@ -126,6 +127,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 - 사건 하나만 지우면 그 제안은 `status_mismatch`로 남음. 사건은 제안째로 지움
 - 지우는 것: 본문, 그 이력, 기록에서 나가는 링크와 그 이력, `action_ref`. 연쇄에는 `erase` 행이 더해짐
 - 액션이 만든 객체의 속성(`IpBlock.reason` 등), 검색 색인, 시점 복구 백업의 복사본은 지우지 못함
+- 본문 백업의 복사본은 이어서 `action-log backup`을 실행해 지움(`worm-export.md` 「삭제 요청」)
 
 ### 검사
 
@@ -145,7 +147,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 | `status_mismatch` | `obj_proposal.status`가 사건을 연쇄 순서로 적용한 값과 다름. 번호는 제안의 행 | 본문 |
 
 - `action_ref`만 지우면 `body_missing`과 `body_unlogged`가 함께 나옴
-- DB 소유자가 연쇄 전체를 다시 계산하면 DB 안의 값만으로는 드러나지 않음. 마지막 줄의 머리 값을 DB 밖에 적어 두고 다음 검사에서 `-anchor`로 줌. 매일 적는 일은 #11
+- DB 소유자가 연쇄 전체를 다시 계산하면 DB 안의 값만으로는 드러나지 않음. 날마다 DB 밖에 쓰는 덤프와 이어지는지를 `action-log export`가 봄(`worm-export.md`). 덤프의 머리 값을 `-anchor`로 줘도 됨
 - 링크 표는 연쇄에 없음
 
 ## 뒤 이슈에서 정할 것
