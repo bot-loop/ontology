@@ -2,8 +2,11 @@ package defs
 
 import (
 	"io/fs"
+	"os"
 	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -222,5 +225,98 @@ func TestActionsMuteAlertFillsMute(t *testing.T) {
 	}
 	if want := (Value{Param: "matchers"}); values["scope"] != want {
 		t.Errorf("scope = %+v, 원함 %+v", values["scope"], want)
+	}
+}
+
+// actionDocRows는 action-types.md의 「<heading>」 절에 있는 두 칸 표를 첫 칸으로 찾게 함.
+func actionDocRows(t *testing.T, heading string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile("../docs/design/action-types.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(data), "\n"+heading+"\n")
+	if !ok {
+		t.Fatalf("문서에 %q 절이 없음", heading)
+	}
+	section, _, _ = strings.Cut(section, "\n##")
+	rows := map[string]string{}
+	for line := range strings.Lines(section) {
+		if cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|"); len(cells) == 2 {
+			rows[strings.TrimSpace(cells[0])] = strings.TrimSpace(cells[1])
+		}
+	}
+	return rows
+}
+
+func createIssueEvidence(t *testing.T, a Action) []string {
+	t.Helper()
+	i := slices.IndexFunc(a.Parameters, func(p Parameter) bool { return p.Name == "evidence" })
+	if i < 0 {
+		t.Fatalf("파라미터 evidence가 없음: %+v", a.Parameters)
+	}
+	return a.Parameters[i].ObjectTypes
+}
+
+func TestActionsCreateIssueMatchesDoc(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := actions["create_issue"]
+	rows := actionDocRows(t, "### `create_issue` 이슈 생성")
+
+	m := regexp.MustCompile("`evidence`\\(object_ref ([A-Za-z·]+)\\)").FindStringSubmatch(rows["파라미터"])
+	if m == nil {
+		t.Fatalf("문서의 파라미터 칸에 evidence가 없음: %q", rows["파라미터"])
+	}
+	if got, want := createIssueEvidence(t, create), strings.Split(m[1], "·"); !slices.Equal(got, want) {
+		t.Errorf("evidence 유형 %v, 문서 %v", got, want)
+	}
+
+	// 괄호 안은 제안하는 경우의 설명임.
+	want := strings.Split(parens.ReplaceAllString(rows["제안"], ""), ", ")
+	if got := append(slices.Clone(create.Proposers.Bots), "사람 누구나"); !slices.Equal(got, want) {
+		t.Errorf("제안자 %v, 문서 %v", got, want)
+	}
+	if got := create.Proposers.Roles; !slices.Equal(got, []string{"member"}) {
+		t.Errorf("제안하는 역할 %v, 원함 [member]", got)
+	}
+}
+
+// 화면 QA 초안은 사람만 제안함. BotRun은 실패한 TC도 execution_status가 success라 근거로 받지 않음.
+func TestActionsCreateIssueUIQAByHuman(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := actions["create_issue"]
+	evidence := createIssueEvidence(t, create)
+
+	rows := actionDocRows(t, "#### 화면 QA 실패의 제안")
+	for key, want := range map[string]string{
+		"제안하는 봇":      "`ui-qa`를 `proposers.bots`에 넣지 않음",
+		"실패를 가리키는 유형": "`BotRun`. 지금은 `evidence`에 넣지 않음",
+	} {
+		if rows[key] != want {
+			t.Errorf("문서의 %q = %q, 원함 %q", key, rows[key], want)
+		}
+	}
+	if slices.Contains(create.Proposers.Bots, "ui-qa") {
+		t.Errorf("ui-qa가 제안자 봇에 있음: %v", create.Proposers.Bots)
+	}
+	if slices.Contains(evidence, "BotRun") {
+		t.Errorf("BotRun이 evidence에 있음: %v", evidence)
+	}
+
+	// 사람이 넣을 수 있다고 적은 유형은 정의가 받아야 함.
+	byHuman := codes(rows["사람이 넣는 근거"])
+	if !slices.Equal(byHuman, []string{"Endpoint", "Thread"}) {
+		t.Errorf("문서의 사람이 넣는 근거 = %v", byHuman)
+	}
+	for _, typ := range byHuman {
+		if !slices.Contains(evidence, typ) {
+			t.Errorf("%s가 evidence에 없음: %v", typ, evidence)
+		}
 	}
 }
