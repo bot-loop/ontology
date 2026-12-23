@@ -1256,7 +1256,7 @@ $ bin/ontology -d <저널> check
   - `-bots <폴더>`는 `proposers.bots`를 `<봇 id>/bot.yaml`의 `actions`와 대조함.
   - 주지 않은 대조는 마지막 줄에 `대조하지 않음:`으로 적음.
 - `actions/`에는 첫 액션 유형 다섯(`block_ip`, `post_review_comment`, `create_issue`, `promote_deploy`, `mute_alert`)과 각 되돌리기 액션 다섯, 뒤에 더한 `open_pr`이 있음.
-  - CI의 마지막 단계가 `go run . lint actions`임. 핸들러 목록과 봇 정의는 아직 없어 대조하지 않음.
+  - CI의 마지막 단계가 `go run . lint actions`임. bot-guard의 핸들러와 봇 정의가 아직 일부만 있어 대조하지 않음.
   - `defs/actions_test.go`가 액션마다 버전 해시를 고정함. 정의 파일을 고치면 그 값도 함께 고침.
 
 ```sh
