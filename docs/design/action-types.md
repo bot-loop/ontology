@@ -203,6 +203,30 @@ audit:
 | 되돌리기 | `close_issue`(승인 1인, 같은 범위) |
 | 재채점 | 이슈 종료 뒤 대상 Endpoint의 p50 변화(`p50_delta_ms`), 30일 안에 「중복」·「안 함」으로 닫힘 |
 
+#### 화면 QA 실패의 제안
+
+`uiqa issue-draft`(`ui-qa` 저장소)는 실패한 TC 하나로 `create_issue` 초안을 만들고 게시하지 않는다. 이 초안은 사람만 제안한다.
+
+| 항목 | 결정 |
+|---|---|
+| 제안하는 봇 | `ui-qa`를 `proposers.bots`에 넣지 않음 |
+| 실패를 가리키는 유형 | `BotRun`. 지금은 `evidence`에 넣지 않음 |
+| 사람이 넣는 근거 | `Endpoint`(기대와 다른 요청의 엔드포인트) 또는 `Thread`(실패를 알린 스레드) |
+
+- 사람만 제안하는 이유
+  - 초안의 상황 설명은 사람이 쓴다. 비어 있으면 ui-qa가 게시를 거부한다
+  - 실패 원인 후보(제품, 자동화 등)는 사람이 확정하기 전의 값이다
+  - bot-runtime의 `ui-qa` 봇 정의는 CI에서만 도는 `external`이고 `actions`가 비어 있다
+- `BotRun`을 고른 이유: ui-qa는 TC 실행마다 span을 하나 남기고 `task_key`가 `ui-qa/<TC id>`다. 다른 유형은 실패 하나를 가리키지 못한다
+  - `CheckRun`은 CI job 단위라 여러 TC가 한 객체를 가리킨다
+  - `Finding`은 리뷰 봇이 PR에 남긴 지적이다
+- `BotRun`을 아직 `evidence`에 넣지 않는 이유
+  - 판정이 `fail`인 TC도 `execution_status`는 `success`다. 판정은 span의 `bot.uiqa.verdict`에만 있고 `BotRun`에는 그 속성이 없어 승인자가 실패를 확인할 수 없다
+  - ui-qa의 span은 CI artifact로만 남아 온톨로지에 객체가 생기지 않는다
+  - `object_types`는 제안자를 구분하지 않는다. 넣으면 `ops-board`와 `work-bot`이 자기 실행을 근거로 댈 수 있다
+- 맞는 `Endpoint`나 `Thread`가 없으면 `create_issue`로 제안하지 않는다. 사람이 트래커에 직접 이슈를 만든다
+- 위 세 이유가 모두 없어지면 `BotRun`을 넣을지 다시 정한다. 필요한 것은 판정 속성, span 수집, 근거를 `ui-qa`의 실패한 실행으로 좁히는 검증 규칙이다
+
 ### `promote_deploy` 배포 승격
 
 | 항목 | 값 |
