@@ -1,0 +1,36 @@
+{
+  "receiver": "hook",
+  "status": "resolved",
+  "alerts": [
+    {
+      "status": "resolved",
+      "labels": {
+        "alertname": "slo-burn",
+        "service": "demo-shop",
+        "severity": "page",
+        "subject": "demo-shop-latency"
+      },
+      "annotations": {},
+      "startsAt": "2026-12-23T16:58:16.370938789Z",
+      "endsAt": "2026-12-23T16:58:19Z",
+      "generatorURL": "",
+      "fingerprint": "7eebe8cecd1e5486"
+    }
+  ],
+  "notification_reason": "all alerts resolved",
+  "groupLabels": {
+    "alertname": "slo-burn"
+  },
+  "commonLabels": {
+    "alertname": "slo-burn",
+    "service": "demo-shop",
+    "severity": "page",
+    "subject": "demo-shop-latency"
+  },
+  "commonAnnotations": {},
+  "routeLabels": {},
+  "externalURL": "http://alertmanager.example:9093",
+  "version": "4",
+  "groupKey": "{}:{alertname=\"slo-burn\"}",
+  "truncatedAlerts": 0
+}
