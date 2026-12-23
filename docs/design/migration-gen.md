@@ -10,7 +10,7 @@
 |---|---|
 | `_history` 표와 트리거, 열 단위 `GRANT`. `object-store.md`에 있음 | #9 |
 | 월 파티션 | #12 |
-| 한 버전 전 API를 새 스키마에서 돌리는 확인 | #13 |
+| 한 버전 전 API를 새 스키마에서 돌리는 확인. `compat-ci.md`에 있음 | #13 |
 | 값 옮기기(backfill) | 수집기와 서비스 코드 |
 
 ## 명령
@@ -98,4 +98,4 @@
 ## 확인하지 못하는 것
 
 - `deprecated` 속성을 코드나 액션 정의(`ontology_edits`)가 아직 쓰는지
-- 사람이 더한 문장이 옛 서비스와 맞는지. 표와 열의 차이는 `bot-migrate`가, 나머지는 #13이 봄
+- 사람이 더한 문장이 옛 서비스와 맞는지. 표와 열의 차이는 `bot-migrate`가, 나머지는 `tools/compat/run.sh`가 봄(`compat-ci.md`)
