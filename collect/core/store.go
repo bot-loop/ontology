@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ontology/defs"
 )
@@ -29,15 +28,21 @@ const (
 // versionFormat은 글로 비교해도 시각 순서와 같게 자릿수를 고정함.
 const versionFormat = "2006-01-02T15:04:05.000000000Z"
 
-// Store는 객체 저장소에 쓰는 쪽. ontology_sync로 접속한 풀을 씀.
-type Store struct{ pool *pgxpool.Pool }
+// DB는 *pgxpool.Pool이나 pgx.Tx. 트랜잭션을 주면 여러 객체를 함께 커밋할 수 있음.
+type DB interface {
+	Begin(context.Context) (pgx.Tx, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
 
-func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool} }
+// Store는 객체 저장소에 쓰는 쪽. ontology_sync의 접속을 씀.
+type Store struct{ db DB }
+
+func NewStore(db DB) *Store { return &Store{db} }
 
 // Now는 DB의 시각. 출처를 읽기 전에 불러 Write와 Delete의 observed로 넘김.
 // 수집기를 여러 대 띄워도 시계가 하나라 읽은 순서를 비교할 수 있음.
 func (s *Store) Now(ctx context.Context) (now time.Time, err error) {
-	err = s.pool.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now)
+	err = s.db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now)
 	return now, err
 }
 
@@ -113,7 +118,7 @@ func (s *Store) Delete(ctx context.Context, source string, ref Ref, observed tim
 
 // write는 출처의 역할로 한 트랜잭션을 실행함.
 func (s *Store) write(ctx context.Context, source string, do func(pgx.Tx) (Result, error)) (result Result, err error) {
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+quote("ontology_sync_"+source)); err != nil {
 			return err
 		}

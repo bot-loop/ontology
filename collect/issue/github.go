@@ -212,9 +212,8 @@ func (g *gitHub) query(ctx context.Context, query string, variables map[string]a
 	reply := struct {
 		Data   any
 		Errors []struct {
-			Type    string
-			Path    []any
-			Message string
+			Type string
+			Path []any
 		}
 	}{Data: data}
 	header, err := g.call(ctx, http.MethodPost, g.url, body, &reply)
@@ -228,8 +227,8 @@ func (g *gitHub) query(ctx context.Context, query string, variables map[string]a
 			return &core.RetryAfterError{Wait: retryAfter(http.StatusTooManyRequests, header), Err: errors.New("github: 요청 한도를 다 씀")}
 		case e.Type == "NOT_FOUND" && len(e.Path) == 1: // 더 깊은 자리는 이슈의 필드 하나를 못 읽은 것
 			missing = true
-		default: // FORBIDDEN 등
-			return fmt.Errorf("github: %s %v: %s", e.Type, e.Path, e.Message)
+		default: // FORBIDDEN 등. message는 출처가 쓴 글이라 옮기지 않음
+			return fmt.Errorf("github: GraphQL 오류 %q, 자리 %v", e.Type, e.Path)
 		}
 	}
 	if missing {

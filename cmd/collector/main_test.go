@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -45,41 +44,23 @@ func TestRun_RejectsBadSetup(t *testing.T) {
 	}
 }
 
-func TestRun_Reconcile(t *testing.T) {
-	before := reconcilers
-	t.Cleanup(func() { reconcilers = before })
-	var fail error
-	reconcilers = map[string]func(context.Context, *slog.Logger) error{"github": func(_ context.Context, log *slog.Logger) error {
-		log.Info("재대조", "drift", 3)
-		return fail
-	}}
-	for _, c := range []struct {
-		args []string
-		fail error
-		want string
-		code int
-	}{
-		{[]string{"reconcile", "github"}, nil, `"drift":3`, 0},
-		{[]string{"reconcile", "github"}, errors.New("출처 오류"), "출처 오류", 1},
-		{[]string{"reconcile", "jira"}, nil, "모르는 인자", 2},
-		{[]string{"reconcile"}, nil, "모르는 인자", 2},
-		{[]string{"reconcile", "github", "x"}, nil, "모르는 인자", 2},
-	} {
-		fail = c.fail
-		var stderr strings.Builder
-		if code := run(t.Context(), c.args, &stderr); code != c.code || !strings.Contains(stderr.String(), c.want) {
-			t.Errorf("%q: 종료 코드 %d, 출력 %q", c.args, code, stderr.String())
-		}
-	}
-}
-
 func TestIssue(t *testing.T) {
 	t.Setenv("ONTOLOGY_DATABASE_URL", "")
 	if _, err := sources["issue"](t.Context()); err == nil || !strings.Contains(err.Error(), "ONTOLOGY_DATABASE_URL") {
 		t.Errorf("수집: %v", err)
 	}
-	if err := reconcilers["issue"](t.Context(), slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "ONTOLOGY_DATABASE_URL") {
-		t.Errorf("재대조: %v", err)
+	for _, c := range []struct {
+		args []string
+		want string
+		code int
+	}{
+		{[]string{"reconcile-issue"}, "ONTOLOGY_DATABASE_URL", 1},
+		{[]string{"reconcile-issue", "jira"}, "모르는 인자", 2},
+	} {
+		var stderr strings.Builder
+		if code := run(t.Context(), c.args, &stderr); code != c.code || !strings.Contains(stderr.String(), c.want) {
+			t.Errorf("%q: 종료 코드 %d, 출력 %q", c.args, code, stderr.String())
+		}
 	}
 	for _, name := range []string{"GITHUB_TOKEN_FILE", "GITHUB_REPOS", "JIRA_URL", "JIRA_USER", "JIRA_TOKEN_FILE", "JIRA_PROJECTS"} {
 		t.Setenv("ISSUE_"+name, name)

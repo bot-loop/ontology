@@ -329,6 +329,12 @@ func TestFetch_KeepsNoBody(t *testing.T) {
 	if _, err := s.Fetch(t.Context(), refOf("1")); err == nil || strings.Contains(err.Error(), secretBody) {
 		t.Errorf("실패한 응답의 오류 %v", err)
 	}
+	gh.reply = func(w http.ResponseWriter) {
+		writeJSON(w, object{"errors": []object{{"type": "FORBIDDEN", "path": []any{"node"}, "message": secretBody}}})
+	}
+	if _, err := s.Fetch(t.Context(), refOf("I_1")); err == nil || strings.Contains(err.Error(), secretBody) || !strings.Contains(err.Error(), "FORBIDDEN") {
+		t.Errorf("GraphQL 오류 %v", err)
+	}
 }
 
 type outcome string
