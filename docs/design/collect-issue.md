@@ -75,7 +75,7 @@
 
 ## 재대조
 
-`collector reconcile-issue`가 한 번 실행하고 끝남
+`collector reconcile`이 1시간마다 실행함(`reconcile.md`). `collector reconcile-issue`는 한 번 실행하고 끝남
 
 1. 저장소와 프로젝트마다 목록을 끝까지 읽어 씀
 2. 1에서 다시 보지 못한 이슈를 하나씩 읽음. 출처에 없으면 `deleted_at`을 적음
@@ -120,7 +120,6 @@
 
 | 항목 | 이슈 |
 |---|---|
-| 재대조를 1시간마다 실행하는 일정과 `ontology_reconcile_drift_total` | #21 |
 | 반영 지연 p95 2분의 측정 | #37 |
 | 표지 `team:<slug>`의 통과 판정 | #23 |
 

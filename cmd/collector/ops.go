@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"ontology/collect/core"
 	"ontology/collect/ops"
 )
@@ -129,18 +131,29 @@ func markBlocks(ctx context.Context, log *slog.Logger, lists []ops.Gateway) erro
 	defer db.Close()
 	var failed []error
 	for _, gateway := range lists {
-		marked, err := ops.MarkBlocks(ctx, db, gateway)
+		drift, err := markGateway(ctx, log, db, gateway)
 		if err != nil {
 			failed = append(failed, err)
 			continue
 		}
-		for _, m := range marked.Mismatched {
-			log.Error("게이트웨이와 다른 차단", "gateway", gateway.Name(), "id", m.ID, "reason", m.Reason)
-		}
-		for _, id := range marked.Unrecorded {
-			log.Error("온톨로지에 없는 차단", "gateway", gateway.Name(), "proposal", id)
-		}
-		log.Info("재대조", "source", "gateway:"+gateway.Name(), "drift", marked.Drift, "complete", true)
+		log.Info("재대조", "source", gatewaySource(gateway), "drift", drift, "complete", true)
 	}
 	return errors.Join(failed...)
+}
+
+func gatewaySource(gateway ops.Gateway) string { return "gateway:" + gateway.Name() }
+
+// markGateway는 게이트웨이 하나의 목록과 비교하고 고친 객체 수를 돌려줌. db는 ontology_api로 접속한 풀.
+func markGateway(ctx context.Context, log *slog.Logger, db *pgxpool.Pool, gateway ops.Gateway) (int, error) {
+	marked, err := ops.MarkBlocks(ctx, db, gateway)
+	if err != nil {
+		return 0, err
+	}
+	for _, m := range marked.Mismatched {
+		log.Error("게이트웨이와 다른 차단", "gateway", gateway.Name(), "id", m.ID, "reason", m.Reason)
+	}
+	for _, id := range marked.Unrecorded {
+		log.Error("온톨로지에 없는 차단", "gateway", gateway.Name(), "proposal", id)
+	}
+	return marked.Drift, nil
 }

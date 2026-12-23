@@ -1241,8 +1241,8 @@ $ bin/ontology -d <저널> check
   - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
-- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./worm/...`를 실행함.
-  - `-p 1`: `store`, `actionlog`, `collect/core`, `collect/botrun`, `collect/endpoint`, `collect/idp`, `collect/ops`, `worm`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./cmd/collector/... ./worm/...`를 실행함.
+  - `-p 1`: `store`, `actionlog`, `collect/core`, `collect/botrun`, `collect/endpoint`, `collect/idp`, `collect/ops`, `collect/reconcile`, `cmd/collector`, `worm`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
   - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
@@ -1251,6 +1251,8 @@ $ bin/ontology -d <저널> check
   - `collect/endpoint`: ops-board의 골든 파일과 고정 입력으로 `Endpoint`의 객체와 파생 속성을 확인함.
   - `collect/idp`: 그룹 파일에 맞추기, 인원 감소의 거부, 퇴사자의 가명 처리 뒤에도 액션 기록이 이어지는지를 확인함.
   - `collect/ops`: 알림의 해소, 재대조, 게이트웨이와 다른 차단의 표시, inbox에서 객체까지의 지연을 확인함.
+  - `collect/reconcile`: 놓친 웹훅을 예약된 재대조가 고치는지, 일부만 읽은 목록으로 지우지 않는지를 실제 Temporal 서버로 확인함.
+  - `cmd/collector`: 설정한 출처마다 재대조가 생기는지를 확인함.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
@@ -1289,6 +1291,7 @@ go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
 
 ```sh
 go run ./cmd/collector                   # inbox를 따라 계속 실행
+go run ./cmd/collector reconcile         # 출처마다 정해진 주기로 재대조
 go run ./cmd/collector reconcile-issue   # GitHub·Jira 이슈 전체를 저장된 것과 한 번 맞춤
 go run ./cmd/collector endpoint          # ops-board가 내보낸 시간별 지연을 한 번 반영
 ```
@@ -1297,6 +1300,7 @@ go run ./cmd/collector endpoint          # ops-board가 내보낸 시간별 지�
 - GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음.
 - GitHub과 Jira의 이슈를 읽음. 둘 다 설정하지 않으면 시작하지 않음. 설정과 `reconcile-issue`의 동작은 `docs/design/collect-issue.md`에 있음.
 - 알림, 장애, 배포 수집기는 출처의 환경 변수가 있을 때 켜짐.
+- `reconcile`은 놓친 웹훅과 지워진 객체를 찾아 고치고, 고친 수를 `ontology_reconcile_drift_total`로 OTLP 주소에 보냄. 주기와 설정은 `docs/design/reconcile.md`에 있음.
 - `go run ./cmd/collector reconcile-ops`는 알림, 장애, 배포를 한 번 재대조하고 게이트웨이의 차단 목록과 다른 `IpBlock`을 표시함(`docs/design/collect-ops.md`).
 - `endpoint`는 `Endpoint` 객체와 `p50_ms_by_hour`, `slow_hours_14d` 같은 파생 속성을 씀. 환경 변수, 종료 코드마다 할 일은 `docs/design/collector-endpoint.md`에 있음.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
