@@ -3,61 +3,16 @@
 package store
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"ontology/defs"
+	"ontology/internal/pgtest"
 )
-
-// 배포에서 쓰는 도구와 역할. 도구의 다음 판은 TLS 서버를 요구해 이 판을 씀. 권한을 맞추는 단계는 아래에서 직접 실행함.
-const (
-	botMigrate = "github.com/bot-loop/bot-deploy/tools/migrate@43f526c95851ebc7f3adbe53b419ab9078922230"
-	botDeploy  = "github.com/bot-loop/bot-deploy@249534ca9c9781b3b252c5df3c5fa51fd2b32485"
-)
-
-const (
-	database = "ontology" // bot-deploy의 권한 SQL이 이 이름을 씀
-	owner    = "ontology"
-	password = "test"
-)
-
-func run(t *testing.T, cmd *exec.Cmd) string {
-	t.Helper()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s: %v\n%s", cmd.Path, err, out)
-	}
-	return string(out)
-}
-
-func psql(args ...string) *exec.Cmd {
-	return exec.Command("psql", append([]string{"-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1"}, args...)...)
-}
-
-// as는 역할의 비밀번호로 접속하는 psql. user가 비면 PG* 환경 변수의 superuser임.
-func as(user string, args ...string) *exec.Cmd {
-	cmd := psql(append([]string{"-d", database}, args...)...)
-	if user != "" {
-		cmd.Env = append(os.Environ(), "PGUSER="+user, "PGPASSWORD="+password)
-	}
-	return cmd
-}
-
-// denied는 문장이 권한 때문에 거부되는지 봄.
-func denied(t *testing.T, user, sql string) {
-	t.Helper()
-	out, err := as(user, "-c", sql).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "permission denied") {
-		t.Errorf("%s의 %s: 오류 %v, %s", user, sql, err, out)
-	}
-}
 
 func definitions(t *testing.T) defs.Set {
 	t.Helper()
@@ -76,51 +31,9 @@ func definitions(t *testing.T) defs.Set {
 	return set
 }
 
-// deploy는 bot-deploy의 순서대로 역할, 마이그레이션, 접속 권한을 적용함.
-// 역할은 서버 전체에 생기므로 버려도 되는 서버에서만 실행함. 같은 이름의 DB가 있으면 실패함.
-func deploy(t *testing.T) {
-	t.Helper()
-	var module struct{ Dir string }
-	download, err := exec.Command("go", "mod", "download", "-json", botDeploy).Output()
-	if err != nil {
-		t.Fatalf("bot-deploy를 받지 못함: %v\n%s", err, download)
-	}
-	if err := json.Unmarshal(download, &module); err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	install := exec.Command("go", "install", botMigrate)
-	install.Env = append(os.Environ(), "GOBIN="+bin)
-	run(t, install)
-
-	run(t, psql("-d", "postgres", "-c", "CREATE DATABASE "+database))
-	t.Cleanup(func() {
-		run(t, psql("-d", "postgres", "-c", "DROP DATABASE "+database))
-		run(t, psql("-d", "postgres", "-c", `DO $$ DECLARE r name; BEGIN
-			FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'ontology%' LOOP EXECUTE format('DROP ROLE %I', r); END LOOP; END $$`))
-	})
-	roles := psql("-d", "postgres", "-f", filepath.Join(module.Dir, "sql/roles/create/ontology.sql"))
-	roles.Env = os.Environ()
-	for _, name := range []string{owner, "ontology_analyst", "ontology_api", "ontology_derive", "ontology_sync"} {
-		roles.Env = append(roles.Env, "PASSWORD_"+name+"="+password)
-	}
-	run(t, roles)
-	run(t, psql("-d", "postgres", "-c", "ALTER DATABASE "+database+" OWNER TO "+owner))
-
-	secret := filepath.Join(t.TempDir(), "password")
-	if err := os.WriteFile(secret, []byte(password), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	up := exec.Command(filepath.Join(bin, "migrate"), "up", "-dir", "../migrations")
-	up.Env = append(os.Environ(), "MIGRATE_SERVICE=ontology", "MIGRATE_RELEASE=test", "MIGRATE_PASSWORD_FILE="+secret,
-		"PGDATABASE="+database, "PGUSER="+owner)
-	run(t, up)
-	run(t, as(owner, "-f", filepath.Join(module.Dir, "sql/roles/ontology.sql")))
-}
-
 func TestPostgres(t *testing.T) {
 	set := definitions(t)
-	deploy(t)
+	pgtest.Deploy(t)
 	t.Run("이력", func(t *testing.T) { testHistory(t, set) })
 	t.Run("다시_맞춰_보기만_한_쓰기", testReconcile)
 	t.Run("거꾸로_간_시계", testClock)
@@ -152,6 +65,7 @@ func sample(p defs.Property) string {
 }
 
 // 모든 표에서 행을 바꾸고 지운 뒤, 이력으로 되살린 행 둘이 그때의 행과 같은지 봄.
+// 견본의 proposal은 없는 제안이라 커밋하면 연쇄 트리거가 거부함.
 // 쓰지 않는다고 표시한 것은 뺌. 다음 배포가 그것을 지우면 tools/compat/run.sh가 이 테스트를 지운 뒤의 표에서 실행함.
 func testHistory(t *testing.T, set defs.Set) {
 	insert := map[string]string{}
@@ -175,16 +89,16 @@ func testHistory(t *testing.T, set defs.Set) {
 		insert[table] = "INSERT INTO " + table + ` (from_id, to_id, props, source_version, observed_at) VALUES ('a', 'b', '{"n": 1.50}', '1', now())`
 	}
 	for table, first := range insert {
-		sql := strings.ReplaceAll(`INSERT;
+		sql := strings.ReplaceAll(`BEGIN; INSERT;
 			SELECT t::text FROM TABLE t;
 			UPDATE TABLE SET source_version = '2';
 			SELECT t::text FROM TABLE t;
 			DELETE FROM TABLE;
 			SELECT count(*) FROM TABLE;
 			SELECT jsonb_populate_record(NULL::TABLE, state)::text FROM TABLE_history ORDER BY valid_to;
-			SELECT count(*) FROM TABLE_history a JOIN TABLE_history b ON a.valid_to = b.valid_from AND a.valid_from < a.valid_to AND b.valid_from < b.valid_to`,
+			SELECT count(*) FROM TABLE_history a JOIN TABLE_history b ON a.valid_to = b.valid_from AND a.valid_from < a.valid_to AND b.valid_from < b.valid_to; ROLLBACK`,
 			"TABLE", table)
-		out := run(t, as("", "-c", strings.Replace(sql, "INSERT", first, 1)))
+		out := pgtest.Run(t, pgtest.As("", "-c", strings.Replace(sql, "INSERT", first, 1)))
 		before, after, deleted := strings.Cut(out, "\n0\n")
 		if !deleted || before == "" || after != before+"\n1\n" {
 			t.Errorf("%s: 행\n%s\n이력\n%s", table, before, after)
@@ -195,7 +109,7 @@ func testHistory(t *testing.T, set defs.Set) {
 const repo = `INSERT INTO obj_repo (id, source_system, source_version, observed_at, markings, full_name) VALUES ('repo:1', 'github', '1', now(), '{}', 'a')`
 
 func testReconcile(t *testing.T) {
-	out := run(t, as("", "-c", `BEGIN; `+repo+`;
+	out := pgtest.Run(t, pgtest.As("", "-c", `BEGIN; `+repo+`;
 		CREATE TEMP TABLE first AS SELECT valid_from, observed_at FROM obj_repo;
 		UPDATE obj_repo SET observed_at = observed_at + interval '1h', full_name = 'a';
 		SELECT count(*) FROM obj_repo_history WHERE state->>'id' = 'repo:1';
@@ -206,7 +120,7 @@ func testReconcile(t *testing.T) {
 }
 
 func testClock(t *testing.T) {
-	out := run(t, as("", "-c", `BEGIN; `+repo+`;
+	out := pgtest.Run(t, pgtest.As("", "-c", `BEGIN; `+repo+`;
 		ALTER TABLE obj_repo DISABLE TRIGGER keep_history;
 		UPDATE obj_repo SET valid_from = '2100-01-01Z';
 		ALTER TABLE obj_repo ENABLE TRIGGER keep_history;
@@ -226,34 +140,34 @@ func testCollector(t *testing.T) {
 			ON CONFLICT (id) DO UPDATE SET source_version = excluded.source_version, full_name = excluded.full_name
 			WHERE obj_repo.source_version < excluded.source_version; COMMIT`
 	}
-	run(t, as("ontology_sync", "-c", upsert("1", "old")))
-	asOf := strings.TrimSpace(run(t, as("ontology_api", "-c", "SELECT clock_timestamp()")))
-	run(t, as("ontology_sync", "-c", upsert("2", "new")))
-	run(t, as("ontology_sync", "-c", upsert("1", "late")))
+	pgtest.Run(t, pgtest.As("ontology_sync", "-c", upsert("1", "old")))
+	asOf := strings.TrimSpace(pgtest.Run(t, pgtest.As("ontology_api", "-c", "SELECT clock_timestamp()")))
+	pgtest.Run(t, pgtest.As("ontology_sync", "-c", upsert("2", "new")))
+	pgtest.Run(t, pgtest.As("ontology_sync", "-c", upsert("1", "late")))
 	sql := strings.ReplaceAll(`SELECT full_name FROM obj_repo WHERE id = 'repo:2' AND valid_from <= AT
 		UNION ALL
 		SELECT (jsonb_populate_record(NULL::obj_repo, state)).full_name FROM obj_repo_history
 		 WHERE state->>'id' = 'repo:2' AND valid_from <= AT AND AT < valid_to`, "AT", "'"+asOf+"'")
-	if out := run(t, as("ontology_api", "-c", sql)); out != "old\n" {
+	if out := pgtest.Run(t, pgtest.As("ontology_api", "-c", sql)); out != "old\n" {
 		t.Errorf("%s의 이름 %q", asOf, out)
 	}
-	if out := run(t, as("ontology_api", "-c", "SELECT full_name FROM obj_repo WHERE id = 'repo:2'")); out != "new\n" {
+	if out := pgtest.Run(t, pgtest.As("ontology_api", "-c", "SELECT full_name FROM obj_repo WHERE id = 'repo:2'")); out != "new\n" {
 		t.Errorf("지금 이름 %q", out)
 	}
-	denied(t, "ontology_sync", "BEGIN; SET LOCAL ROLE ontology_sync_slack; UPDATE obj_repo SET full_name = 'x'")
-	denied(t, "ontology_sync", "UPDATE obj_repo SET full_name = 'x'")
-	denied(t, "ontology_api", "UPDATE obj_repo SET full_name = 'x'")
-	denied(t, "ontology_derive", "UPDATE obj_repo SET full_name = 'x'")
-	denied(t, "ontology_analyst", "UPDATE obj_repo SET full_name = 'x'")
+	pgtest.Denied(t, "ontology_sync", "BEGIN; SET LOCAL ROLE ontology_sync_slack; UPDATE obj_repo SET full_name = 'x'")
+	pgtest.Denied(t, "ontology_sync", "UPDATE obj_repo SET full_name = 'x'")
+	pgtest.Denied(t, "ontology_api", "UPDATE obj_repo SET full_name = 'x'")
+	pgtest.Denied(t, "ontology_derive", "UPDATE obj_repo SET full_name = 'x'")
+	pgtest.Denied(t, "ontology_analyst", "UPDATE obj_repo SET full_name = 'x'")
 }
 
 func testForgery(t *testing.T) {
 	const github = "BEGIN; SET LOCAL ROLE ontology_sync_github; "
-	denied(t, "ontology_sync", github+"INSERT INTO obj_repo_history VALUES (now(), now(), '{}')")
-	denied(t, "ontology_sync", github+"UPDATE obj_repo SET valid_from = '2000-01-01Z'")
-	denied(t, "ontology_sync", github+"INSERT INTO link_pr_in (from_id, to_id, source_version, observed_at, valid_from) VALUES ('a', 'b', '1', now(), '2000-01-01Z')")
-	denied(t, "ontology_sync", github+"SELECT attach_history()")
-	denied(t, "ontology_api", "DELETE FROM obj_repo_history")
+	pgtest.Denied(t, "ontology_sync", github+"INSERT INTO obj_repo_history VALUES (now(), now(), '{}')")
+	pgtest.Denied(t, "ontology_sync", github+"UPDATE obj_repo SET valid_from = '2000-01-01Z'")
+	pgtest.Denied(t, "ontology_sync", github+"INSERT INTO link_pr_in (from_id, to_id, source_version, observed_at, valid_from) VALUES ('a', 'b', '1', now(), '2000-01-01Z')")
+	pgtest.Denied(t, "ontology_sync", github+"SELECT attach_history()")
+	pgtest.Denied(t, "ontology_api", "DELETE FROM obj_repo_history")
 }
 
 // probe는 역할마다 모든 열에 SELECT, INSERT, UPDATE를, 모든 표에 DELETE, TRUNCATE를 실제로 실행해 통한 것을 찍음.
@@ -290,8 +204,8 @@ SELECT line FROM passed ORDER BY line COLLATE "C";`
 
 func testPrivileges(t *testing.T, set defs.Set) {
 	// 손으로 준 권한은 권한 SQL을 다시 적용하면 없어져야 함.
-	run(t, as(owner, "-c", "GRANT ALL ON obj_repo, obj_repo_history TO ontology_sync_slack; GRANT UPDATE (full_name) ON obj_repo TO PUBLIC"))
-	run(t, as(owner, "-f", "../sql/grants.sql"))
+	pgtest.Run(t, pgtest.As(pgtest.Owner, "-c", "GRANT ALL ON obj_repo, obj_repo_history TO ontology_sync_slack; GRANT UPDATE (full_name) ON obj_repo TO PUBLIC"))
+	pgtest.Run(t, pgtest.As(pgtest.Owner, "-f", "../sql/grants.sql"))
 
 	var want []string
 	allow := func(role, op, table, column string) {
@@ -328,7 +242,7 @@ func testPrivileges(t *testing.T, set defs.Set) {
 					allow(role, "SELECT", table, column)
 				}
 			}
-			if p.Writer == o.Common.Writer {
+			if p.Writer == o.Common.Writer && name+"."+column != "Proposal.status" {
 				allow(writer(p.Writer), "INSERT", table, column)
 			}
 			if column != "id" && !record[name] {
@@ -336,6 +250,11 @@ func testPrivileges(t *testing.T, set defs.Set) {
 			}
 		}
 	}
+	for _, column := range []string{"id", "proposal", "status", "refusal", "actor", "occurred_at"} {
+		allow("ontology_api", "SELECT", "proposal_event", column)
+		allow("ontology_api", "INSERT", "proposal_event", column)
+	}
+	allow("ontology_api", "SELECT", "proposal_event", "recorded_at")
 	recordLinks := map[string]bool{"approval_of": true, "execution_of": true, "outcome_of": true, "proposal_targets": true, "proposed_in": true}
 	for name, l := range set.Links {
 		table := "link_" + name
@@ -356,7 +275,7 @@ func testPrivileges(t *testing.T, set defs.Set) {
 		}
 	}
 	slices.Sort(want)
-	got := strings.Split(strings.TrimSpace(run(t, as("", "-c", probe))), "\n")
+	got := strings.Split(strings.TrimSpace(pgtest.Run(t, pgtest.As("", "-c", probe))), "\n")
 	for _, line := range got {
 		if _, ok := slices.BinarySearch(want, line); !ok {
 			t.Errorf("허용하면 안 되는 권한: %s", line)

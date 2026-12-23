@@ -8,9 +8,11 @@
 |---|---|
 | `migrations/0001_objects.sql` | `migrate-gen`이 만든 객체 표 24개와 링크 표 29개. 손으로 더한 문장 없음 |
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
-| `migrations/0003_grants.sql` | 그때의 `sql/grants.sql` |
+| `migrations/0003_grants.sql`, `0005_grants.sql` | 그때의 `sql/grants.sql` |
+| `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
+| `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
 
 ## 정의를 고칠 때
 
@@ -22,7 +24,7 @@ cp sql/grants.sql migrations/NNNN_grants.sql   # sql/grants.sql이 바뀌었을 
 
 - 배포 도구는 `migrations/`만 적용하고 적용한 파일은 고칠 수 없어 같은 내용을 새 번호로 더함
 - `sql/grants.sql`과 마지막 `*_grants.sql`이 정의와 다르면 `cmd/grants-gen`의 테스트가 실패함
-- 권한 SQL은 이력이 없는 새 표에 이력을 붙인 뒤 `obj_*`, `link_*`의 권한을 모두 거두고 다시 줌
+- 권한 SQL은 이력이 없는 새 표에 이력을 붙인 뒤 `obj_*`, `link_*`, `proposal_event`, 연쇄 표의 권한을 모두 거두고 다시 줌
 - 쓰는 쪽을 바꾸면 옛 쪽의 쓰기는 마이그레이션 직후부터 실패함. 수집기는 새 버전이 뜰 때까지 재시도함
 
 ## 이력
@@ -57,22 +59,99 @@ SELECT (jsonb_populate_record(NULL::obj_repo, state)).* FROM obj_repo_history
 | 객체의 열 | 자기 속성의 `UPDATE`. `id`는 못 고침 |
 | 객체의 행 | `common.writer`만 자기 열로 `INSERT`. `DELETE`는 아무도 못 함(`deleted_at`을 씀) |
 | 링크 | `INSERT`, `props`·`source_version`·`observed_at`의 `UPDATE`, `DELETE`. 링크에는 `deleted_at`이 없어 끊기면 행을 지움 |
-| 액션 기록(`Proposal`, `Approval`, `Execution`, `Outcome`)과 거기서 나가는 링크 | `INSERT`만 |
+| 액션 기록(`Proposal`, `Approval`, `Execution`, `Outcome`)과 거기서 나가는 링크 | `INSERT`만. `Proposal.status`는 `INSERT`도 없음 |
+| `proposal_event` | `ontology_api`의 `INSERT`만. `recorded_at`은 DB가 채움 |
+| `action_log`, `action_log_head`, `action_ref` | 없음. 트리거가 표 소유자 권한으로 씀 |
 
 | 역할 | 읽는 것 |
 |---|---|
-| `ontology_api` | 객체, 링크, 이력 전부. 표지 판단을 API가 함 |
+| `ontology_api` | 객체, 링크, 이력 전부와 `proposal_event`. 표지 판단을 API가 함. 연쇄 표는 못 읽음 |
 | `ontology_derive` | 객체와 링크. 가림 표지(`pii` 등)가 붙은 열은 뺌 |
 | `ontology_sync_<수집기>` | 자기가 쓰는 표 |
 | `ontology_analyst` | 아직 없음. 행 보안(#24)보다 먼저 `SELECT`를 주면 표지가 붙은 객체까지 보임 |
 
 - `action`을 `ontology_api`로 정한 이유: 액션 결과를 쓰는 역할이 따로 없고, 제안과 실행 결과가 모두 온톨로지 API로 들어옴
 
+## 액션 기록의 연쇄
+
+- 이슈: #10. 정한 이유와 테스트 목록은 `tasks/on-action-log.md`
+- 본문(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`)에 행을 더하면 커밋 직전에 제약 트리거가 `action_log`에 한 행을 더함
+- 연쇄의 행에는 무작위 참조 ID, 액션 종류, 솔트를 쓴 해시만 있음. 기록 ID와 솔트는 `action_ref`에 있고 본문과 함께 지움
+
+### 형식
+
+| `action_log`의 열 | 내용 |
+|---|---|
+| `seq` | 1부터 빈 번호 없이 이어짐. 커밋 순서와 같음 |
+| `ref` | 무작위 UUID v4. `erase` 행은 지운 기록의 `ref` |
+| `kind` | `<기록>:<액션 유형 ID>`(`proposal:block_ip`, `proposal_event:block_ip` 등). `Finding`의 판정은 `outcome`, 지웠다는 행은 `erase` |
+| `digest` | `sha256(솔트 32바이트 ‖ 본문)`. `erase`는 0이 32바이트 |
+| `prev_hash` | 앞 행의 `hash`. 첫 행은 0이 32바이트 |
+| `hash` | 아래 |
+
+```text
+hash = sha256("bot-loop/action-log/v1\0" ‖ seq(8바이트, 빅 엔디언) ‖ prev_hash(32) ‖ ref(16) ‖ digest(32) ‖ kind(UTF-8))
+```
+
+- 본문은 행의 `to_jsonb`에서 맨 위 단계의 빈 값, `valid_from`, `Proposal`의 `status`를 뺀 글(`action_body()`). 시간대는 UTC로 고정함
+- 속성을 더해도 옛 행의 해시는 그대로임. 액션 기록 유형의 속성을 지우면 그 값이 있던 기록이 모두 `body_changed`가 되므로 보관 기간 안에는 지우지 않음
+- `TestSum_Golden`의 고정값. `ref`는 `00000000-0000-4000-8000-000000000001`
+
+| 행 | `hash` |
+|---|---|
+| `seq` 1, 첫 행, `digest`는 `sha256("abc")`, `kind`는 `proposal:block_ip` | `82aa5564f15a98a665bb0b6dff82e1891b3123f3787c1aff4ed54ce6e8f17719` |
+| `seq` 2, 앞 행은 위, `digest`는 0, `kind`는 `erase` | `4bd36bf98765ee07f172a3439b83db4ffecbbf4b306967b8251613751bd3851b` |
+
+### 상태
+
+- `obj_proposal.status`는 `pending`으로 시작하고 `proposal_event`를 더할 때 트리거가 바꿈
+
+| `status` | 다음 |
+|---|---|
+| `pending` | 아래 전부. 상태가 그대로인 거부도 이 값과 `refusal`로 남김 |
+| `approved` | `rejected`, `refused`, `expired`, `executed`, `failed` |
+| `refused`, `rejected`, `expired`, `executed`, `failed` | 없음 |
+
+- 늦게 온 사건도 기록하고 연쇄에 넣음. 끝난 상태는 먼저 온 것이 남음
+- 같은 트랜잭션에서는 제안을 사건보다 먼저 더함. 사건이 먼저면 상태가 `pending`에 머물고 검사에서 `status_mismatch`로 드러남
+- 오류가 `INSERT`에서 나지 않고 `COMMIT`에서 날 수 있음. SQLSTATE마다 할 일은 `tasks/on-action-log.md` 「쓰는 쪽의 규칙」
+
+### 지우기
+
+```sql
+SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만 실행함
+```
+
+- 제안을 주면 딸린 사건, 승인, 실행, 판정까지 지움. 다른 기록의 ID를 주면 그 기록만 지움
+- 사건 하나만 지우면 그 제안은 `status_mismatch`로 남음. 사건은 제안째로 지움
+- 지우는 것: 본문, 그 이력, 기록에서 나가는 링크와 그 이력, `action_ref`. 연쇄에는 `erase` 행이 더해짐
+- 액션이 만든 객체의 속성(`IpBlock.reason` 등), 검색 색인, 시점 복구 백업의 복사본은 지우지 못함
+
+### 검사
+
+`go run ./cmd/action-log verify`. 인자와 종료 코드는 `README.md` 「액션 기록의 연쇄 검사」
+
+| 코드 | 뜻 | 검사 |
+|---|---|---|
+| `seq_gap` | 앞 행의 다음 번호가 아님 | 연쇄 |
+| `prev_mismatch` | 번호는 이어지는데 `prev_hash`가 앞 행의 `hash`와 다름 | 연쇄 |
+| `hash_mismatch` | 행의 내용으로 계산한 값과 `hash`가 다름 | 연쇄 |
+| `head_mismatch` | 마지막 행이 `action_log_head`와 다르거나 머리 행이 없음 | 연쇄 |
+| `anchor_mismatch`, `anchor_missing` | `-anchor`로 준 번호의 해시가 다르거나 그 행이 없음 | 연쇄 |
+| `body_changed` | 본문의 해시가 `digest`와 다름 | 본문 |
+| `body_missing` | 본문이나 `action_ref`가 없는데 `erase` 행이 없음 | 본문 |
+| `body_unlogged` | 본문은 있는데 연쇄와 이어지지 않음. 번호는 0 | 본문 |
+| `erased_body_left` | `erase` 행이 있는데 `action_ref`가 남아 있음. 번호는 `erase` 행 | 본문 |
+| `status_mismatch` | `obj_proposal.status`가 사건을 연쇄 순서로 적용한 값과 다름. 번호는 제안의 행 | 본문 |
+
+- `action_ref`만 지우면 `body_missing`과 `body_unlogged`가 함께 나옴
+- DB 소유자가 연쇄 전체를 다시 계산하면 DB 안의 값만으로는 드러나지 않음. 마지막 줄의 머리 값을 DB 밖에 적어 두고 다음 검사에서 `-anchor`로 줌. 매일 적는 일은 #11
+- 링크 표는 연쇄에 없음
+
 ## 뒤 이슈에서 정할 것
 
 | 항목 | 이슈 |
 |---|---|
-| `Proposal.status`처럼 상태가 바뀌는 속성을 채우는 방법. 지금은 액션 기록 표에 `UPDATE`가 없음 | #10 |
 | `BotRun`, `Commit`, 이력 표의 월 파티션과 13개월 정리 | #12 |
 | 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`, `authored`) | #15, #16 |
 | 가명 처리한 사람의 옛 표시 이름과 도구 ID. 트리거가 이전 행을 남기므로 `obj_person_history`에서도 지워야 함 | #17 |
@@ -87,3 +166,5 @@ SELECT (jsonb_populate_record(NULL::obj_repo, state)).* FROM obj_repo_history
 | 쓰는 쪽이 아닌 역할의 쓰기 거부 | `역할별_권한`: 역할마다 모든 표와 열에 문장을 실제로 실행해 통한 것이 정의와 같은지 봄 |
 | 이력 트리거 | `이력`: 모든 표에서 행을 바꾸고 지운 뒤 이력으로 되살린 행이 그때의 행과 같은지 봄 |
 | 이력 위조 거부 | `이력_위조` |
+
+액션 기록의 연쇄는 `actionlog/postgres_test.go`가 같은 방법으로 만든 DB에서 확인함.

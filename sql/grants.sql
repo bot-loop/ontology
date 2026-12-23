@@ -10,11 +10,14 @@ DECLARE
 BEGIN
     FOR target IN
         SELECT oid::regclass FROM pg_class
-         WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^(obj|link)_'
+         WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+           AND (relname ~ '^(obj|link)_' OR relname IN ('proposal_event', 'action_log', 'action_log_head', 'action_ref'))
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, %s', target, service_roles);
     END LOOP;
 END $$;
+
+GRANT SELECT, INSERT (id, proposal, status, refusal, actor, occurred_at) ON proposal_event TO ontology_api;
 
 GRANT SELECT ON obj_alert, obj_alert_history TO ontology_api;
 GRANT SELECT ON obj_alert TO ontology_derive;
@@ -131,7 +134,7 @@ GRANT SELECT,
 
 GRANT SELECT ON obj_proposal, obj_proposal_history TO ontology_api;
 GRANT SELECT ON obj_proposal TO ontology_derive;
-GRANT INSERT ("action_type", "action_type_version", "bound_sha", "deleted_at", "evidence_refs", "expires_at", "id", "markings", "observed_at", "on_behalf_of", "params", "reason", "requested_by", "source_system", "source_version", "status") ON obj_proposal TO ontology_api;
+GRANT INSERT ("action_type", "action_type_version", "bound_sha", "deleted_at", "evidence_refs", "expires_at", "id", "markings", "observed_at", "on_behalf_of", "params", "reason", "requested_by", "source_system", "source_version") ON obj_proposal TO ontology_api;
 
 GRANT SELECT ON obj_pull_request, obj_pull_request_history TO ontology_api;
 GRANT SELECT ON obj_pull_request TO ontology_derive;

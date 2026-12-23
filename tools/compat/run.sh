@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # 이전 버전에서 빼는 테스트. go test -skip의 정규식이고 뺀 이유를 docs/design/compat-ci.md의 표에 적음
-skip='^TestPostgres$/^역할별_권한$'
+skip='^TestPostgres$/^(역할별_권한|이력)$'
 
 base=$(tools/compat/base.sh)
 git log -1 --format='이전 버전: %h %s' "$base"
@@ -32,8 +32,8 @@ done
 pg_isready
 
 echo "== 이전 버전의 마이그레이션 위에 지금 마이그레이션을 다음 배포로 적용"
-# 도구의 버전은 store/postgres_test.go가 정함
-pin() { sed -n "s/^[[:space:]]*$1 *= \"\(.*\)\".*/\1/p" store/postgres_test.go; }
+# 도구의 버전은 internal/pgtest/pgtest.go가 정함
+pin() { sed -n "s/^[[:space:]]*$1 *= \"\(.*\)\".*/\1/p" internal/pgtest/pgtest.go; }
 GOBIN="$work/bin" go install "$(pin botMigrate)"
 roles=$(go mod download -json "$(pin botDeploy)" | sed -n 's/^[[:space:]]*"Dir": "\(.*\)".*/\1/p')
 PASSWORD_ontology=compat PASSWORD_ontology_analyst=compat PASSWORD_ontology_api=compat \
@@ -54,8 +54,9 @@ rm -r "$work/old/migrations"
 cp -R migrations "$work/old/migrations"
 cd "$work/old"
 packages=$(grep -rl --include='*_test.go' '^//go:build integration' . | xargs -n1 dirname | sort -u)
+# store와 actionlog의 테스트가 같은 이름의 DB와 역할을 만들어 하나씩 실행함
 # shellcheck disable=SC2086 # 패키지마다 인자 하나
-go test -count=1 -v -tags integration -skip "$skip" $packages | tee "$work/log"
+go test -p 1 -count=1 -v -tags integration -skip "$skip" $packages | tee "$work/log"
 if grep -e '--- SKIP' "$work/log"; then
   echo "건너뛴 테스트가 있음" >&2
   exit 1

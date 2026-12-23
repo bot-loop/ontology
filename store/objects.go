@@ -21,6 +21,9 @@ const (
 // records는 액션 기록인 객체 유형. 행을 더하기만 하고 고치지 않음(ADR-0003 「감사 기록 보관」).
 var records = []string{"Approval", "Execution", "Outcome", "Proposal"}
 
+// projected는 DB의 트리거가 proposal_event에서 채우는 속성. 어느 역할도 쓰지 않음.
+const projected = "Proposal.status"
+
 // 새 표의 이력을 먼저 붙여야 이력 표의 권한을 줄 수 있음.
 // 권한을 모두 거둔 뒤 다시 주므로 쓰는 쪽이 바뀌거나 손으로 준 권한이 남지 않음.
 const preamble = `-- 정의에서 만든 권한. 고치지 않고 go run ./cmd/grants-gen > sql/grants.sql로 다시 만듦
@@ -35,11 +38,14 @@ DECLARE
 BEGIN
     FOR target IN
         SELECT oid::regclass FROM pg_class
-         WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^(obj|link)_'
+         WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+           AND (relname ~ '^(obj|link)_' OR relname IN ('proposal_event', 'action_log', 'action_log_head', 'action_ref'))
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, %s', target, service_roles);
     END LOOP;
 END $$;
+
+GRANT SELECT, INSERT (id, proposal, status, refusal, actor, occurred_at) ON proposal_event TO ontology_api;
 `
 
 // Grants는 정의 집합의 표와 열 권한 전체를 만듦. 같은 정의에서 늘 같은 글이 나옴.
@@ -62,7 +68,9 @@ func objectGrants(o defs.Object) []string {
 	open := []string{"valid_from"}   // 가림 표지가 없는 열
 	for _, name := range names {
 		p := o.Properties[name]
-		written[roleOf(p.Writer)] = append(written[roleOf(p.Writer)], name)
+		if o.Name+"."+name != projected {
+			written[roleOf(p.Writer)] = append(written[roleOf(p.Writer)], name)
+		}
 		if len(p.Markings) == 0 {
 			open = append(open, name)
 		}
