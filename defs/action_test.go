@@ -876,3 +876,34 @@ func TestActionBots(t *testing.T) {
 		}
 	}
 }
+
+// 병합 키로 채운 actions는 리뷰에서 보이는 자리에 없음. ReadBots도 정의 파일과 같은 검사를 씀.
+func TestActionBotsMergeKeyAndNonUTF8(t *testing.T) {
+	for name, c := range map[string]struct {
+		body string
+		want []string
+	}{
+		"actions를 채움": {"x: &x {actions: [promote_deploy]}\nid: b\n<<: *x\n", []string{"b/bot.yaml#/<<: merge_key"}},
+		"id를 채움":      {"x: &x {id: b}\nactions: []\n<<: *x\n", []string{"b/bot.yaml#/<<: merge_key"}},
+		"태그로 적음":      {"id: b\n? !!merge \"<<\"\n: {actions: [promote_deploy]}\n", []string{"b/bot.yaml#/<<: merge_key"}},
+		"안쪽 매핑": {"id: b\nactions: []\nlimits: {<<: {a: 1}}\nlist: [{<<: {a: 1}}]\n",
+			[]string{"b/bot.yaml#/limits/<<: merge_key", "b/bot.yaml#/list/0/<<: merge_key"}},
+		"UTF-8 아님": {"id: b\nactions: [!!binary /w==]\n", []string{"b/bot.yaml#/actions/0: schema/value"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bots, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile(c.body)})
+			var ps Problems
+			if !errors.As(err, &ps) || bots != nil {
+				t.Fatalf("거부하지 않음: %v, %v", bots, err)
+			}
+			if got := where(ps); !slices.Equal(got, c.want) {
+				t.Errorf("오류 %q, 원함 %q", got, c.want)
+			}
+		})
+	}
+	// 따옴표를 친 "<<"는 보통 키라서 actions를 채우지 못함.
+	bots, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile("id: b\nactions: [block_ip]\n\"<<\": {actions: [promote_deploy]}\n")})
+	if err != nil || !slices.Equal(bots["b"], []string{"block_ip"}) {
+		t.Errorf("%v, %v", bots, err)
+	}
+}

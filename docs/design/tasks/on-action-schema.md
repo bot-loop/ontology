@@ -724,6 +724,7 @@ func CheckBots(actions map[string]Action, bots map[string][]string) Problems
 | 봇 | `<봇 id>/bot.yaml`이 든 폴더 | `proposers.bots`의 봇마다 정의가 있고 `actions`에 이 액션 `id`가 있음 |
 
 - `ReadBots`는 `id`와 `actions`만 읽음. 나머지 필드는 bot-runtime의 검사기가 봄. `id`가 폴더 이름과 다르거나 `actions`가 없으면 오류
+- `bot.yaml`에 병합 키(`<<`)가 있으면 `merge_key` 오류. `actions`가 리뷰에서 보이는 자리 밖에서 채워지는 일을 막음(#62). 정의 파일과 같은 검사(`loader`의 `checkNode`)를 써서 UTF-8이 아닌 `!!binary`도 거부함
 - `bot.yaml`이 하나도 없으면 오류. 경로를 잘못 준 경우를 잡음
 - 반대 방향(봇이 적은 액션이 없는 이름인지)은 bot-runtime이 봄
 
@@ -825,6 +826,7 @@ unblock_ip 03628c0f6ad65820
 | `TestActionProblemsSorted` | 파일 둘의 오류가 모두 나오고 50번 돌려도 순서가 같음 |
 | `TestActionHandlers` | 목록에 없는 `guard` 핸들러만 `unknown_handler`. `publisher`는 나오지 않음. 빈 줄, 중복, 틀린 이름이 든 목록은 오류 |
 | `TestActionBots` | `unknown_bot`, `bot_action_missing`, `bot.yaml` 없음, `id`와 폴더 이름이 다름, `actions` 없음 |
+| `TestActionBotsMergeKeyAndNonUTF8` | 최상위와 안쪽의 병합 키가 모두 `merge_key`. UTF-8이 아닌 `!!binary`는 `schema/value`. 따옴표를 친 `"<<"`는 보통 키 |
 
 `main_test.go`:
 

@@ -35,11 +35,12 @@ func lintDir(t *testing.T, action string) {
 	for name, body := range map[string]string{
 		"types/ip_block.yaml": "api_version: ontology.v1\nkind: object\nname: IpBlock\ndescription: d\nid_prefix: ipblock\n" +
 			"common: {writer: action}\nproperties: {cidr: {type: string, writer: action}}\n",
-		"actions/unblock_ip.yaml": action,
-		"handlers.txt":            "unblock_ip\n",
-		"other.txt":               "block_ip\n",
-		"bots/ops-board/bot.yaml": "id: ops-board\nactions: [unblock_ip]\n",
-		"idle/ops-board/bot.yaml": "id: ops-board\nactions: []\n",
+		"actions/unblock_ip.yaml":  action,
+		"handlers.txt":             "unblock_ip\n",
+		"other.txt":                "block_ip\n",
+		"bots/ops-board/bot.yaml":  "id: ops-board\nactions: [unblock_ip]\n",
+		"idle/ops-board/bot.yaml":  "id: ops-board\nactions: []\n",
+		"merge/ops-board/bot.yaml": "x: &x {actions: [unblock_ip]}\nid: ops-board\n<<: *x\n",
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -87,6 +88,8 @@ func TestLintActionsRejects(t *testing.T) {
 			[]string{"unknown_handler", "bot_action_missing"}},
 		{"없는 핸들러 파일", unblockDefinition, []string{"lint", "actions", "-handlers", "none"}, []string{"none"}},
 		{"없는 봇 폴더", unblockDefinition, []string{"lint", "actions", "-bots", "none"}, []string{"none"}},
+		{"봇 정의의 병합 키", unblockDefinition, []string{"lint", "actions", "-bots", "merge"},
+			[]string{"ops-board/bot.yaml#/<<: merge_key"}},
 		{"빈 핸들러 경로", unblockDefinition, []string{"lint", "actions", "-handlers", ""}, []string{"오류:"}},
 		{"빈 봇 경로", unblockDefinition, []string{"lint", "actions", "-bots", ""}, []string{"오류:"}},
 		{"모르는 인자", unblockDefinition, []string{"lint", "actions", "x"}, []string{"인자를 받지 않습니다"}},
