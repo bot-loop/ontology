@@ -81,7 +81,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 - 객체 유형마다 표 하나: `obj_pull_request(id text primary key, ... 타입 있는 열, source_version, observed_at, deleted_at, markings text[])`
 - 링크 유형마다 표 하나: `link_pr_fixes(from_id, to_id, props jsonb, source_version, observed_at)`, 양 끝 인덱스
-- 이력 표: 객체·링크 표마다 `_history`(유효 시작·끝 시각). 트리거로 추가만 한다. 제안이 만들어진 시각의 객체 상태를 다시 볼 수 있다
+- 이력 표: 객체·링크 표마다 `_history`(유효 시작·끝 시각). 트리거로 추가만 한다. 제안이 만들어진 시각의 객체 상태를 다시 볼 수 있다. 모양과 질의는 `docs/design/object-store.md`에 있다
 - 액션 기록: `proposal`, `proposal_event`, `approval`, `execution`, `outcome`. 상태 바뀜은 `proposal_event` 행 추가로만 한다. API 역할에는 이 표들의 `UPDATE`, `DELETE` 권한을 주지 않는다. 행마다 앞 행 해시를 넣어 연쇄로 만들고 복구 연습 때 확인한다
 - 큰 표(BotRun, Commit, `_history`)는 월 단위 파티션
 - 아웃박스: 객체 변경과 같은 트랜잭션에 `outbox` 행을 넣고 색인기가 읽는다
@@ -90,11 +90,11 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 | 역할 | 권한 |
 |---|---|
-| `ontology_api` | 객체·링크 표 읽기, 액션 기록 표 `INSERT`만 |
-| `ontology_sync_<출처>` | 그 출처가 쓰는 표와 열에만 `INSERT`, `UPDATE`(열 단위 `GRANT`) |
+| `ontology_api` | 객체·링크·이력 표 읽기, 쓰는 쪽이 `action`인 열과 링크 쓰기, 액션 기록 표 `INSERT`만 |
+| `ontology_sync_<출처>` | 그 출처가 쓰는 표와 열에만 `INSERT`, `UPDATE`(열 단위 `GRANT`). 링크는 `DELETE`까지 |
 | `ontology_derive` | 파생 속성 열만 |
-| `ontology_migrator` | DDL. 배포 Job만 사용 |
-| `ontology_analyst` | 읽기 복제본 읽기, RLS 적용 |
+| `ontology_migrator` | DDL. 배포 Job만 사용. 실제 역할은 DB 소유자 `ontology`(bot-deploy `docs/design/roles.md`) |
+| `ontology_analyst` | 읽기 복제본 읽기, RLS 적용. `SELECT`는 RLS 정책(#24)과 함께 준다 |
 | 비상 관리자 | 시간 제한 승인 뒤 발급, 세션 기록 |
 
 ### 마이그레이션

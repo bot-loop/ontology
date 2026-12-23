@@ -1241,8 +1241,9 @@ $ bin/ontology -d <저널> check
   - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
-- 다른 작업(`migrate`)은 Postgres 18에서 `go test -tags integration ./migrate/...`를 실행함.
-  - 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -tags integration ./migrate/... ./store/...`를 실행함.
+  - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
+  - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
   - golangci-lint는 CI에서만 실행됨.
@@ -1278,7 +1279,10 @@ go run . lint actions -handlers <파일> -bots <폴더>
 ```sh
 go run ./cmd/migrate-gen -name add_repo_owner   # migrations/NNNN_add_repo_owner.sql
 go run ./cmd/migrate-gen -check                 # 초안의 문장이 새 파일에 있는지 확인
+go run ./cmd/grants-gen > sql/grants.sql        # 역할별 권한. 바뀌었으면 새 번호의 migrations/NNNN_grants.sql로 복사
 ```
+
+- 이력 표와 권한의 규칙은 `docs/design/object-store.md`에 있음.
 
 #### readme_test.go
 

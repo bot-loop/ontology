@@ -1,0 +1,143 @@
+// Package store는 객체 저장소(Postgres)의 역할별 권한 SQL을 정의에서 만듦.
+// 규칙은 docs/design/object-store.md에 있음.
+package store
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"ontology/defs"
+)
+
+// 역할은 bot-deploy가 만듦. 이름의 원본은 그 저장소의 docs/design/roles.md.
+const (
+	apiRole    = "ontology_api"
+	deriveRole = "ontology_derive"
+	syncPrefix = "ontology_sync_"
+)
+
+// records는 액션 기록인 객체 유형. 행을 더하기만 하고 고치지 않음(ADR-0003 「감사 기록 보관」).
+var records = []string{"Approval", "Execution", "Outcome", "Proposal"}
+
+// 새 표의 이력을 먼저 붙여야 이력 표의 권한을 줄 수 있음.
+// 권한을 모두 거둔 뒤 다시 주므로 쓰는 쪽이 바뀌거나 손으로 준 권한이 남지 않음.
+const preamble = `-- 정의에서 만든 권한. 고치지 않고 go run ./cmd/grants-gen > sql/grants.sql로 다시 만듦
+-- 이 파일이 바뀌면 같은 내용을 새 번호의 migrations/NNNN_grants.sql로 더함
+
+SELECT attach_history();
+
+DO $$
+DECLARE
+    service_roles text := (SELECT string_agg(quote_ident(rolname), ', ') FROM pg_roles WHERE rolname LIKE 'ontology\_%');
+    target regclass;
+BEGIN
+    FOR target IN
+        SELECT oid::regclass FROM pg_class
+         WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^(obj|link)_'
+    LOOP
+        EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, %s', target, service_roles);
+    END LOOP;
+END $$;
+`
+
+// Grants는 정의 집합의 표와 열 권한 전체를 만듦. 같은 정의에서 늘 같은 글이 나옴.
+func Grants(set defs.Set) string {
+	var b strings.Builder
+	b.WriteString(preamble)
+	for _, name := range slices.Sorted(maps.Keys(set.Objects)) {
+		b.WriteString("\n" + strings.Join(objectGrants(set.Objects[name]), "\n") + "\n")
+	}
+	for _, name := range slices.Sorted(maps.Keys(set.Links)) {
+		b.WriteString("\n" + strings.Join(linkGrants(set.Links[name]), "\n") + "\n")
+	}
+	return b.String()
+}
+
+func objectGrants(o defs.Object) []string {
+	table := "obj_" + defs.TableName(o.Name)
+	names := slices.Sorted(maps.Keys(o.Properties))
+	written := map[string][]string{} // 역할이 쓰는 열
+	open := []string{"valid_from"}   // 가림 표지가 없는 열
+	for _, name := range names {
+		p := o.Properties[name]
+		written[roleOf(p.Writer)] = append(written[roleOf(p.Writer)], name)
+		if len(p.Markings) == 0 {
+			open = append(open, name)
+		}
+	}
+	derived := "SELECT"
+	if len(open) <= len(names) {
+		derived += columns(open)
+	}
+	grants := []string{
+		grant(table+", "+table+"_history", apiRole, "SELECT"),
+		grant(table, deriveRole, derived),
+	}
+	for _, role := range slices.Sorted(maps.Keys(written)) {
+		var privileges []string
+		if strings.HasPrefix(role, syncPrefix) {
+			privileges = append(privileges, "SELECT")
+		}
+		if role == roleOf(o.Common.Writer) {
+			privileges = append(privileges, "INSERT"+columns(written[role]))
+		}
+		if !slices.Contains(records, o.Name) {
+			changed := slices.DeleteFunc(written[role], func(name string) bool { return name == "id" })
+			privileges = append(privileges, "UPDATE"+columns(changed))
+		}
+		if len(privileges) > 0 {
+			grants = append(grants, grant(table, role, privileges...))
+		}
+	}
+	return grants
+}
+
+func linkGrants(l defs.Link) []string {
+	table := "link_" + l.Name
+	role := roleOf(l.Writer)
+	var privileges []string
+	if strings.HasPrefix(role, syncPrefix) {
+		privileges = append(privileges, "SELECT")
+	}
+	changed := []string{"props", "source_version", "observed_at"}
+	privileges = append(privileges, "INSERT"+columns(append([]string{"from_id", "to_id"}, changed...)))
+	if !ofRecord(l) {
+		// 링크에는 deleted_at이 없어 끊긴 링크는 행을 지움. 이전 상태는 이력에 남음.
+		privileges = append(privileges, "UPDATE"+columns(changed), "DELETE")
+	}
+	return []string{
+		grant(table+", "+table+"_history", apiRole, "SELECT"),
+		grant(table, deriveRole, "SELECT"),
+		grant(table, role, privileges...),
+	}
+}
+
+// ofRecord는 액션 기록에서 나가는 링크인지 봄. 기록과 함께 생기고 바뀌지 않음.
+func ofRecord(l defs.Link) bool {
+	return slices.ContainsFunc(l.Ends, func(e defs.End) bool {
+		return slices.ContainsFunc(e.From, func(name string) bool { return slices.Contains(records, name) })
+	})
+}
+
+// roleOf는 쓰는 쪽의 DB 역할. 액션이 쓰는 값은 온톨로지 API를 거쳐 들어옴.
+func roleOf(w defs.Writer) string {
+	switch w {
+	case "action":
+		return apiRole
+	case "derived":
+		return deriveRole
+	}
+	return syncPrefix + strings.TrimPrefix(string(w), "source:")
+}
+
+func grant(tables, role string, privileges ...string) string {
+	if len(privileges) == 1 {
+		return fmt.Sprintf("GRANT %s ON %s TO %s;", privileges[0], tables, role)
+	}
+	return fmt.Sprintf("GRANT %s\n    ON %s TO %s;", strings.Join(privileges, ",\n    "), tables, role)
+}
+
+// columns는 이름을 늘 따옴표로 감쌈. limit, user 같은 예약어도 속성 이름이 될 수 있음.
+func columns(names []string) string { return ` ("` + strings.Join(names, `", "`) + `")` }
