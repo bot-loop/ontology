@@ -9,7 +9,7 @@
 | 항목 | 맡는 이슈 |
 |---|---|
 | `_history` 표와 트리거, 열 단위 `GRANT`. `object-store.md`에 있음 | #9 |
-| 월 파티션 | #12 |
+| 월 파티션. `object-store.md`에 있음 | #12 |
 | 한 버전 전 API를 새 스키마에서 돌리는 확인. `compat-ci.md`에 있음 | #13 |
 | 값 옮기기(backfill) | 수집기와 서비스 코드 |
 

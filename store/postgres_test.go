@@ -168,9 +168,12 @@ func testForgery(t *testing.T) {
 	pgtest.Denied(t, "ontology_sync", github+"INSERT INTO link_pr_in (from_id, to_id, source_version, observed_at, valid_from) VALUES ('a', 'b', '1', now(), '2000-01-01Z')")
 	pgtest.Denied(t, "ontology_sync", github+"SELECT attach_history()")
 	pgtest.Denied(t, "ontology_api", "DELETE FROM obj_repo_history")
+	if out := pgtest.Run(t, pgtest.As("", "-c", "SELECT rolname FROM pg_roles WHERE rolname LIKE 'ontology\\_%' AND has_schema_privilege(rolname, 'monthly', 'USAGE')")); out != "" {
+		t.Errorf("파티션에 바로 접근하는 역할 %q", out)
+	}
 }
 
-// probe는 역할마다 모든 열에 SELECT, INSERT, UPDATE를, 모든 표에 DELETE, TRUNCATE를 실제로 실행해 통한 것을 찍음.
+// probe는 역할마다 public의 모든 열에 SELECT, INSERT, UPDATE를, 모든 표에 DELETE, TRUNCATE를 실제로 실행해 통한 것을 찍음.
 const probe = `
 CREATE TEMP TABLE passed (line text);
 DO $$
@@ -183,12 +186,12 @@ BEGIN
                 ('SELECT', 'SELECT %2$I FROM %1$I WHERE false'),
                 ('INSERT', 'INSERT INTO %1$I (%2$I) SELECT NULL WHERE false'),
                 ('UPDATE', 'UPDATE %1$I SET %2$I = NULL WHERE false')) AS ops (op, sql)
-         WHERE rolname LIKE 'ontology\_%' AND relnamespace = 'public'::regnamespace AND relkind = 'r'
+         WHERE rolname LIKE 'ontology\_%' AND relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
            AND attrelid = pg_class.oid AND attnum > 0
         UNION ALL
         SELECT rolname, relname, '*', op, format(sql, relname)
           FROM pg_roles, pg_class, (VALUES ('DELETE', 'DELETE FROM %I WHERE false'), ('TRUNCATE', 'TRUNCATE %I')) AS ops (op, sql)
-         WHERE rolname LIKE 'ontology\_%' AND relnamespace = 'public'::regnamespace AND relkind = 'r'
+         WHERE rolname LIKE 'ontology\_%' AND relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
     LOOP
         BEGIN
             EXECUTE format('SET LOCAL ROLE %I', member);
@@ -235,6 +238,9 @@ func testPrivileges(t *testing.T, set defs.Set) {
 		}
 		for role := range readers {
 			allow(role, "SELECT", table, "valid_from")
+			if name == "BotRun" || name == "Commit" {
+				allow(role, "SELECT", table, "recorded_at")
+			}
 		}
 		for column, p := range o.Properties {
 			for role := range readers {

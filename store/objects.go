@@ -39,7 +39,7 @@ BEGIN
     FOR target IN
         SELECT oid::regclass FROM pg_class
          WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
-           AND (relname ~ '^(obj|link)_' OR relname IN ('proposal_event', 'action_log', 'action_log_head', 'action_ref'))
+           AND (relname ~ '^(obj|link)_' OR relname IN ('proposal_event', 'action_log', 'action_log_head', 'action_ref', 'retention_policy'))
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, %s', target, service_roles);
     END LOOP;
