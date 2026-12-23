@@ -148,7 +148,7 @@ audit:
 | `approver`, `role_at_decision`, `decided_at` | Approval | 클릭 시점에 확인한 역할 |
 | `key_id`, `nonce` | Execution | 승인 문서 서명 키와 1회 값 |
 | `executor_version`, `external_ref`, `readback_ok` | Execution | 실행기 판, 바깥 시스템의 결과 ID(이슈 URL, 커밋 SHA, 리뷰 ID) |
-| `refusal` | Proposal, Execution | 거부 코드(`validation:<id>`, `self_approval`, `sha_mismatch`, `expired` 등) |
+| `refusal` | `proposal_event` 표 | 거부 코드(`validation:<id>`, `self_approval`, `sha_mismatch`, `expired` 등). 상태 바뀜마다 한 행이고 코드 밖의 글은 DB가 거부한다 |
 
 - bot-record span 속성 대응: `bot.proposed_action`(JSON), `bot.approval_status`, `bot.approved_by`, `bot.approval_bound_sha`, `bot.approval_expires_at`은 지금 스키마에 있다. `bot.action_type_version`, `bot.proposal_id`, `bot.refusal`을 더한다(bot-record 스키마 이슈)
 
