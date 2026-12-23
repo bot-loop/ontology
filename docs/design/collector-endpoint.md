@@ -1,7 +1,7 @@
 # ops-board 집계에서 Endpoint 반영
 
 - 이슈: #19. 근거: ADR-0003, `domain-ontology.md`의 `Endpoint`와 `endpoint_of`
-- 코드: `collect/endpoint`, `cmd/collector/endpoint.go`, `migrations/0006_endpoint_window.sql`
+- 코드: `collect/endpoint`, `cmd/collector/endpoint.go`, `migrations/0008_endpoint_window.sql`
 - 파일 형식과 읽는 규칙은 ops-board `docs/design/tasks/ops-board-2.md`, 전달 방법은 같은 저장소 `docs/design/v0.1.md` #24의 계약임
 
 ## 실행

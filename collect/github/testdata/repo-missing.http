@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:31 GMT
+X-Github-Request-Id: DE06:3FC902:1770F34:28AC808:6B2BFD3F
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 3595
+X-Ratelimit-Reset: 1798045583
+X-Ratelimit-Resource: graphql
+
+{"data":{"node":null},"errors":[{"type":"NOT_FOUND","path":["node"],"locations":[{"line":1,"column":16}],"message":"Could not resolve to a node with the global id of 'R_kgDOAAAAAA'."}]}

@@ -4,9 +4,9 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
 
 ## 표기 규칙
 
-- 객체 ID는 `<유형>:<출처 자연 키>` 문자열이다. 예: `pr:github/acme/api#123`, `endpoint:api/GET /orders/{id}`
+- 객체 ID는 `<유형>:<출처 자연 키>` 문자열이다. 예: `pr:R_kgDOWcgrvg#123`, `endpoint:api/GET /orders/{id}`
   - 출처가 주는 불변 키를 쓴다. 이름이 바뀌는 값(저장소 이름, 사람 이름)은 속성으로 둔다
-  - GitHub 저장소는 `node_id`, Slack 사용자는 `U...` ID, Jira 이슈는 숫자 `id`를 키로 쓰고 사람이 읽는 키(`acme/api`, `PROJ-12`)는 속성으로 둔다
+  - GitHub 저장소는 `node_id`, 저장소에 딸린 객체는 그 `node_id`에 번호나 SHA를 붙인 값(`collect-github.md` 「객체」), Slack 사용자는 `U...` ID, Jira 이슈는 숫자 `id`를 키로 쓰고 사람이 읽는 키(`acme/api`, `PROJ-12`)는 속성으로 둔다
 - 속성마다 쓰는 쪽(owner)이 하나다
   - `source`: 수집기가 출처에서 읽어 쓴다. 액션은 이 속성을 직접 바꾸지 못한다
   - `action`: 온톨로지 액션 유형만 쓴다(Proposal, Approval, 담당 지정 등)

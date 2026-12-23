@@ -1,5 +1,4 @@
 // collector는 bot-runtime inbox의 이벤트를 따라 출처의 객체를 다시 읽어 객체 저장소에 씀.
-// collector endpoint는 ops-board가 내보낸 엔드포인트의 시간별 지연을 한 번 반영하고 끝남.
 // 접속 설정은 환경 변수에서 읽음. 이름은 docs/design/collector.md 「설정」에 있음.
 package main
 
@@ -25,6 +24,9 @@ import (
 // sources는 이 이미지에 든 수집기를 만드는 함수. 수집기마다 파일 하나(github.go 등)를 두고 그 init에서 더함.
 var sources = map[string]func(context.Context) (core.Source, error){}
 
+// commands는 한 번 실행하고 끝나는 하위 명령. 파일마다 init에서 더하고 종료 코드를 돌려줌.
+var commands = map[string]func(ctx context.Context, args []string, stderr io.Writer) int{}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -32,15 +34,14 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) int {
-	do := collect
-	switch {
-	case slices.Equal(args, []string{"endpoint"}):
-		do = syncEndpoints
-	case len(args) > 0:
+	if len(args) > 0 {
+		if command := commands[args[0]]; command != nil {
+			return command(ctx, args[1:], stderr)
+		}
 		_, _ = fmt.Fprintf(stderr, "모르는 인자 %q\n", args)
 		return 2
 	}
-	if err := do(ctx, stderr); err != nil {
+	if err := collect(ctx, stderr); err != nil {
 		_, _ = fmt.Fprintln(stderr, "수집기를 멈춤:", err)
 		return 1
 	}

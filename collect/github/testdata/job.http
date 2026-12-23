@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:31 GMT
+X-Github-Request-Id: DE06:3FC902:1770F00:28AC79B:6B2BFD3F
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4986
+X-Ratelimit-Reset: 1798048375
+X-Ratelimit-Resource: core
+
+{"id":158728856601,"run_id":51374813587,"run_attempt":1,"node_id":"CR_kwDOWczNvM8AAAAk9PokGQ","name":"cnpg-failover","status":"completed","conclusion":"failure"}

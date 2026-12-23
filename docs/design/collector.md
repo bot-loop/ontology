@@ -71,7 +71,8 @@
 - `Fetch`는 그 수집기가 쓰는 속성을 모두 채움. 빠뜨린 속성은 옛 값이 남음
 - 출처의 인증이 실패하면 `ErrGone`이 아닌 오류를 돌려줌. 모든 객체가 지워진 것으로 적힘
 - `Markings`가 nil이면 쓰기가 거부됨. 표지가 없는 객체는 빈 목록을 줌
-- 이벤트가 없는 출처와 재대조는 `Store.Sync`나 `Store.Write`를 직접 부름. 예: `collector endpoint`(`collector-endpoint.md`)
+- 이벤트가 없는 출처와 재대조는 `Store.Sync`나 `Store.Write`를 직접 부름. 한 번 실행하고 끝나는 명령은 `cmd/collector/<이름>.go`의 `init`에서 `commands`에 더함. 예: `collector-endpoint.md`, `collector-idp.md`
+- 여러 객체를 함께 커밋하려면 `NewStore`에 트랜잭션을 줌
 - 객체를 쓰지 않고 링크만 쓰는 수집기(`doc_extract`)는 이 골격으로 쓰지 못함. 순서를 비교할 자기 객체가 없음
 
 ## 설정
@@ -81,6 +82,7 @@
 | `ONTOLOGY_DATABASE_URL` | `ontology_sync`로 접속하는 주소 |
 | `INBOX_DATABASE_URL` | bot-runtime DB의 주소. 복제본이 아닌 주 서버 |
 | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TLS_*` | Temporal SDK의 환경 설정. 네임스페이스는 `ontology` |
+| `GITHUB_APP_*` | `collect-github.md` 「GitHub App」 |
 
 - 비밀번호는 주소에 적지 않고 `passfile=<파일>`로 줌
 - inbox DB의 역할에는 `inbox`와 `inbox_cursor`의 `SELECT`, `inbox_cursor`의 `UPDATE (last_id)`만 필요함
