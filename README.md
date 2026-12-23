@@ -4,8 +4,8 @@ software-factory가 남긴 저널을 객체와 링크로 읽는 도구임. 읽�
 
 | 온톨로지의 말 | 여기서 뜻하는 것 | 지금 상태 |
 |---|---|---|
-| 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step), 점검(check), 문맥 페이지(context) | 있음 |
-| 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 문맥 페이지 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
+| 객체 | 저널 표의 행을 key로 묶은 것: 일감(task), 실행(run), 단계(step), 점검(check), 문맥 페이지(context), 그림자 병합 판정(shadow_merge) | 있음 |
+| 링크 | 한 객체의 열 값이 다른 객체의 key인 것: 실행 → 일감, 단계 → 실행, 문맥 페이지 → 실행, 그림자 병합 판정 → 실행, 점검 → 그 점검으로 만든 일감 | 있음 |
 | 액션 | 조건에 맞는 객체마다 낼 정해진 명령 | 제안만(`act`). 실행은 사람이 함 |
 
 - 무엇이 객체이고 링크인지는 `schema.yaml`에 적음(코드에는 적지 않음).
@@ -66,7 +66,7 @@ bin/ontology -C ~/projects -sum count run merged_head settled=merged  # 병합�
 bin/ontology -C ~/projects -sum -stat cost_micros count step name   # 단계 이름별 비용(미국 달러 × 1,000,000)
 bin/ontology -C ~/projects -sum -stat cost_micros count run settled_at:month settled=merged  # 달마다 병합된 실행의 비용
 bin/ontology -d <저널> show task T-2                 # 일감 하나와 그 일감의 실행들
-bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들, 그 문맥 페이지들
+bin/ontology -d <저널> show run 2                    # 실행 하나, 그 일감, 그 단계들, 그 문맥 페이지들, 그 그림자 병합 판정
 bin/ontology -d <저널> count context page            # 페이지별로 구현 지시의 문맥에 들어갔거나 상한 때문에 빠진 수
 bin/ontology -C ~/projects -sum count context page dropped=0 'started_at>=90d'  # 지난 90일에 문맥에 들어간 페이지별 실행 수
 ```
@@ -736,6 +736,23 @@ agent	12	0	650000	900000	5600000
   - 새 software-factory로 `poll`이나 `stats`를 한 번 돌리면 열이 생김.
 - 비용이 0인 단계(에이전트를 부르지 않는 단계, 열을 더하기 전의 행)도 `count`와 중앙값에 듦.
   - 에이전트 단계만 보려면 `name=agent`로 거름.
+
+### 그림자 병합 판정
+
+software-factory의 `shadow_merge: true` 설정이 저널 표 `shadow_merges`에 적는 「자동 병합했다면」 판정을 `shadow_merge` 객체로 읽음.
+
+- key는 `run_id`이고 실행과 링크로 이어짐. 속성은 `risk`, `would_merge`, `reason`, `created_at`임.
+- 판정만 적은 것이고 실제 병합은 하지 않음. 설정을 켜지 않은 실행과 재작업 실행에는 행이 없음.
+
+```sh
+bin/ontology -d <저널> list shadow_merge would_merge=1                  # 병합했을 것이라고 본 판정
+bin/ontology -d <저널> count shadow_merge risk,would_merge run.settled=merged  # 병합된 실행의 등급별 판정
+```
+
+- `shadow_merges` 표가 없는 저널(software-factory가 표를 더하기 전에 만든 것)은 빈 판정으로 읽지 않고 오류로 끝냄.
+  - `check`, `shadow_merge`의 조회, `show run`이 `no such table: shadow_merges`로 끝남.
+  - 실행, 단계 등 다른 객체의 `list`와 `count`는 그대로 됨.
+  - 새 software-factory로 `poll`이나 `stats`를 한 번 돌리면 표가 생김.
 
 ### 문맥 페이지
 
