@@ -91,7 +91,8 @@ func Deploy(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(Password), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	up := exec.Command(filepath.Join(bin, "migrate"), "up", "-dir", "../migrations")
+	root := filepath.Dir(strings.TrimSpace(Run(t, exec.Command("go", "env", "GOMOD"))))
+	up := exec.Command(filepath.Join(bin, "migrate"), "up", "-dir", filepath.Join(root, "migrations"))
 	up.Env = append(os.Environ(), "MIGRATE_SERVICE=ontology", "MIGRATE_RELEASE=test", "MIGRATE_PASSWORD_FILE="+secret,
 		"PGDATABASE="+Database, "PGUSER="+Owner)
 	Run(t, up)
