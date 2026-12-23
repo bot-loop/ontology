@@ -10,6 +10,7 @@
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
 | `migrations/0003_grants.sql`, `0005_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
+| `migrations/0006_bot_run_span.sql` | 받은 봇 실행 span의 표와 권한. `collect-botrun.md` |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |

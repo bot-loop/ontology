@@ -1,4 +1,5 @@
 // collector는 bot-runtime inbox의 이벤트를 따라 출처의 객체를 다시 읽어 객체 저장소에 씀.
+// collector botrun은 OTel Collector가 보내는 봇 실행의 span을 받아 씀.
 // 접속 설정은 환경 변수에서 읽음. 이름은 docs/design/collector.md 「설정」에 있음.
 package main
 
@@ -31,11 +32,15 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) int {
-	if len(args) > 0 {
+	do := collect
+	switch {
+	case slices.Equal(args, []string{"botrun"}):
+		do = receiveRuns
+	case len(args) > 0:
 		_, _ = fmt.Fprintf(stderr, "모르는 인자 %q\n", args)
 		return 2
 	}
-	if err := collect(ctx, stderr); err != nil {
+	if err := do(ctx, stderr); err != nil {
 		_, _ = fmt.Fprintln(stderr, "수집기를 멈춤:", err)
 		return 1
 	}
