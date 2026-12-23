@@ -81,6 +81,7 @@
 | `ONTOLOGY_DATABASE_URL` | `ontology_sync`로 접속하는 주소 |
 | `INBOX_DATABASE_URL` | bot-runtime DB의 주소. 복제본이 아닌 주 서버 |
 | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TLS_*` | Temporal SDK의 환경 설정. 네임스페이스는 `ontology` |
+| `GITHUB_APP_*` | `collect-github.md` 「GitHub App」 |
 
 - 비밀번호는 주소에 적지 않고 `passfile=<파일>`로 줌
 - inbox DB의 역할에는 `inbox`와 `inbox_cursor`의 `SELECT`, `inbox_cursor`의 `UPDATE (last_id)`만 필요함

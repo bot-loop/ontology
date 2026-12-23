@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:34 GMT
+X-Github-Request-Id: DE06:3FC902:1771069:28ACA20:6B2BFD42
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4985
+X-Ratelimit-Reset: 1798048375
+X-Ratelimit-Resource: core
+
+[{"number":76,"node_id":"PR_kwDOWcgrvs8AAAABZgPx-A","state":"open","head":{"sha":"2a679fea324df508838972b783b18cdb8e22e824"}}]
