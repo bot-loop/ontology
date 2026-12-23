@@ -116,7 +116,7 @@ properties:
 | `markings` | `string` | `true` | 불가. 표지가 없으면 빈 목록 |
 
 - 여섯 모두 `writer`는 그 유형의 `common.writer` 값임
-- `source_version`은 출처마다 모양이 달라 문자열로 둠. 크기 비교 방법은 수집기(이슈 #14)가 정함
+- `source_version`은 출처마다 모양이 달라 문자열로 둠. 크기 비교 방법은 `docs/design/collector.md` 「쓰기 규칙」에 있음
 
 ### 링크 유형
 
