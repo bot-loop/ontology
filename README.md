@@ -1247,6 +1247,7 @@ $ bin/ontology -d <저널> check
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
   - `collect/core`: 수집기의 쓰기 규칙과 inbox 읽기를 확인함. bot-runtime의 마이그레이션과 Temporal CLI를 내려받아 이벤트가 객체가 되기까지를 실제 서버로 실행함.
+  - `collect/endpoint`: ops-board의 골든 파일과 고정 입력으로 `Endpoint`의 객체와 파생 속성을 확인함.
   - `collect/idp`: 그룹 파일에 맞추기, 인원 감소의 거부, 퇴사자의 가명 처리 뒤에도 액션 기록이 이어지는지를 확인함.
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
   - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함.
@@ -1287,11 +1288,13 @@ go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
 #### 수집기
 
 ```sh
-go run ./cmd/collector
+go run ./cmd/collector            # inbox를 따라 계속 실행
+go run ./cmd/collector endpoint   # ops-board가 내보낸 시간별 지연을 한 번 반영
 ```
 
 - bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
-- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음. 다른 출처는 #16, #18~#20에서 더함.
+- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음. 다른 출처는 #16, #18, #20에서 더함.
+- `endpoint`는 `Endpoint` 객체와 `p50_ms_by_hour`, `slow_hours_14d` 같은 파생 속성을 씀. 환경 변수, 종료 코드마다 할 일은 `docs/design/collector-endpoint.md`에 있음.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
 
 ```sh
