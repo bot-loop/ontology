@@ -138,7 +138,8 @@ func (f *fake) set(key string, snap core.Snapshot) {
 }
 
 func testResolved(t *testing.T, store *core.Store, db *pgxpool.Pool) {
-	alert := Alert{Fingerprint: "a", FiredAt: time.Now().Add(-time.Hour), Rule: "slo-burn", Service: "api", Markings: []string{"security"}}
+	fired := time.Now().Add(-time.Hour).Truncate(time.Microsecond).Add(789) // DB의 시각 열이 자르는 자리까지 있음
+	alert := Alert{Fingerprint: "a", FiredAt: fired, Rule: "slo-burn", Service: "api", Markings: []string{"security"}}
 	tool := &fake{state: map[string]core.Snapshot{alert.Key(): alert.Snapshot()}}
 	source := Alerts(tool, db)
 	sync := func(key string, want core.Result) {

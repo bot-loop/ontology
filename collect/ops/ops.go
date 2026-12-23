@@ -121,15 +121,20 @@ func (a Alert) Snapshot() core.Snapshot {
 // 울리는 동안 한 번도 읽지 못한 알림은 규칙 이름도 알 수 없어 만들지 않음.
 func resolvedAlert(ctx context.Context, db *pgxpool.Pool, ref core.Ref) (core.Snapshot, error) {
 	snap := core.Snapshot{System: "alertmanager"}
+	var version string // 나노초까지 있음. fired_at은 DB에서 마이크로초로 잘려 저장된 버전보다 작을 수 있음
 	var at time.Time
 	err := asSource(ctx, db, "alert", func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "SELECT fired_at, markings, coalesce(resolved_at, clock_timestamp()) FROM obj_alert WHERE id = $1 AND deleted_at IS NULL", ref.ID).
-			Scan(&snap.Version, &snap.Markings, &at)
+		return tx.QueryRow(ctx, "SELECT source_version, markings, coalesce(resolved_at, clock_timestamp()) FROM obj_alert WHERE id = $1 AND deleted_at IS NULL", ref.ID).
+			Scan(&version, &snap.Markings, &at)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return core.Snapshot{}, core.ErrGone
 	}
+	if err != nil {
+		return core.Snapshot{}, err
+	}
 	snap.Properties = map[string]any{"resolved_at": at}
+	snap.Version, err = time.Parse(time.RFC3339Nano, version)
 	return snap, err
 }
 
