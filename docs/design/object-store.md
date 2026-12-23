@@ -10,6 +10,7 @@
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
 | `migrations/0003_grants.sql`, `0005_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
+| `migrations/0006_endpoint_window.sql` | `Endpoint`의 파생 속성을 계산하는 시간 창의 표와 그 권한. `collector-endpoint.md` |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
@@ -68,7 +69,7 @@ SELECT (jsonb_populate_record(NULL::obj_repo, state)).* FROM obj_repo_history
 |---|---|
 | `ontology_api` | 객체, 링크, 이력 전부와 `proposal_event`. 표지 판단을 API가 함. 연쇄 표는 못 읽음 |
 | `ontology_derive` | 객체와 링크. 가림 표지(`pii` 등)가 붙은 열은 뺌 |
-| `ontology_sync_<수집기>` | 자기가 쓰는 표 |
+| `ontology_sync_<수집기>` | 자기가 쓰는 표. `ontology_sync_ops_board`는 `endpoint_window`, `endpoint_hour`도 읽고 씀 |
 | `ontology_analyst` | 아직 없음. 행 보안(#24)보다 먼저 `SELECT`를 주면 표지가 붙은 객체까지 보임 |
 
 - `action`을 `ontology_api`로 정한 이유: 액션 결과를 쓰는 역할이 따로 없고, 제안과 실행 결과가 모두 온톨로지 API로 들어옴

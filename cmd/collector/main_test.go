@@ -19,6 +19,7 @@ func TestRun_RejectsBadSetup(t *testing.T) {
 		code          int
 	}{
 		"모르는 인자":   {[]string{"github"}, nil, unreachable, "모르는 인자", 2},
+		"내보내기 폴더":  {[]string{"endpoint"}, nil, unreachable, "ENDPOINT_EXPORT_DIR가 비어 있음", 1},
 		"수집기 설정":   {nil, broken, unreachable, "수집기 github: 토큰이 없음", 1},
 		"주소 없음":    {nil, nil, "", "ONTOLOGY_DATABASE_URL가 비어 있음", 1},
 		"닿지 않는 DB": {nil, nil, unreachable, "ONTOLOGY_DATABASE_URL", 1},
@@ -26,6 +27,7 @@ func TestRun_RejectsBadSetup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("ONTOLOGY_DATABASE_URL", c.objects)
 			t.Setenv("INBOX_DATABASE_URL", "")
+			t.Setenv("ENDPOINT_EXPORT_DIR", "")
 			before := sources
 			t.Cleanup(func() { sources = before })
 			sources = map[string]func(context.Context) (core.Source, error){}
