@@ -8,9 +8,11 @@
 |---|---|
 | `migrations/0001_objects.sql` | `migrate-gen`이 만든 객체 표 24개와 링크 표 29개. 손으로 더한 문장 없음 |
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
-| `migrations/0003_grants.sql`, `0005_grants.sql`, `0007_grants.sql` | 그때의 `sql/grants.sql` |
+| `migrations/0003_grants.sql`, `0005_grants.sql`, `0009_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
-| `migrations/0006_partitions.sql` | 월 파티션, 보관 기간 설정, 정리 함수. 아래 「월 파티션과 보관 기간」. `keep_history()`와 `attach_history()`도 새로 정의함 |
+| `migrations/0006_person_lookup.sql` | GitHub 로그인으로 `Person`의 ID만 찾는 함수. `ontology_sync_github`만 실행함 |
+| `migrations/0007_pseudonymize_person.sql` | 퇴사자의 이름과 도구 ID를 행과 이력에서 지우는 함수. `collector-idp.md` |
+| `migrations/0008_partitions.sql` | 월 파티션, 보관 기간 설정, 정리 함수. 아래 「월 파티션과 보관 기간」. `keep_history()`와 `attach_history()`도 새로 정의함 |
 | `sql/grants.sql` | 지금 정의의 권한 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |
@@ -39,6 +41,7 @@ cp sql/grants.sql migrations/NNNN_grants.sql   # sql/grants.sql이 바뀌었을 
 - `jsonb`로 둔 이유: 속성을 더하거나 지울 때 이력 표를 고치지 않아도 되고 지운 속성의 옛 값이 남음. 열 형식은 지금 표의 형식으로 되살림
 - 트리거 함수는 표 소유자 권한으로 돌고, 이력 표에 쓸 수 있는 역할은 없음
 - 정의에서 지운 유형의 이력 표는 남음
+- 이력의 행을 고치는 것은 `pseudonymize_person()`뿐. 구간은 두고 이름과 도구 ID만 비움
 
 `$2` 시각의 객체 하나를 읽는 질의
 
@@ -193,6 +196,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 - 트리거는 ID마다 권고 잠금 하나를 커밋까지 쥠. 잠금 표가 차지 않게 한 트랜잭션에 1,000개까지만 넣음
 - `REPEATABLE READ`에서는 먼저 커밋된 같은 ID가 보이지 않을 수 있어 `READ COMMITTED`로 씀
 - `recorded_at`은 DB가 채우고 어느 역할도 쓰지 못함
+- `0008_partitions.sql`을 적용한 뒤 새 수집기가 뜰 때까지, 그리고 이전 이미지로 롤백한 뒤에는 `ON CONFLICT (id)`를 쓰는 이전 수집기의 `Commit` 쓰기가 `42P10`으로 실패함. 수집기가 재시도하고 커서를 그 앞에 두므로 이벤트는 남고 새 버전이 뜨면 씀
 
 ## 뒤 이슈에서 정할 것
 
@@ -200,9 +204,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 |---|---|
 | 13개월이 지난 액션 기록의 `erase_action`과 연쇄 앞부분의 정리. 5년 보관은 `worm-export.md`의 덤프가 맡음. 본문까지 5년이 필요한지 #2에서 정한 뒤에 함 | #12 |
 | 지운 `BotRun`과 `Commit`을 가리키는 링크. 링크 표에는 끝난 시각이 없어 월 파티션으로 지울 수 없음 | #15, #18 |
-| 퇴사한 `Person`의 행. `deleted_at`을 채우면 90일 뒤 행이 지워지므로 `person:<id>` 키를 남기려면 채우지 않음 | #17 |
-| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`, `authored`) | #15, #16 |
-| 가명 처리한 사람의 옛 표시 이름과 도구 ID. 트리거가 이전 행을 남기므로 `obj_person_history`에서도 지워야 함 | #17 |
+| 수집기가 자기 표가 아닌 `Person`의 도구 ID를 읽을 권한(`assigned_to`). `authored`는 `person_by_github_login` 함수로 정함 | #16 |
 | 행 보안과 `ontology_analyst`의 `SELECT` | #24 |
 
 ## 확인
