@@ -69,32 +69,23 @@ func (s *Store) Write(ctx context.Context, source string, ref Ref, observed time
 	for _, name := range slices.Sorted(maps.Keys(snap.Properties)) {
 		names, args = append(names, name), append(args, snap.Properties[name])
 	}
-	table := objectTable(ref)
 	columns, values, sets := make([]string, len(names)), make([]string, len(names)), []string{}
 	for i, name := range names {
 		columns[i], values[i] = quote(name), fmt.Sprintf("$%d", i+1)
 		if name != "id" && name != "observed_at" {
-			sets = append(sets, columns[i]+" = "+values[i])
+			sets = append(sets, columns[i]+" = excluded."+columns[i])
 		}
 	}
-	// 월 파티션 표는 id만으로 고유 제약을 둘 수 없어 ON CONFLICT (id)를 쓰지 못함
-	update := fmt.Sprintf(`UPDATE %s AS t SET %s, deleted_at = NULL, observed_at = greatest(t.observed_at, $4)
-		WHERE t.id = $1
-		  AND (t.source_version COLLATE "C" < $3 OR t.source_version = $3 AND t.observed_at < $4)
-		  AND (t.deleted_at IS NULL OR t.deleted_at < $4)
-		RETURNING old.valid_from <> new.valid_from`, table, strings.Join(sets, ", "))
-	insert := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s WHERE NOT EXISTS (SELECT FROM %s WHERE id = $1) RETURNING true`,
-		table, strings.Join(columns, ", "), strings.Join(values, ", "), table)
+	upsert := fmt.Sprintf(`INSERT INTO %s AS t (%s) VALUES (%s)
+		ON CONFLICT (id) DO UPDATE SET %s, deleted_at = NULL, observed_at = greatest(t.observed_at, excluded.observed_at)
+		WHERE (t.source_version COLLATE "C" < excluded.source_version
+		       OR t.source_version = excluded.source_version AND t.observed_at < excluded.observed_at)
+		  AND (t.deleted_at IS NULL OR t.deleted_at < excluded.observed_at)
+		RETURNING old.valid_from IS DISTINCT FROM new.valid_from`,
+		objectTable(ref), strings.Join(columns, ", "), strings.Join(values, ", "), strings.Join(sets, ", "))
 
 	return s.write(ctx, source, func(tx pgx.Tx) (Result, error) {
-		// 같은 객체의 쓰기를 하나씩 실행함. 두 쓰기가 모두 행이 없다고 보고 넣거나 새 상태를 버리지 않음
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ref.ID); err != nil {
-			return "", err
-		}
-		result, err := one(tx.QueryRow(ctx, update, args...))
-		if err == nil && result == Skipped {
-			result, err = one(tx.QueryRow(ctx, insert, args...))
-		}
+		result, err := one(tx.QueryRow(ctx, upsert, args...))
 		if err != nil || result == Skipped {
 			return result, err
 		}
