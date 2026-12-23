@@ -1242,11 +1242,12 @@ $ bin/ontology -d <저널> check
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
 - 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./worm/...`를 실행함.
-  - `-p 1`: `store`, `actionlog`, `collect/core`, `collect/endpoint`, `collect/idp`, `worm`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
+  - `-p 1`: `store`, `actionlog`, `collect/core`, `collect/botrun`, `collect/endpoint`, `collect/idp`, `worm`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
   - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
   - `collect/core`: 수집기의 쓰기 규칙과 inbox 읽기를 확인함. bot-runtime의 마이그레이션과 Temporal CLI를 내려받아 이벤트가 객체가 되기까지를 실제 서버로 실행함.
+  - `collect/botrun`: 나뉘거나 겹쳐서 온 span이 `BotRun` 하나로 합쳐지는지 확인함.
   - `collect/endpoint`: ops-board의 골든 파일과 고정 입력으로 `Endpoint`의 객체와 파생 속성을 확인함.
   - `collect/idp`: 그룹 파일에 맞추기, 인원 감소의 거부, 퇴사자의 가명 처리 뒤에도 액션 기록이 이어지는지를 확인함.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
@@ -1292,10 +1293,17 @@ go run ./cmd/collector endpoint          # ops-board가 내보낸 시간별 지�
 ```
 
 - bot-runtime inbox의 이벤트가 가리키는 객체를 출처 API에서 다시 읽어 객체 저장소에 씀. 이벤트 본문의 값은 쓰지 않음.
-- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음. 다른 출처는 #18, #20에서 더함.
+- GitHub의 저장소, PR, 커밋, 체크를 읽음(`docs/design/collect-github.md`). 읽기 전용 GitHub App의 설정이 없으면 시작하지 않음. 다른 출처는 #20에서 더함.
 - GitHub과 Jira의 이슈를 읽음. 둘 다 설정하지 않으면 시작하지 않음. 설정과 `reconcile-issue`의 동작은 `docs/design/collect-issue.md`에 있음.
 - `endpoint`는 `Endpoint` 객체와 `p50_ms_by_hour`, `slow_hours_14d` 같은 파생 속성을 씀. 환경 변수, 종료 코드마다 할 일은 `docs/design/collector-endpoint.md`에 있음.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
+
+```sh
+go run ./cmd/collector botrun
+```
+
+- OTel Collector가 보내는 bot-record span을 OTLP/HTTP로 받아 trace마다 `BotRun` 하나를 씀. 재시도는 한 객체로 합침.
+- 받을 주소는 `OTLP_LISTEN_ADDRESS`, 합치는 규칙과 응답은 `docs/design/collect-botrun.md`에 있음.
 
 ```sh
 IDP_GROUP_FILE=<파일> go run ./cmd/collector idp
