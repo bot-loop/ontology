@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 23 Dec 2026 16:56:31 GMT
+X-Github-Request-Id: DE06:3FC902:1770EC9:28AC73F:6B2BFD3E
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 3596
+X-Ratelimit-Reset: 1798045583
+X-Ratelimit-Resource: graphql
+
+{"data":{"node":{"databaseId":158728856601,"name":"cnpg-failover","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-23T16:08:12Z","completedAt":"2026-12-23T16:17:37Z","repository":{"id":"R_kgDOWczNvA","nameWithOwner":"bot-loop/bot-deploy","visibility":"PUBLIC"},"checkSuite":{"createdAt":"2026-12-23T15:55:26Z","commit":{"oid":"bab541c593b48a578b8c8c917784ae574c86e53f"},"workflowRun":{"runAttempt":2,"file":{"path":".github/workflows/ci.yml"}}}}}}
