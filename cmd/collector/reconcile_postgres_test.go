@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -18,10 +19,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/testsuite"
+
+	"ontology/collect/core"
 	"ontology/collect/reconcile"
+	"ontology/collect/resync"
 	"ontology/internal/pgtest"
 )
+
+// database는 그 역할로 접속하는 주소.
+func database(user string) string {
+	return (&url.URL{Scheme: "postgres", User: url.UserPassword(user, pgtest.Password), Path: pgtest.Database,
+		Host: net.JoinHostPort(os.Getenv("PGHOST"), os.Getenv("PGPORT"))}).String()
+}
 
 // 설정한 출처마다 재대조가 하나씩 생기고 그 출처의 유형을 맞춤.
 func TestReconcileJobs(t *testing.T) {
@@ -37,10 +50,6 @@ func TestReconcileJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 		return path
-	}
-	database := func(user string) string {
-		return (&url.URL{Scheme: "postgres", User: url.UserPassword(user, pgtest.Password), Path: pgtest.Database,
-			Host: net.JoinHostPort(os.Getenv("PGHOST"), os.Getenv("PGPORT"))}).String()
 	}
 	tools := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reply := map[string]string{
@@ -93,9 +102,64 @@ func TestReconcileJobs(t *testing.T) {
 			t.Errorf("%s: %+v, %v, 기대값 %+v", job.ID(), got, err, want)
 		}
 	}
+	for _, typ := range resync.Types() { // resync가 부르는 재대조
+		if !slices.Contains(ids, strings.TrimPrefix(resync.JobID(typ), "reconcile-")) {
+			t.Errorf("%s가 재대조에 없음", resync.JobID(typ))
+		}
+	}
 	slices.Sort(ids)
 	if want := []string{"alert-Alert", "deploy-Deploy", "gateway:edge-1-IpBlock", "github-CheckRun", "github-Commit", "github-PullRequest", "github-Repo",
 		"incident-Incident", "issue-Issue"}; !slices.Equal(ids, want) {
 		t.Errorf("재대조 %q, 기대값 %q", ids, want)
+	}
+}
+
+type noEvents struct{}
+
+func (noEvents) Name() string                        { return "github" }
+func (noEvents) Refs(core.Event) ([]core.Ref, error) { return nil, nil }
+func (noEvents) Fetch(context.Context, core.Ref) (core.Snapshot, error) {
+	return core.Snapshot{}, core.ErrGone
+}
+
+// 인자 없이 띄운 수집기가 resync도 받음. inbox가 없는 DB라 시작 시각을 거부하는 데까지만 봄.
+func TestCollect_ServesResync(t *testing.T) {
+	pgtest.Deploy(t)
+	server, err := testsuite.StartDevServer(t.Context(), testsuite.DevServerOptions{
+		CachedDownload: testsuite.CachedDownload{Version: "v1.11.0"}, ClientOptions: &client.Options{}, LogLevel: "error", // collect/core의 테스트와 같은 판
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := server.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	pgtest.Run(t, pgtest.As("", "-c", "CREATE TABLE inbox (id bigint, received_at timestamptz); GRANT SELECT ON inbox TO ontology_sync"))
+	for name, value := range map[string]string{"ONTOLOGY_DATABASE_URL": database("ontology_sync"), "INBOX_DATABASE_URL": database("ontology_sync"),
+		"TEMPORAL_ADDRESS": server.FrontendHostPort(), "TEMPORAL_CONFIG_FILE": filepath.Join(t.TempDir(), "none")} {
+		t.Setenv(name, value)
+	}
+	before := sources
+	sources = map[string]func(context.Context) (core.Source, error){"github": func(context.Context) (core.Source, error) { return noEvents{}, nil }}
+	t.Cleanup(func() { sources = before })
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- collect(ctx, io.Discard) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	run, err := resync.Start(t.Context(), server.Client(), resync.Request{Type: "Repo", Since: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, stop := context.WithTimeout(t.Context(), time.Minute)
+	defer stop()
+	if err := run.Get(waiting, nil); err == nil || !strings.Contains(err.Error(), "지금보다 뒤임") {
+		t.Errorf("수집기의 답 %v", err)
 	}
 }
