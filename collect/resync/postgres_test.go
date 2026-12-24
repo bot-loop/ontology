@@ -333,7 +333,9 @@ func testCommand(t *testing.T, w *world) {
 	build.Dir = "../.."
 	pgtest.Run(t, build)
 	command := func(args ...string) (string, error) {
-		cmd := exec.Command(binary, append([]string{"resync"}, args...)...)
+		ctx, stop := context.WithTimeout(t.Context(), time.Minute) // 겹친 실행을 거부하지 못하면 앞의 실행을 끝없이 기다림
+		defer stop()
+		cmd := exec.CommandContext(ctx, binary, append([]string{"resync"}, args...)...)
 		cmd.Env = append(os.Environ(), "TEMPORAL_ADDRESS="+server.FrontendHostPort(), "TEMPORAL_CONFIG_FILE="+filepath.Join(t.TempDir(), "none"))
 		out, err := cmd.CombinedOutput()
 		return string(out), err
