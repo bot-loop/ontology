@@ -100,6 +100,6 @@ go run ./cmd/collector botrun
 |---|---|
 | Collector에 이 수집기로 보내는 exporter와 큐, 네트워크 경로 | bot-deploy |
 | `bot_run_span`의 보관 기간. `started_at`을 키로 월 파티션을 두면 `BotRun`과 같은 기간에 지워짐 | #12 |
-| 빠진 trace를 Langfuse에서 찾아 다시 받는 재대조 | #21 |
+| 빠진 trace를 Langfuse에서 찾아 다시 받는 재대조 | 없음. 예약과 지표는 `reconcile.md`의 것을 씀 |
 | `run_on`(실행이 맡은 PR, 이슈, 스레드). 대상 객체의 ID 형식을 그 수집기들이 정한 뒤에 더함. `bot.pr_number`, `bot.thread_id`는 아직 저장하지 않음 | #15, #16, #20 뒤 |
 | 이벤트 하나를 여러 봇이 맡은 trace. bot-runtime의 디스패처는 같은 이벤트의 봇들에 같은 trace를 줌. 지금은 먼저 시작한 봇의 실행만 `BotRun`이 되고 나머지는 `bot_run_span`에만 있음 | 봇마다 trace를 나눌지 bot-runtime에서 정함 |

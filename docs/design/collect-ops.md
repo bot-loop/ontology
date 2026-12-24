@@ -41,7 +41,7 @@
 go run ./cmd/collector reconcile-ops
 ```
 
-- 설정된 출처를 한 번씩 맞추고 끝남. 주기 실행과 `ontology_reconcile_drift_total`은 #21에서 정함. 그전에는 배포 도구의 예약 작업으로 15분마다 실행함
+- 설정된 출처를 한 번씩 맞추고 끝남. 주기 실행과 `ontology_reconcile_drift_total`은 `collector reconcile`이 맡음(`reconcile.md`)
 - 겹쳐 실행해도 결과가 같음. 쓰기 규칙이 수집기와 같고 차단은 행을 잠그고 비교함
 - 출처마다 `{"msg":"재대조","source":...,"drift":<고친 객체 수>,"complete":<끝까지 했는지>}` 한 줄을 표준 오류에 남김
 - 종료 코드: 모두 끝나면 0, 읽지 못한 출처나 쓰지 못한 객체가 있으면 1, 모르는 인자는 2. 하나가 실패해도 나머지를 계속함
@@ -74,7 +74,7 @@ go run ./cmd/collector reconcile-ops
 - 첫 대조 전에 게이트웨이에서 끝난 짧은 차단은 온톨로지의 만료가 지날 때까지 `missing`으로 표시됨
 - 목록을 읽기 시작한 뒤에 바뀐 `IpBlock`은 다음 대조로 미룸. 방금 넣은 차단을 옛 목록으로 판정하지 않음
 - 목록 파일에 있는지만 봄. 게이트웨이가 그 파일을 적용했는지는 게이트웨이의 상태를 읽는 `ops.Gateway` 구현이 있어야 알 수 있음
-- `IpBlock`은 쓰는 쪽이 `action`이라 `ontology_api`로 접속함. 이 접속은 `reconcile-ops`만 쓰고 이벤트 수집기에는 주지 않음
+- `IpBlock`은 쓰는 쪽이 `action`이라 `ontology_api`로 접속함. 이 접속은 `reconcile-ops`와 `reconcile`만 쓰고 이벤트 수집기에는 주지 않음
 
 ## 설정
 
@@ -86,7 +86,7 @@ go run ./cmd/collector reconcile-ops
 | `ALERTMANAGER_TOKEN_FILE` | Bearer 토큰 파일. 비면 인증 없이 부름. 토큰은 `https`나 loopback 주소로만 보냄 |
 | `ALERTMANAGER_SECURITY_MATCHER` | `security` 표지를 붙일 알림의 `<라벨>=<값>`. 필수 |
 | `INCIDENT_FILE`, `DEPLOY_FILE` | 가짜 출처의 JSON 배열 파일. 필드는 `ops.Incident`, `ops.Deploy`의 json 이름. `markings`가 없는 객체는 거부됨 |
-| `GATEWAY_BLOCKLISTS` | `<게이트웨이 이름>=<파일>`을 쉼표로 이음. `reconcile-ops`만 읽음 |
+| `GATEWAY_BLOCKLISTS` | `<게이트웨이 이름>=<파일>`을 쉼표로 이음. `reconcile-ops`와 `reconcile`만 읽음 |
 | `ONTOLOGY_API_DATABASE_URL` | `ontology_api`로 접속하는 주소. `GATEWAY_BLOCKLISTS`가 있을 때만 |
 
 `ONTOLOGY_DATABASE_URL`과 나머지는 `collector.md`와 같음.
