@@ -68,15 +68,10 @@ func collect(ctx context.Context, stderr io.Writer) error {
 		return err
 	}
 	defer inbox.Close()
-	options, err := envconfig.LoadDefaultClientOptions()
-	if err != nil {
-		return fmt.Errorf("temporal 설정: %w", err)
-	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
-	options.Logger = temporallog.NewStructuredLogger(log)
-	c, err := client.DialContext(ctx, options)
+	c, err := dialTemporal(ctx, log)
 	if err != nil {
-		return fmt.Errorf("temporal 접속: %w", err)
+		return err
 	}
 	defer c.Close()
 	runs := []func(context.Context) error{
@@ -90,6 +85,19 @@ func collect(ctx context.Context, stderr io.Writer) error {
 		}
 	}
 	return together(ctx, runs...)
+}
+
+func dialTemporal(ctx context.Context, log *slog.Logger) (client.Client, error) {
+	options, err := envconfig.LoadDefaultClientOptions()
+	if err != nil {
+		return nil, fmt.Errorf("temporal 설정: %w", err)
+	}
+	options.Logger = temporallog.NewStructuredLogger(log)
+	c, err := client.DialContext(ctx, options)
+	if err != nil {
+		return nil, fmt.Errorf("temporal 접속: %w", err)
+	}
+	return c, nil
 }
 
 // open은 비어 있는 설정을 거부함. 빈 접속 문자열은 PG* 환경 변수를 따라가 두 풀이 같은 DB를 볼 수 있음.
