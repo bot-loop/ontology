@@ -637,7 +637,7 @@ func testPersonalData(t *testing.T) {
 	backup(t, b, 0, 3)
 	report := export(t, a, day(1))
 	places := map[string]string{"본문 백업": everything(t, b.Client, b.Bucket), "WORM 덤프": everything(t, a.Client, a.Bucket)}
-	for _, table := range rowText(t, owner, "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'") {
+	for _, table := range rowText(t, owner, "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')") {
 		places["표 "+table] = strings.Join(rowText(t, owner, "SELECT t::text FROM "+pgx.Identifier{table}.Sanitize()+" t"), "\n")
 	}
 	if !strings.Contains(places["본문 백업"], "proposal:kept") || !strings.Contains(places["WORM 덤프"], `"kind":"erase"`) {

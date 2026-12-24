@@ -83,7 +83,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 - 링크 유형마다 표 하나: `link_pr_fixes(from_id, to_id, props jsonb, source_version, observed_at)`, 양 끝 인덱스
 - 이력 표: 객체·링크 표마다 `_history`(유효 시작·끝 시각). 트리거로 추가만 한다. 제안이 만들어진 시각의 객체 상태를 다시 볼 수 있다. 모양과 질의는 `docs/design/object-store.md`에 있다
 - 액션 기록: `obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`. 상태 바뀜은 `proposal_event` 행 추가로만 한다. API 역할에는 이 표들의 `UPDATE`, `DELETE` 권한을 주지 않는다. 기록마다 `action_log`에 앞 행의 해시를 넣은 행이 하나 생기고 복구 연습 때 연쇄를 확인한다. 형식은 `docs/design/object-store.md` 「액션 기록의 연쇄」에 있다
-- 큰 표(BotRun, Commit, `_history`)는 월 단위 파티션
+- 큰 표(BotRun, Commit, `_history`)는 월 단위 파티션. 나누는 기준과 정리 작업은 `docs/design/object-store.md` 「월 파티션과 보관 기간」에 있다
 - 아웃박스: 객체 변경과 같은 트랜잭션에 `outbox` 행을 넣고 색인기가 읽는다
 
 ### DB 역할
@@ -92,7 +92,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 |---|---|
 | `ontology_api` | 객체·링크·이력 표 읽기, 쓰는 쪽이 `action`인 열과 링크 쓰기, 액션 기록 표(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`) `INSERT`만. `obj_proposal.status`와 연쇄 표(`action_log`, `action_log_head`, `action_ref`)는 DB의 트리거만 쓴다 |
 | `ontology_sync_<출처>` | 그 출처가 쓰는 표와 열에만 `INSERT`, `UPDATE`(열 단위 `GRANT`). 링크는 `DELETE`까지 |
-| `ontology_derive` | 파생 속성 열만 |
+| `ontology_derive` | 파생 속성 열만. 보관 기간이 지난 것을 지우는 정리 함수의 `EXECUTE` |
 | `ontology_migrator` | DDL. 배포 Job만 사용. 실제 역할은 DB 소유자 `ontology`(bot-deploy `docs/design/roles.md`) |
 | `ontology_analyst` | 읽기 복제본 읽기, RLS 적용. `SELECT`는 RLS 정책(#24)과 함께 준다 |
 | 비상 관리자 | 시간 제한 승인 뒤 발급, 세션 기록 |
@@ -125,7 +125,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 액션 기록(Proposal, Approval, Execution, Outcome) | DB 13개월, WORM 5년 | 변경 실행의 감사 근거. 회사 감사 정책과 대조는 `사람` 이슈 |
 | 객체 이력 `_history` | 13개월 | 1년 전 같은 때와 비교 |
 | 지워진 객체(`deleted_at`) | 90일 뒤 이력만 남김 | 출처에서 지워진 것을 오래 노출하지 않음 |
-| BotRun | 13개월 | bot-record 재채점 창 |
+| BotRun, Commit | 처음 저장한 달부터 13개월 | bot-record 재채점 창. Commit은 행이 많아 같은 기간으로 둠(#12) |
 
 - `Person`에는 연락에 필요한 도구별 ID와 표시 이름만 둔다
 - 퇴사나 삭제 요청: `Person`의 표시 이름과 도구 ID를 지우고 `person:<id>` 키만 남긴다(가명 처리). 액션 기록의 승인자 칸은 키로 남아 감사 연결이 유지된다(`docs/design/collector-idp.md`). 이 처리의 법적 근거와 기간은 회사 개인정보 담당과 확정한다

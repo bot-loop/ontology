@@ -65,7 +65,7 @@ func fresh(t *testing.T) *pgx.Conn {
 	t.Helper()
 	owner := connect(t, pgtest.Owner)
 	must(t, owner, `DO $$ DECLARE target regclass; BEGIN
-		FOR target IN SELECT oid::regclass FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+		FOR target IN SELECT oid::regclass FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
 		               AND relname ~ '^(proposal_event|action_(ref|log|log_head)|obj_(proposal|approval|execution|outcome)(_history)?|link_.*)$' LOOP
 			EXECUTE format('TRUNCATE %s', target);
 		END LOOP; END $$`)
@@ -279,7 +279,7 @@ func testPersonalData(t *testing.T) {
 	if got := query[int64](t, owner, "SELECT erase_action('proposal:pii')"); got[0] != 5 {
 		t.Errorf("지운 기록 %d개, 원함 5", got[0])
 	}
-	for _, table := range query[string](t, owner, "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'") {
+	for _, table := range query[string](t, owner, "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')") {
 		if hits := found(table, append(traces, ids...)); len(hits) > 0 {
 			t.Errorf("지운 뒤에 남은 글 %q", hits)
 		}

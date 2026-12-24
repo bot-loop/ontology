@@ -25,6 +25,9 @@ const (
 	Skipped Result = "skipped" // 저장된 상태가 더 새것이거나 지울 행이 없음
 )
 
+// errTaken은 행이 없음을 본 뒤에 다른 쓰기가 같은 객체를 먼저 넣은 것.
+var errTaken = errors.New("같은 ID의 객체가 동시에 저장됨")
+
 // versionFormat은 글로 비교해도 시각 순서와 같게 자릿수를 고정함.
 const versionFormat = "2006-01-02T15:04:05.000000000Z"
 
@@ -78,19 +81,35 @@ func (s *Store) Write(ctx context.Context, source string, ref Ref, observed time
 	for i, name := range names {
 		columns[i], values[i] = quote(name), fmt.Sprintf("$%d", i+1)
 		if name != "id" && name != "observed_at" {
-			sets = append(sets, columns[i]+" = excluded."+columns[i])
+			sets = append(sets, columns[i]+" = "+values[i])
 		}
 	}
-	upsert := fmt.Sprintf(`INSERT INTO %s AS t (%s) VALUES (%s)
-		ON CONFLICT (id) DO UPDATE SET %s, deleted_at = NULL, observed_at = greatest(t.observed_at, excluded.observed_at)
-		WHERE (t.source_version COLLATE "C" < excluded.source_version
-		       OR t.source_version = excluded.source_version AND t.observed_at < excluded.observed_at)
-		  AND (t.deleted_at IS NULL OR t.deleted_at < excluded.observed_at)
-		RETURNING old.valid_from IS DISTINCT FROM new.valid_from`,
-		objectTable(ref), strings.Join(columns, ", "), strings.Join(values, ", "), strings.Join(sets, ", "))
+	// 월 파티션인 표에는 ID만의 고유 제약이 없어 ON CONFLICT (id)를 쓸 수 없음(docs/design/object-store.md 「BotRun과 Commit에 쓰기」)
+	table := objectTable(ref)
+	insert := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) RETURNING true", table, strings.Join(columns, ", "), strings.Join(values, ", "))
+	update := fmt.Sprintf(`UPDATE %s SET %s, deleted_at = NULL, observed_at = greatest(observed_at, $4)
+		WHERE id = $1 AND (source_version COLLATE "C" < $3 OR source_version = $3 AND observed_at < $4)
+		  AND (deleted_at IS NULL OR deleted_at < $4)
+		RETURNING old.valid_from <> new.valid_from`, table, strings.Join(sets, ", "))
+	object := func(tx pgx.Tx) (Result, error) {
+		// 행이 없는 것과 저장된 것이 더 새것이라 고치지 않은 것을 구분함. 잠그지 않으면 그 사이 정리 작업이 지운 행을 더 새것으로 봄
+		found, err := tx.Exec(ctx, "SELECT FROM "+table+" WHERE id = $1 FOR NO KEY UPDATE", ref.ID)
+		if err != nil {
+			return "", err
+		}
+		if found.RowsAffected() > 0 {
+			return one(tx.QueryRow(ctx, update, args...))
+		}
+		result, err := one(tx.QueryRow(ctx, insert, args...))
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return "", errTaken
+		}
+		return result, err
+	}
 
-	return s.write(ctx, source, func(tx pgx.Tx) (Result, error) {
-		result, err := one(tx.QueryRow(ctx, upsert, args...))
+	do := func(tx pgx.Tx) (Result, error) {
+		result, err := object(tx)
 		if err != nil || result == Skipped {
 			return result, err
 		}
@@ -105,7 +124,12 @@ func (s *Store) Write(ctx context.Context, source string, ref Ref, observed time
 			}
 		}
 		return result, nil
-	})
+	}
+	result, err := s.write(ctx, source, do)
+	if errors.Is(err, errTaken) { // 먼저 넣은 쪽이 커밋했으므로 다시 하면 그 행과 비교함
+		return s.write(ctx, source, do)
+	}
+	return result, err
 }
 
 // Delete는 출처에 없는 객체에 deleted_at을 적음. 링크는 마지막 상태로 둠.
