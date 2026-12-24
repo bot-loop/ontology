@@ -1254,7 +1254,7 @@ $ bin/ontology -d <저널> check
   - `collect/reconcile`: 놓친 웹훅을 예약된 재대조가 고치는지, 일부만 읽은 목록으로 지우지 않는지를 실제 Temporal 서버로 확인함.
   - `cmd/collector`: 설정한 출처마다 재대조가 생기는지를 확인함.
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
-  - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함. 행 보안이 주체마다 통과한 표지의 객체만 보여 주는지, 요청 사이에 주체가 남지 않는지는 `ontology_api`와 `ontology_analyst`로 직접 질의해 확인함.
+  - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함. 행 보안이 주체마다 통과한 표지의 객체만 보여 주는지, 요청 사이에 주체가 남지 않는지는 `ontology_api`와 `ontology_analyst`로 직접 질의해 확인함. 방 구성원 모두가 볼 수 있는지의 판정을 구성원마다 읽은 결과와 견줌.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
   - `retention`: 월 파티션과 보관 기간의 경계, 지워진 객체의 정리, Temporal 예약을 확인함. Temporal 개발 서버는 테스트가 내려받아 띄움.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.

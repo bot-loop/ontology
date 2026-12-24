@@ -109,7 +109,7 @@
 
 - 봇, 서비스, 팀에는 `person_markings`를 쓰지 않음. 봇은 #25가 정함
 - 저장소에 딸린 새 객체 유형을 만들면 `object_repo`, `markings_complete`, `mark_private_objects`의 유형 목록에 더함
-- #26은 방 구성원마다 `authz.md`의 조건을 봄
+- 방 구성원 모두가 볼 수 있는지는 `authz.md` 「방 게시 확인 API」. 새 객체 유형을 만들면 `authz/room.go`의 `evidenceTypes`에 더함(`TestRoom_EvidenceTypes`가 확인함)
 
 ## 확인
 

@@ -39,6 +39,8 @@ func TestPostgres(t *testing.T) {
 		"정책_재적용":       testReapply,
 		"보이지_않는_쓰기":    testHiddenWrite,
 		"역할":           testRoles,
+		"방":            testRoom,
+		"방의_Slack_ID":  testRoomPeople,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := env{t, e.api, e.admin, e.config}
@@ -610,4 +612,62 @@ func testRoles(e env) {
 	e.exec("DELETE FROM link_member_of WHERE from_id = 'person:1' AND to_id = 'team:response'")
 	role("person:1", []string{"security-approver"}, "", "")
 	role("person:1", []string{"oncall"}, "", "oncall")
+}
+
+// testRoom은 구성원마다 As로 읽은 결과와 방의 판정을 견줌.
+func testRoom(e env) {
+	want := e.world()
+	member := func(person string) string { return "slack:T1/U" + strings.TrimPrefix(person, "person:") }
+	e.exec("UPDATE obj_person SET slack_user_id = 'U' || substr(id, 8)")
+	room := NewRoom(NewDecider(e.api, e.config), "T1")
+	check := func(members, evidence []string, shared bool) {
+		e.Helper()
+		if got, err := room.AllCanRead(e.Context(), members, evidence); err != nil || got != shared {
+			e.Errorf("%q의 %q: %t, 기대값 %t, 오류 %v", members, evidence, got, shared, err)
+		}
+	}
+	objects := []string{"repo:open", "repo:closed", "pr:open#1", "pr:closed#1", "pr:closed#2", "pr:closed#3", "doc:1", "doc:2", "alert:1", "incident:1", "proposal:1", "doc:nothing", "unknown:1"}
+	for _, a := range people {
+		for _, b := range people {
+			var both []string
+			for _, object := range objects {
+				shared := slices.Contains(want[a], object) && slices.Contains(want[b], object)
+				check([]string{member(a), member(b)}, []string{object}, shared)
+				if shared {
+					both = append(both, object)
+				}
+			}
+			check([]string{member(a), member(b)}, both, true)
+			check([]string{member(a), member(b)}, append(both, "pr:closed#3"), false)
+		}
+	}
+	check([]string{member("person:all"), "slack:T1/UGUEST"}, []string{"doc:1"}, false)
+	check([]string{member("person:all"), "slack:T2/Uall"}, []string{"doc:1"}, false)
+	e.exec("UPDATE obj_person SET active = false WHERE id = 'person:member'")
+	check([]string{member("person:all"), member("person:member")}, []string{"doc:1"}, false)
+	e.exec("UPDATE repo_access SET read_at = now() - interval '25 hours'")
+	check([]string{member("person:all")}, []string{"repo:closed"}, false)
+	check([]string{member("person:all")}, []string{"repo:open"}, false)
+
+	for name, db := range map[string]*pgxpool.Pool{"superuser": e.admin, "표 소유자": connect(e.T, pgtest.Owner)} {
+		shared, err := NewRoom(NewDecider(db, e.config), "T1").AllCanRead(e.Context(), []string{member("person:all")}, []string{"doc:1"})
+		if shared || !errors.Is(err, ErrUnprotected) {
+			e.Errorf("%s: %t, 오류 %v", name, shared, err)
+		}
+	}
+}
+
+func testRoomPeople(e env) {
+	for _, p := range []string{"1", "twin1", "twin2", "left", "deleted", "none"} {
+		e.person("person:"+p, true)
+	}
+	e.exec(`UPDATE obj_person SET slack_user_id = CASE id WHEN 'person:1' THEN 'U1' WHEN 'person:left' THEN 'ULEFT' WHEN 'person:deleted' THEN 'UDELETED' ELSE 'UTWIN' END
+		WHERE id <> 'person:none'`)
+	e.exec("UPDATE obj_person SET deleted_at = now() WHERE id = 'person:deleted'")
+	e.exec("SELECT pseudonymize_person('person:left', now())")
+	const query = "SELECT people_by_slack('{U1,u1,UTWIN,ULEFT,UDELETED,UNOBODY,NULL}')"
+	e.same("이어진 사람", e.rows(e.api, query), []string{"person:1"})
+	for _, user := range []string{"ontology_analyst", "ontology_derive", "ontology_sync"} {
+		pgtest.Denied(e.T, user, query)
+	}
 }
