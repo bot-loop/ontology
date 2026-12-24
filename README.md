@@ -1241,8 +1241,8 @@ $ bin/ontology -d <저널> check
   - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
-- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./cmd/collector/... ./worm/...`를 실행함.
-  - `-p 1`: `store`, `actionlog`, `collect/core`, `collect/botrun`, `collect/endpoint`, `collect/idp`, `collect/ops`, `collect/reconcile`, `cmd/collector`, `worm`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./cmd/collector/... ./worm/... ./authz/... ./retention/...`를 실행함.
+  - `-p 1`: `store`, `actionlog`, `collect`의 패키지들, `cmd/collector`, `worm`, `authz`, `retention`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
   - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
@@ -1253,7 +1253,10 @@ $ bin/ontology -d <저널> check
   - `collect/ops`: 알림의 해소, 재대조, 게이트웨이와 다른 차단의 표시, inbox에서 객체까지의 지연을 확인함.
   - `collect/reconcile`: 놓친 웹훅을 예약된 재대조가 고치는지, 일부만 읽은 목록으로 지우지 않는지를 실제 Temporal 서버로 확인함.
   - `cmd/collector`: 설정한 출처마다 재대조가 생기는지를 확인함.
+  - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
+  - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
+  - `retention`: 월 파티션과 보관 기간의 경계, 지워진 객체의 정리, Temporal 예약을 확인함. Temporal 개발 서버는 테스트가 내려받아 띄움.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
@@ -1319,6 +1322,26 @@ IDP_GROUP_FILE=<파일> go run ./cmd/collector idp
 - 사람과 팀, 소속을 그룹 파일에 한 번 맞추고 끝남. 없어진 사람의 이름과 도구 ID를 지우고 `person:<id>`만 남김.
 - 인원이 급격히 줄거나 응답이 비면 아무것도 쓰지 않고 종료 코드 1로 끝남.
 - 파일 형식, 거부하는 기준, 종료 코드는 `docs/design/collector-idp.md`에 있음.
+
+```sh
+go run ./cmd/collector access
+```
+
+- 저장소마다 읽을 수 있는 사람의 목록을 GitHub과 한 번 맞추고, 비공개 저장소의 객체에 빠진 표지를 붙임. 인자 없이 띄운 `collector`가 30분마다 하는 일과 같음. 첫 설치와 급한 회수에 씀.
+- 종료 코드: 모두 맞췄으면 0, 맞추지 못한 저장소가 있으면 1, 잘못된 인자는 2, 저장소의 목록이나 DB를 읽고 쓰지 못하면 3.
+- 표지의 규칙과 실패했을 때의 동작은 `docs/design/markings.md`에 있음.
+
+#### 보관 기간 정리
+
+```sh
+go run ./cmd/retention run      # 지금 한 번 정리하고 지운 것을 찍음
+go run ./cmd/retention worker   # 매일 18:00 UTC의 Temporal 예약을 만들고 실행함
+```
+
+- DB 접속 정보는 `PG*` 환경 변수에서 읽음. 역할은 `ontology_derive`이고 운영에서는 `PGSSLMODE=verify-full`을 줌.
+- Temporal 접속 정보는 Temporal CLI와 같은 `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TLS_*` 환경 변수에서 읽음.
+- 종료 코드: 성공 0, 실패 1, 잘못된 인자 2.
+- 지우는 기준과 보관 기간을 바꾸는 방법은 `docs/design/object-store.md` 「월 파티션과 보관 기간」에 있음.
 
 #### 액션 유형 정의
 

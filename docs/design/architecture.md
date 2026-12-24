@@ -83,7 +83,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 - 링크 유형마다 표 하나: `link_pr_fixes(from_id, to_id, props jsonb, source_version, observed_at)`, 양 끝 인덱스
 - 이력 표: 객체·링크 표마다 `_history`(유효 시작·끝 시각). 트리거로 추가만 한다. 제안이 만들어진 시각의 객체 상태를 다시 볼 수 있다. 모양과 질의는 `docs/design/object-store.md`에 있다
 - 액션 기록: `obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`. 상태 바뀜은 `proposal_event` 행 추가로만 한다. API 역할에는 이 표들의 `UPDATE`, `DELETE` 권한을 주지 않는다. 기록마다 `action_log`에 앞 행의 해시를 넣은 행이 하나 생기고 복구 연습 때 연쇄를 확인한다. 형식은 `docs/design/object-store.md` 「액션 기록의 연쇄」에 있다
-- 큰 표(BotRun, Commit, `_history`)는 월 단위 파티션
+- 큰 표(BotRun, Commit, `_history`)는 월 단위 파티션. 나누는 기준과 정리 작업은 `docs/design/object-store.md` 「월 파티션과 보관 기간」에 있다
 - 아웃박스: 객체 변경과 같은 트랜잭션에 `outbox` 행을 넣고 색인기가 읽는다
 
 ### DB 역할
@@ -92,7 +92,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 |---|---|
 | `ontology_api` | 객체·링크·이력 표 읽기, 쓰는 쪽이 `action`인 열과 링크 쓰기, 액션 기록 표(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`) `INSERT`만. `obj_proposal.status`와 연쇄 표(`action_log`, `action_log_head`, `action_ref`)는 DB의 트리거만 쓴다 |
 | `ontology_sync_<출처>` | 그 출처가 쓰는 표와 열에만 `INSERT`, `UPDATE`(열 단위 `GRANT`). 링크는 `DELETE`까지 |
-| `ontology_derive` | 파생 속성 열만 |
+| `ontology_derive` | 파생 속성 열만. 보관 기간이 지난 것을 지우는 정리 함수의 `EXECUTE` |
 | `ontology_migrator` | DDL. 배포 Job만 사용. 실제 역할은 DB 소유자 `ontology`(bot-deploy `docs/design/roles.md`) |
 | `ontology_analyst` | 읽기 복제본 읽기, RLS 적용. `SELECT`는 RLS 정책(#24)과 함께 준다 |
 | 비상 관리자 | 시간 제한 승인 뒤 발급, 세션 기록 |
@@ -125,7 +125,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 액션 기록(Proposal, Approval, Execution, Outcome) | DB 13개월, WORM 5년 | 변경 실행의 감사 근거. 회사 감사 정책과 대조는 `사람` 이슈 |
 | 객체 이력 `_history` | 13개월 | 1년 전 같은 때와 비교 |
 | 지워진 객체(`deleted_at`) | 90일 뒤 이력만 남김 | 출처에서 지워진 것을 오래 노출하지 않음 |
-| BotRun | 13개월 | bot-record 재채점 창 |
+| BotRun, Commit | 처음 저장한 달부터 13개월 | bot-record 재채점 창. Commit은 행이 많아 같은 기간으로 둠(#12) |
 
 - `Person`에는 연락에 필요한 도구별 ID와 표시 이름만 둔다
 - 퇴사나 삭제 요청: `Person`의 표시 이름과 도구 ID를 지우고 `person:<id>` 키만 남긴다(가명 처리). 액션 기록의 승인자 칸은 키로 남아 감사 연결이 유지된다(`docs/design/collector-idp.md`). 이 처리의 법적 근거와 기간은 회사 개인정보 담당과 확정한다
@@ -210,8 +210,8 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 | 표지 | 붙는 곳 | 통과 조건 |
 |---|---|---|
-| `repo:<id>` | 비공개 저장소의 Repo, PR, Issue, Commit, CheckRun, Finding | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 1시간마다 동기화) |
-| `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀 구성원 |
+| `repo:<id>` | 비공개 저장소의 Repo, PR, Commit, CheckRun, Finding, Issue | GitHub에서 그 저장소 읽기 권한(수집기가 저장소별 접근 목록을 30분마다 동기화). 24시간 넘게 동기화하지 못한 목록은 아무도 통과하지 못함. `markings.md` |
+| `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀이나 하위 팀의 구성원 |
 | `security` | IpBlock, 보안 Incident, 차단 근거 Alert | `security` 그룹 |
 | `data:customer` | 고객 데이터가 들어간 객체 | 사람은 `customer-data` 그룹, 봇은 `data_scope: customer`이고 사내 모델만 |
 | `pii` | Person의 도구 ID | 연락이 필요한 기능(담당 추천 등)과 `admin` |
@@ -282,7 +282,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 운영 묶음 수집 지연 | Alert·Incident·Deploy·IpBlock 반영 지연 15분 초과 | 호출 |
 | 그 밖 수집 지연 | 목표의 3배 초과 30분 | 티켓 |
 | 재대조 drift 급증 | 하루 drift가 지난 7일 중앙값의 5배 | 티켓 |
-| 권한 표지 동기화 실패 | 저장소 접근 목록 동기화 2회 연속 실패 | 티켓(권한 축소 반영 지연 위험) |
+| 권한 표지 동기화 실패 | 저장소 접근 목록을 1시간 넘게 맞추지 못한 저장소가 있음(2회 연속 실패). `collector`의 로그 `경보 access:` | 티켓(권한 축소 반영 지연 위험) |
 | 색인 지연 | 10분 초과 | 티켓 |
 | 액션 기록 내보내기 실패 | `action-log`의 `export`, `verify-export`, `backup`이 0이 아닌 종료 코드로 끝남 | 티켓 |
 

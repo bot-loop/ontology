@@ -18,6 +18,7 @@ import (
 	"go.temporal.io/sdk/contrib/envconfig"
 	temporallog "go.temporal.io/sdk/log"
 
+	"ontology/collect/access"
 	"ontology/collect/core"
 )
 
@@ -67,12 +68,23 @@ func collect(ctx context.Context, stderr io.Writer) error {
 		return err
 	}
 	defer inbox.Close()
-	c, err := dialTemporal(ctx, slog.New(slog.NewJSONHandler(stderr, nil)))
+	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	c, err := dialTemporal(ctx, log)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	return core.Run(ctx, c, core.NewInbox(inbox), core.NewStore(objects), built)
+	runs := []func(context.Context) error{
+		func(ctx context.Context) error {
+			return core.Run(ctx, c, core.NewInbox(inbox), core.NewStore(objects), built)
+		},
+	}
+	for _, source := range built {
+		if readers, ok := source.(access.Source); ok {
+			runs = append(runs, func(ctx context.Context) error { return access.Run(ctx, c, objects, readers, log) })
+		}
+	}
+	return together(ctx, runs...)
 }
 
 func dialTemporal(ctx context.Context, log *slog.Logger) (client.Client, error) {
