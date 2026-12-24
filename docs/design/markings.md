@@ -107,7 +107,7 @@
 
 객체를 읽는 조건, 이력의 판단, 행 보안의 정책은 `authz.md`에 있음
 
-- 봇, 서비스, 팀에는 `person_markings`를 쓰지 않음. 봇은 #25가 정함
+- 봇, 서비스, 팀에는 `person_markings`를 바로 쓰지 않음. 봇과 팀은 `authz.md` 「봇이 읽을 때」
 - 저장소에 딸린 새 객체 유형을 만들면 `object_repo`, `markings_complete`, `mark_private_objects`의 유형 목록에 더함
 - #26은 방 구성원마다 `authz.md`의 조건을 봄
 

@@ -10,6 +10,7 @@ require (
 	github.com/bot-loop/bot-approval v0.0.0-20261224024305-828b5783f0d2
 	github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c
 	github.com/bot-loop/ops-board v0.0.0-20261223142506-f132e0d01bdc
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.opentelemetry.io/otel v1.48.0

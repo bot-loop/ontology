@@ -39,12 +39,16 @@ func TestPostgres(t *testing.T) {
 		"정책_재적용":       testReapply,
 		"보이지_않는_쓰기":    testHiddenWrite,
 		"역할":           testRoles,
+		"봇_교집합":        testBotScope,
+		"봇_예약_실행":      testBotSchedule,
+		"봇_요청자":        testBotRequester,
+		"봇_거부":         testBotRefused,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := env{t, e.api, e.admin, e.config}
 			e.exec(`TRUNCATE repo_access, obj_repo, obj_pull_request, obj_commit, obj_check_run, obj_finding, obj_issue, obj_person, obj_team,
 				obj_alert, obj_doc, obj_incident, obj_ip_block, obj_proposal, proposal_event, action_ref, obj_person_history, obj_pull_request_history,
-				link_check_for, link_finding_on, link_issue_in, link_member_of, link_pr_in, link_doc_mentions, link_incident_from`)
+				link_check_for, link_finding_on, link_issue_in, link_member_of, link_pr_in, link_repo_owned_by, link_doc_mentions, link_incident_from`)
 			test(e)
 		})
 	}
@@ -434,8 +438,10 @@ func testUnknownSubjects(e env) {
 	e.person("person:inactive", false)
 	e.person("person:left", true)
 	e.exec("SELECT pseudonymize_person('person:left', now())")
-	unknown := []string{"", "person:", "person:nobody", "person:inactive", "person:left", "team:security", "bot:1", "svc:other"}
-	for _, id := range append(unknown, "svc:reconcile-ops") { // 정책만 아는 서비스
+	e.team("team:closed", nil)
+	e.exec("UPDATE obj_team SET deleted_at = now() WHERE id = 'team:closed'")
+	unknown := []string{"", "person:", "person:nobody", "person:inactive", "person:left", "team:", "team:nobody", "team:closed", "bot:1", "svc:other"}
+	for _, id := range append(unknown, "svc:reconcile-ops", "team:security") { // 정책만 아는 서비스와 팀
 		err := NewDecider(e.api, e.config).As(e.Context(), id, func(pgx.Tx, Subject) error {
 			e.Errorf("%q의 요청을 실행함", id)
 			return nil

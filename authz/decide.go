@@ -71,17 +71,21 @@ func checkGroups(field string, groups map[string][]string, names []string) error
 	return nil
 }
 
-// Subject는 As가 정한 사람 하나. 영값은 아무 표지도 역할도 갖지 않음.
+// Subject는 As가 정한 사람 하나나 봇의 실행 하나. 영값은 아무 표지도 역할도 갖지 않음.
 type Subject struct {
 	markings []string
 	roles    []string // 설정에 적은 역할 가운데 가진 것
+	bot      bool
 }
 
 // Markings는 통과하는 표지. Filter의 매개변수로 넘김.
 func (s Subject) Markings() []string { return slices.Clone(s.markings) }
 
-// Holds는 역할을 가졌는지 봄. 팀을 함께 물으면 그 팀의 구성원이기도 해야 참.
+// Holds는 역할을 가졌는지 봄. 팀을 함께 물으면 그 팀의 구성원이기도 해야 참. 봇은 요청자의 역할을 갖지 않음.
 func (s Subject) Holds(role, team string) bool {
+	if s.bot {
+		return false
+	}
 	inTeam := strings.HasPrefix(team, "team:") && slices.Contains(s.markings, team)
 	if role == member {
 		return inTeam
@@ -124,6 +128,11 @@ func (d *Decider) As(ctx context.Context, id string, f func(pgx.Tx, Subject) err
 	if !strings.HasPrefix(id, "person:") {
 		return ErrUnknownSubject
 	}
+	return d.as(ctx, id, configMarkings, f)
+}
+
+// as는 As와 같고 역할에서 오는 표지를 allowed에 든 것만 줌. 정책도 좁힌 표지로 거름.
+func (d *Decider) as(ctx context.Context, id string, allowed []string, f func(pgx.Tx, Subject) error) error {
 	return pgx.BeginFunc(ctx, d.db, func(tx pgx.Tx) error {
 		// set_config의 셋째 인자가 true라 트랜잭션이 끝나면 사라지고, 연결을 다시 쓰는 다음 요청에 주체가 남지 않음
 		var protected bool
@@ -139,7 +148,8 @@ func (d *Decider) As(ctx context.Context, id string, f func(pgx.Tx, Subject) err
 			return ErrUnknownSubject
 		}
 		s.roles = s.granted(d.config.Roles)
-		if extra := s.granted(d.config.Markings); len(extra) > 0 {
+		extra := slices.DeleteFunc(s.granted(d.config.Markings), func(marking string) bool { return !slices.Contains(allowed, marking) })
+		if len(extra) > 0 {
 			if _, err := tx.Exec(ctx, "SELECT set_config('ontology.role_markings', $1, true)", strings.Join(extra, ",")); err != nil {
 				return err
 			}
