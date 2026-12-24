@@ -169,13 +169,14 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | 지표 | Endpoint 파생 속성 | 1시간 집계 창 끝에서 10분 | 하루 |
 | 봇 | BotRun, Proposal, Approval, Execution | 1분 | 하루(bot-record 대사와 같은 창) |
 
-- API 응답의 객체마다 `observed_at`과 `stale`(목표 초과 여부)을 넣는다. 봇은 `stale` 객체를 근거로 쓸 때 답 카드의 「못 한 것」 칸에 적는다
+- API 응답의 객체마다 `observed_at`과 `stale`(목표 초과 여부)을 넣는다. 판정 규칙은 `docs/design/query.md` 「`stale`」. 봇은 `stale` 객체를 근거로 쓸 때 답 카드의 「못 한 것」 칸에 적는다
 
 ## 질의
 
 - 객체 집합 질의: 필터, 링크 따라가기, 집계, 정렬, 쪽 나눔(커서). 지금 CLI의 조건 문법(`outcome=escalated`, `'started_at>=7d'`)을 그대로 받는다
 - 상한: 링크 따라가기 4단계, 결과 1만 객체, 질의 시간 10초. 넘으면 잘린 결과를 내지 않고 오류로 끝낸다(bot-record 대사가 잘린 수로 대사하지 않는 규칙과 같음)
 - 저장된 질의: 지금 `schema.yaml`의 `queries`를 정의 파일로 옮긴다. 봇 도구는 저장된 질의 이름과 파라미터로만 부른다. 자유 질의는 사람 화면과 분석 역할에만 연다
+- 요청과 응답, 상한, 오류는 `docs/design/query.md`
 - 권한 거름: 결과에서 볼 수 없는 객체는 빠지고, 링크를 따라갈 때도 같다. 빠진 개수는 알려 주지 않는다
 
 ## 권한

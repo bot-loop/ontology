@@ -71,6 +71,7 @@ err := decider.As(ctx, "person:123", func(tx pgx.Tx, s authz.Subject) error {
 | `passed_markings()` | `ontology_api` | 지금 트랜잭션의 주체가 통과하는 표지. 모르는 주체면 NULL |
 | `person_accounts(person)` | `ontology_api` | 도구 ID 셋. 주체가 `pii`를 통과하지 못하거나 그 사람이 보이지 않으면 0행 |
 | `object_history(kind, object)` | `ontology_api` | 지난 상태. `kind`는 `obj_`로 시작하는 표 이름. 지금 행이 없거나 보이지 않으면 0행이고, 가림 열은 `state`에서 빠짐. 객체 표가 아니면 `undefined_table` |
+| `issue_owner(issue)` | `ontology_api` | 이슈의 `tracker`, `key`, 저장소의 `full_name`, `observed_at`. 표지로 거르지 않음. `query.md` 「`GET /v1/issues/{id}`」 |
 | `open_repos()`, `id_repo(object)` | `ontology_api`, `ontology_analyst` | 공개라고 확인된 저장소, ID에 든 저장소. 정책의 식이 부름 |
 | `markings_complete(object, markings)` | `ontology_api`, `ontology_analyst` | 표지가 빠진 비공개 객체면 거짓(`markings.md`) |
 | `subject_markings`, `policy_shape`, `keep_policy`, `protect_rows` | 없음 | 위 함수와 권한 SQL이 부름 |
@@ -100,7 +101,7 @@ err := decider.As(ctx, "person:123", func(tx pgx.Tx, s authz.Subject) error {
 
 ## 역할 확인 API
 
-`POST /v1/authz/role-check`. 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-approval`만 받음. 본문은 4KiB까지, 판단의 기한은 1초.
+`POST /v1/authz/role-check`. `cmd/api`가 띄움(설정은 `query.md`). 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-approval`만 받음. 본문은 4KiB까지, 판단의 기한은 1초.
 
 ```json
 {"subject": "person:123", "roles": ["security-approver", "admin"], "team": "team:payments"}

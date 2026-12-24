@@ -14,6 +14,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"ontology/cond"
 )
 
 // Store는 스키마대로 저장소를 읽는다. 쓰지 않는다.
@@ -237,49 +239,9 @@ func (st *Store) tableColumns(table string) ([]string, error) {
 	return names, rows.Err()
 }
 
-// 조건의 연산자다. >=를 >로 읽지 않게 긴 것부터 맞춘다.
-var operators = []string{">=", "<=", "!=", "=", ">", "<"}
-
-// timeLayouts는 시각 열과 견줄 값의 형식과 그 값이 가리키는 구간의 길이다. 시간대를 적지 않은 값은 표에 찍히는 것과 같은 이 기계의 시간대로 읽는다.
-var timeLayouts = []struct {
-	layout string
-	next   func(time.Time) time.Time
-}{
-	{time.DateOnly, func(t time.Time) time.Time { return t.AddDate(0, 0, 1) }},
-	{"2006-01-02T15:04", func(t time.Time) time.Time { return t.Add(time.Minute) }},
-	{"2006-01-02T15:04:05", func(t time.Time) time.Time { return t.Add(time.Second) }},
-	{time.RFC3339, func(t time.Time) time.Time { return t.Add(time.Second) }},
-}
-
-// timeRange는 value가 가리키는 구간 [from, to)다. 날짜만 적으면 그날 하루, 분까지 적으면 그 1분, 초까지 적으면 그 1초다.
-// "7d"는 now에서 달력으로 7일 전의 그 순간이다. software-factory의 stats -since와 같은 표기이고 같은 때를 가리킨다.
-// "4w"는 now에서 28일 전이 든 주의 월요일 0시다. 그때부터 지금까지가 온 주 넷과 이번 주다. "0w"는 이번 주 월요일 0시다.
+// timeRange는 value가 가리키는 구간 [from, to)다. 시간대를 적지 않은 값은 표에 찍히는 것과 같은 이 기계의 시간대로 읽는다.
 func timeRange(value string, now time.Time) (from, to time.Time, err error) {
-	// 16비트로 읽어 부호가 붙은 수와 AddDate가 넘치는 큰 수를 거른다. 저널의 시각은 밀리초라서 1밀리초가 한 순간이다.
-	if days, ok := strings.CutSuffix(value, "d"); ok {
-		if n, err := strconv.ParseUint(days, 10, 16); err == nil && n > 0 {
-			from = now.AddDate(0, 0, -int(n))
-			return from, from.Add(time.Millisecond), nil
-		}
-	}
-	if weeks, ok := strings.CutSuffix(value, "w"); ok {
-		if n, err := strconv.ParseUint(weeks, 10, 16); err == nil {
-			y, m, d := now.Date()
-			from = time.Date(y, m, d-7*int(n)-sinceMonday(now), 0, 0, 0, 0, now.Location())
-			return from, from.Add(time.Millisecond), nil
-		}
-	}
-	for _, l := range timeLayouts {
-		if from, err = time.ParseInLocation(l.layout, value, time.Local); err == nil {
-			return from, l.next(from), nil
-		}
-	}
-	return from, to, fmt.Errorf("시각 %q를 읽을 수 없습니다 (2026-12-01, 2026-12-01T09:00, 2026-12-01T09:00:00, 2026-12-01T09:00:00+09:00, 7d 같은 날수, 또는 4w 같은 주의 수)", value)
-}
-
-// sinceMonday는 t의 날이 그 주의 월요일에서 며칠 뒤인지다. 주는 월요일에 시작한다.
-func sinceMonday(t time.Time) int {
-	return (int(t.Weekday()) + 6) % 7
+	return cond.TimeRange(value, now, time.Local)
 }
 
 // filter는 조건 하나를 WHERE에 넣을 식과 묶을 값으로 바꾼 것이다. args는 식의 ?에 차례로 묶는다.
@@ -291,24 +253,16 @@ type filter struct {
 	after bool
 }
 
-// condition은 종류 typ의 "속성<연산자>값" 하나를 읽는다. SQL에는 스키마의 열 이름, 파생 속성의 식, operators의 연산자만 들어간다.
+// condition은 종류 typ의 "속성<연산자>값" 하나를 읽는다. SQL에는 스키마의 열 이름, 파생 속성의 식, cond.Operators의 연산자만 들어간다.
 func (s Schema) condition(typ string, c string, now time.Time) (filter, error) {
 	o := s.Objects[typ]
-	i := strings.IndexAny(c, "!=<>")
-	j := -1
-	if i >= 0 {
-		j = slices.IndexFunc(operators, func(op string) bool { return strings.HasPrefix(c[i:], op) })
+	name, op, value := cond.Split(c)
+	if expr, ok := o.Durations[name]; ok && op != "" {
+		return durationFilter(o, c, expr, op, value)
 	}
-	if j >= 0 {
-		if expr, ok := o.Durations[c[:i]]; ok {
-			return durationFilter(o, c, expr, operators[j], c[i+len(operators[j]):])
-		}
+	if op == "" || !slices.Contains(o.fields(), name) {
+		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.fields(), ", "), strings.Join(cond.Operators, ", "))
 	}
-	if j < 0 || !slices.Contains(o.fields(), c[:i]) {
-		return filter{}, fmt.Errorf("조건 %q를 읽을 수 없습니다 (%s 뒤에 %s와 값)", c, strings.Join(o.fields(), ", "), strings.Join(operators, ", "))
-	}
-	name, op := c[:i], operators[j]
-	value := c[i+len(op):]
 	if d, ok := o.derived(name); ok {
 		// 파생 속성은 정수다. =와 !=는 글자로, 나머지는 정수와 견준다.
 		// 값 없이 쓴 =와 !=는 시각 속성처럼 표에 빈 칸으로 찍히는지(min, max에 이어진 객체가 없는지)를 본다.
@@ -642,7 +596,7 @@ func period(t time.Time, unit string) time.Time {
 	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	switch unit {
 	case "week":
-		return day.AddDate(0, 0, -sinceMonday(day))
+		return day.AddDate(0, 0, -cond.SinceMonday(day))
 	case "month":
 		return day.AddDate(0, 0, 1-d)
 	}
