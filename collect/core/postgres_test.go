@@ -23,6 +23,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 
+	"ontology/defs"
 	"ontology/internal/pgtest"
 )
 
@@ -42,6 +43,11 @@ func TestPostgres(t *testing.T) {
 	t.Run("다시_쓰기", func(t *testing.T) { testIdempotent(t, store) })
 	t.Run("동시_쓰기", func(t *testing.T) { testConcurrent(t, store) })
 	t.Run("삭제", func(t *testing.T) { testDelete(t, store) })
+	for _, typ := range []string{"Repo", "BotRun", "Commit"} {
+		t.Run("쓰기_순서_"+typ, func(t *testing.T) { testOrder(t, store, typ) })
+		t.Run("겹친_쓰기_"+typ, func(t *testing.T) { testOverlap(t, store, typ) })
+	}
+	t.Run("지난_달의_행", func(t *testing.T) { testOldMonth(t, store) })
 	t.Run("링크", func(t *testing.T) { testLinks(t, store) })
 	t.Run("거부", func(t *testing.T) { testRefused(t, store) })
 
@@ -296,6 +302,133 @@ func testDelete(t *testing.T, s *Store) {
 	wantRepo(t, ref, "a deleted")
 	write(t, s, ref, now(t, s), repo(v1, "a"), Changed) // 다시 보이게 된 객체
 	wantRepo(t, ref, "a")
+}
+
+// owners는 유형을 쓰는 수집기.
+var owners = map[string]string{"Repo": "github", "BotRun": "botrun", "Commit": "github"}
+
+// object는 어느 유형에나 쓸 수 있게 값을 source_system에 담음.
+func object(version time.Time, value string) Snapshot {
+	return Snapshot{System: value, Version: version, Markings: []string{}}
+}
+
+func wantObject(t *testing.T, ref Ref, want string) {
+	t.Helper()
+	got := query(t, "SELECT concat_ws(' ', source_system, CASE WHEN deleted_at IS NOT NULL THEN 'deleted' END) FROM "+objectTable(ref)+" WHERE id = $1", ref.ID)
+	if !slices.Equal(got, []string{want}) {
+		t.Errorf("저장된 객체 %q, 기대값 %q", got, want)
+	}
+}
+
+// 월 파티션인 유형도 다른 유형과 같은 규칙으로 쓰고, 쓰기가 몰려도 행은 하나임.
+func testOrder(t *testing.T, s *Store, typ string) {
+	ref, source := Ref{typ, "order:" + typ}, owners[typ]
+	put := func(observed time.Time, snap Snapshot, want Result) {
+		t.Helper()
+		if got, err := s.Write(t.Context(), source, ref, observed, snap); err != nil || got != want {
+			t.Errorf("쓰기의 결과 %s, %v, 기대값 %s", got, err, want)
+		}
+	}
+	first := now(t, s)
+	put(now(t, s), object(v2, "new"), Changed)
+	put(now(t, s), object(v2, "new"), Same)
+	put(now(t, s), object(v1, "late"), Skipped)
+	put(first, object(v2, "slow"), Skipped)
+	wantObject(t, ref, "new")
+	if n := histories(t, "obj_"+defs.TableName(typ), "id", ref.ID); n != "0" {
+		t.Errorf("이력 %s개", n)
+	}
+
+	reading := now(t, s)
+	if got, err := s.Delete(t.Context(), source, ref, now(t, s)); err != nil || got != Changed {
+		t.Errorf("지우기의 결과 %s, %v", got, err)
+	}
+	put(reading, object(v2.Add(time.Hour), "zombie"), Skipped)
+	wantObject(t, ref, "new deleted")
+	put(now(t, s), object(v2, "again"), Changed)
+	wantObject(t, ref, "again")
+
+	race, at := Ref{typ, "race:" + typ}, now(t, s)
+	var writes sync.WaitGroup
+	for i := range 20 {
+		writes.Go(func() {
+			if _, err := s.Write(t.Context(), source, race, at, object(v1.Add(time.Duration(i)*time.Second), fmt.Sprint(i))); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	writes.Wait()
+	wantObject(t, race, "19")
+}
+
+// 다른 트랜잭션이 같은 객체를 넣거나 지우는 중이면 끝나기를 기다렸다가 그 결과와 비교함.
+func testOverlap(t *testing.T, s *Store, typ string) {
+	admin := connect(t, "", pgtest.Database)
+	for _, test := range []struct {
+		name    string
+		version time.Time
+		purge   bool // 넣는 대신 있던 행을 지움
+		commit  bool
+		result  Result
+		value   string
+	}{
+		{"newer", v2, false, true, Changed, "mine"},
+		{"older", v1.Add(-time.Second), false, true, Skipped, "theirs"},
+		{"rollback", v1.Add(-time.Second), false, false, Changed, "mine"},
+		{"purged", v1.Add(-time.Second), true, true, Changed, "mine"},
+	} {
+		ref := Ref{typ, test.name + ":" + typ}
+		tx, err := admin.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		insert := "INSERT INTO " + objectTable(ref) + " (id, source_system, source_version, observed_at, markings) VALUES ($1, 'theirs', $2, now(), '{}')"
+		if version := v1.UTC().Format(versionFormat); test.purge {
+			must(t, admin, insert, ref.ID, version)
+			_, err = tx.Exec(t.Context(), "DELETE FROM "+objectTable(ref)+" WHERE id = $1", ref.ID)
+		} else {
+			_, err = tx.Exec(t.Context(), insert, ref.ID, version)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		type outcome struct {
+			result Result
+			err    error
+		}
+		done, at := make(chan outcome, 1), now(t, s)
+		go func() {
+			result, err := s.Write(t.Context(), owners[typ], ref, at, object(test.version, "mine"))
+			done <- outcome{result, err}
+		}()
+		eventually(t, "앞 쓰기의 커밋을 기다리기", func() bool {
+			return len(query(t, "SELECT pid::text FROM pg_stat_activity WHERE usename = 'ontology_sync' AND wait_event_type = 'Lock'")) == 1
+		})
+		end := tx.Rollback
+		if test.commit {
+			end = tx.Commit
+		}
+		if err := end(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-done; got.err != nil || got.result != test.result {
+			t.Errorf("%s: 결과 %s, %v, 기대값 %s", test.name, got.result, got.err, test.result)
+		}
+		wantObject(t, ref, test.value)
+	}
+}
+
+// 처음 저장한 달이 지난 객체도 새로 넣지 않고 그 행을 고침.
+func testOldMonth(t *testing.T, s *Store) {
+	ref := Ref{"Commit", "commit:old"}
+	must(t, connect(t, "", pgtest.Database), `INSERT INTO obj_commit (id, source_system, source_version, observed_at, markings, recorded_at)
+		VALUES ($1, 'old', $2, now(), '{}', now() - interval '3 months')`, ref.ID, v1.UTC().Format(versionFormat))
+	write(t, s, ref, now(t, s), object(v2, "new"), Changed)
+	wantObject(t, ref, "new")
+	if got := query(t, "SELECT (recorded_at < now() - interval '2 months')::text FROM obj_commit WHERE id = $1", ref.ID); !slices.Equal(got, []string{"true"}) {
+		t.Errorf("처음 저장한 시각이 그대로인지: %v", got)
+	}
 }
 
 func testLinks(t *testing.T, s *Store) {
