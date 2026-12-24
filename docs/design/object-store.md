@@ -14,11 +14,12 @@
 | `migrations/0007_pseudonymize_person.sql` | 퇴사자의 이름과 도구 ID를 행과 이력에서 지우는 함수. `collector-idp.md` |
 | `migrations/0008_endpoint_window.sql` | `Endpoint`의 파생 속성을 계산하는 시간 창의 표와 그 권한. `collector-endpoint.md` |
 | `migrations/0009_bot_run_span.sql` | 받은 봇 실행 span의 표와 권한. `collect-botrun.md` |
-| `migrations/0010_issue_collector.sql` | `Issue`의 `url`, `body_hash`와 함수 `people_by_account()`. 함수는 `ontology_sync_issue`가 실행하고 0017부터 `ontology_api`도 실행함 |
+| `migrations/0010_issue_collector.sql` | `Issue`의 `url`, `body_hash`와 함수 `people_by_account()`. 함수는 `ontology_sync_issue`가 실행하고 0018부터 `ontology_api`도 실행함 |
 | `migrations/0012_repo_access.sql` | 저장소별 접근 목록 `repo_access`와 표지의 함수. `markings.md`. 이력과 `sql/grants.sql`의 대상이 아님 |
 | `migrations/0013_partitions.sql` | 월 파티션, 보관 기간 설정, 정리 함수. 아래 「월 파티션과 보관 기간」. `keep_history()`와 `attach_history()`도 새로 정의함 |
 | `migrations/0015_row_security.sql` | 행 보안의 함수. 주체의 표지, 가림 열과 이력을 읽는 함수, 정책을 만드는 함수. `authz.md` |
-| `migrations/0017_bot_subjects.sql` | 봇의 주체. 팀의 표지, 요청자의 계정으로 `Person`을 찾는 함수에 Slack을 더함. `authz.md` 「봇이 읽을 때」 |
+| `migrations/0017_people_by_slack.sql` | Slack 사용자 ID로 `Person`의 ID만 찾는 함수. `ontology_api`만 실행함. `authz.md` |
+| `migrations/0018_bot_subjects.sql` | 봇의 주체. 팀의 표지, 요청자의 계정으로 `Person`을 찾는 함수에 Slack을 더함. `authz.md` 「봇이 읽을 때」 |
 | `sql/grants.sql` | 지금 정의의 권한과 행 보안의 정책 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |

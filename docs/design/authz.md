@@ -1,7 +1,7 @@
 # 주체, 역할, 행 보안
 
-- 이슈: #24, 봇은 #25. 근거: ADR-0003 「권한」, `architecture.md` 「권한」. 정한 이유와 설계할 때 잰 시간은 `tasks/on-authz.md`
-- 코드: `authz/decide.go`(주체와 역할), `authz/bot.go`(봇 토큰과 교집합), `api/authz.go`(역할 확인 API), `migrations/0015_row_security.sql`과 `0017_bot_subjects.sql`(DB 함수), `store/objects.go`(정책)
+- 이슈: #24, #25(봇), #26(방 게시 확인). 근거: ADR-0003 「권한」, `architecture.md` 「권한」. 정한 이유와 설계할 때 잰 시간은 `tasks/on-authz.md`
+- 코드: `authz/decide.go`(주체와 역할), `authz/bot.go`(봇 토큰과 교집합), `api/authz.go`(역할 확인 API), `authz/room.go`·`api/room.go`(방 게시 확인 API), `migrations/0015_row_security.sql`·`0017_people_by_slack.sql`·`0018_bot_subjects.sql`(DB 함수), `store/objects.go`(정책)
 - 객체에 표지를 붙이는 규칙과 저장소 접근 목록은 `markings.md`
 
 ## 주체와 역할
@@ -137,6 +137,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 | `person_accounts(person)` | `ontology_api` | 도구 ID 셋. 주체가 `pii`를 통과하지 못하거나 그 사람이 보이지 않으면 0행 |
 | `object_history(kind, object)` | `ontology_api` | 지난 상태. `kind`는 `obj_`로 시작하는 표 이름. 지금 행이 없거나 보이지 않으면 0행이고, 가림 열은 `state`에서 빠짐. 객체 표가 아니면 `undefined_table` |
 | `people_by_account(tracker, accounts)` | `ontology_api`, `ontology_sync_issue` | `slack`, `github`(소문자), `jira`의 계정과 이어진 `Person`의 ID. 두 사람의 계정이면 뺌 |
+| `people_by_slack(users)` | `ontology_api` | Slack 사용자 ID에 이어진 `person:<id>`. 모르는 ID, 두 사람에게 있는 ID, 지운 사람은 빠짐. 퇴사자는 가명 처리에서 ID가 지워짐 |
 | `open_repos()`, `id_repo(object)` | `ontology_api`, `ontology_analyst` | 공개라고 확인된 저장소, ID에 든 저장소. 정책의 식이 부름 |
 | `markings_complete(object, markings)` | `ontology_api`, `ontology_analyst` | 표지가 빠진 비공개 객체면 거짓(`markings.md`) |
 | `subject_markings`, `team_markings`, `policy_shape`, `keep_policy`, `protect_rows` | 없음 | 위 함수와 권한 SQL이 부름 |
@@ -188,6 +189,39 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 - 503의 원인은 로그 `역할을 확인하지 못함`에만 있고 응답에는 없음
 - 형식의 원본은 `api/openapi.yaml`
 
+## 방 게시 확인 API
+
+`POST /v1/authz/room-check`. 메신저 방에 답을 게시하기 전에 방 구성원 모두가 근거를 볼 수 있는지 확인함(ADR-0003). 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-runtime`만 받음. 본문은 256KiB까지, 근거는 100개까지, 판단의 기한은 3초.
+
+```json
+{"members": ["slack:T0EXAMPLE/U0EXAMPLE1", "slack:T0EXAMPLE/U0EXAMPLE2"], "evidence": ["pr:123#45", "doc:678"]}
+```
+
+- `members`는 방의 구성원 전부. bot-runtime의 `on_behalf_of`와 같은 `slack:<팀>/<사용자>` 모양이고 팀은 그 사람이 속한 워크스페이스임
+- 부르는 쪽은 봇 사용자(`is_bot`)만 뺌. 게스트와 다른 워크스페이스에서 초대한 사람을 빼면 안 됨. 목록을 끝까지 읽지 못했으면 부르지 않고 요청자에게만 보냄
+- `evidence`는 `output.v1`의 `evidence_refs`. 근거가 없는 답은 이 API가 판단하지 않음
+
+| 상태 | 본문 | 때 |
+|---|---|---|
+| 200 | `{"audience":"room"}` | 구성원 모두가 모든 근거를 볼 수 있음 |
+| 200 | `{"audience":"requester"}` | 한 사람이라도 근거 하나를 못 봄, 모르는 구성원이 있음, `members`가 빔, 근거가 없거나 모르는 유형임 |
+| 400 | `{"code":"bad_request"}` | JSON이 아님, 모르는 필드, `members`가 없거나 `null`, 근거가 없거나 100개를 넘음 |
+| 401 | `{"code":"unauthorized"}` | 서명이 없거나 틀림 |
+| 403 | `{"code":"wrong_caller"}` | 서명은 맞지만 `bot-runtime`이 아님 |
+| 413 | `{"code":"too_large"}` | 본문이 256KiB를 넘음 |
+| 503 | `{"code":"room_unavailable"}` | 구성원이나 근거를 확인하지 못함, 기한을 넘김, 정책이 걸리지 않는 접속 |
+
+- 부르는 쪽은 200이고 `audience`가 `room`일 때만 방에 게시함. 나머지는 연결 실패를 포함해 모두 요청자에게만 보냄(bot-runtime#34)
+- 누가 무엇을 못 보는지는 응답과 로그에 없음. 이유도 나누지 않아 모르는 구성원과 권한이 없는 구성원이 같은 답을 받음
+- 503의 원인은 로그 `방 구성원의 열람 여부를 확인하지 못함`에만 있음
+
+판정(`authz.Room`)
+
+- 구성원을 `people_by_slack()`으로 사람에 잇고 한 명이라도 이어지지 않으면 거짓. 외부에서 초대한 사람은 `Person`이 없어 여기서 걸림
+- `NewRoom`에 넘긴 워크스페이스가 아닌 구성원은 이름을 찾지 않고 모르는 사람으로 봄. Slack의 사용자 ID는 워크스페이스가 다르면 같은 사람이라고 볼 수 없음
+- 사람마다 통과하는 표지는 「주체와 역할」과 같음. 근거는 구성원 한 명의 `As`로 읽고 나머지는 그 표지로 견줌. 표지가 빠진 비공개 객체는 누구에게도 보이지 않으므로 한 명으로 읽어도 결과가 같음
+- 결과는 물어본 때의 것임. 나중에 방에 들어온 사람이 지난 글을 보는 것은 막지 못함
+
 ## 오류와 실패 때 동작
 
 | 상황 | 결과 |
@@ -236,9 +270,17 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 | 요청자의 계정 | `sites`를 보지 않음 | `TestBotRefusedBeforeDatabase` |
 | 소유 팀의 저장소 | `team_markings()`에서 소유나 구성원의 읽기 권한 중 하나를 보지 않음 | `봇_예약_실행` |
 | 역할 확인의 거부 | 오류를 200으로 돌려줌, 서명이나 호출자를 보지 않음, 기한을 지움 | `TestRoleCheck` |
+| 구성원 조회 실패 때 개인 전송 | `AllCanRead`가 조회 오류를 참으로 돌려주거나 무시함, 빈 구성원의 확인을 지움 | `TestRoom_AllCanRead` |
+| 구성원 조회 실패 때 개인 전송 | `RoomCheck`가 오류를 무시함 | `TestRoomCheck` |
+| 외부 초대 구성원 포함 | 이어지지 않은 구성원이나 다른 워크스페이스의 구성원을 빼고 판정함 | `TestRoom_AllCanRead`, `방` |
+| 외부 초대 구성원 포함 | `people_by_slack()`이 겹친 ID나 지운 사람을 돌려줌 | `방의_Slack_ID` |
+| 방 구성원 모두 | 첫 사람만 견줌, 없는 근거를 건너뜀 | `TestRoom_AllCanRead`, `방` |
 
 ## 한계
 
+- `ontology_api`는 `people_by_slack()`으로 Slack 사용자 ID가 누구인지 확인할 수 있음. 반대로 사람의 ID에서 Slack 사용자 ID를 찾으려면 `pii`가 필요함
+- 구성원이 많은 방은 방 게시 확인이 3초 안에 끝나지 않아 503이 되고 요청자에게만 보내게 됨. 로컬 컨테이너(postgres:18.7)에 사람 9,000명과 저장소 접근 목록 500개를 넣고 근거 100개로 잰 시간은 구성원 100명에 0.3~0.5초, 1,000명에 3.3~3.9초. 같은 장비에서 다른 작업이 함께 돌 때는 1,000명에 7~19초
+- `Person`이 있는 게스트는 직원과 똑같이 표지로만 판단함. 표지 없는 객체는 볼 수 있는 것으로 봄
 - `ontology_api`의 비밀번호를 가진 쪽은 `ontology.subject`를 마음대로 정할 수 있음. 행 보안은 API의 실수를 막고, 비밀번호가 샌 것은 막지 못함
 - 그룹에서 뺀 사람은 IdP 동기화(1시간) 뒤에 역할을 잃음. 급하면 `collector idp`를 실행함
 - 하위 팀의 구성원이 상위 팀의 `member`이자 상위 팀에 준 역할도 가짐
