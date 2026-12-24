@@ -1255,7 +1255,7 @@ $ bin/ontology -d <저널> check
   - `collect/resync`: 구간의 재처리, 보관 30일 밖의 전체 재대조, 수집기의 커서가 그대로인지를 `ontology resync` 명령으로 확인함.
   - `cmd/collector`: 설정한 출처마다 재대조가 생기는지, 수집기가 `resync`를 받는지를 확인함.
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
-  - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함. 행 보안이 주체마다 통과한 표지의 객체만 보여 주는지, 요청 사이에 주체가 남지 않는지는 `ontology_api`와 `ontology_analyst`로 직접 질의해 확인함.
+  - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함. 행 보안이 주체마다 통과한 표지의 객체만 보여 주는지, 요청 사이에 주체가 남지 않는지는 `ontology_api`와 `ontology_analyst`로 직접 질의해 확인함. 방 구성원 모두가 볼 수 있는지의 판정을 구성원마다 읽은 결과와 견줌.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
   - `api`: 질의의 조건, 링크, 쪽 나눔, 상한 셋을 `ontology_api`로 접속한 처리기로 확인함. 숨은 객체를 넣기 전과 뒤의 응답이 같은지도 봄.
   - `retention`: 월 파티션과 보관 기간의 경계, 지워진 객체의 정리, Temporal 예약을 확인함. Temporal 개발 서버는 테스트가 내려받아 띄움.
@@ -1299,10 +1299,11 @@ export ONTOLOGY_API_LISTEN_ADDRESS=127.0.0.1:8080
 export ONTOLOGY_API_DATABASE_URL='postgres://ontology_api@<호스트>/ontology?sslmode=verify-full&passfile=<파일>'
 export ONTOLOGY_ROLES_FILE=authz/testdata/roles.json
 export ONTOLOGY_CALLER_KEYS_FILE=<키 파일>
+export ONTOLOGY_SLACK_WORKSPACE=<Slack 워크스페이스 ID>
 go run ./cmd/api
 ```
 
-- 경로는 `POST /v1/query`(객체 집합 질의), `GET /v1/issues/{id}`(이슈의 저장소), `POST /v1/authz/role-check`(역할 확인), `GET /healthz`, `GET /readyz`.
+- 경로는 `POST /v1/query`(객체 집합 질의), `GET /v1/issues/{id}`(이슈의 저장소), `POST /v1/authz/role-check`(역할 확인), `POST /v1/authz/room-check`(방 구성원의 열람 확인), `GET /healthz`, `GET /readyz`.
 - 정의는 지금 폴더의 `types/`, `links/`, `schema/`에서 읽음. 다른 폴더면 `ONTOLOGY_DEFINITIONS_DIR`에 적음.
 - 요청과 응답의 형식은 `api/openapi.yaml`, 조건의 문법과 상한, 키 파일의 모양은 `docs/design/query.md`에 있음.
 - 종료 코드: 신호를 받고 끝나면 0, 설정이나 실행의 오류는 1, 인자가 있으면 2.

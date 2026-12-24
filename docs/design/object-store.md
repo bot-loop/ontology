@@ -18,7 +18,8 @@
 | `migrations/0012_repo_access.sql` | 저장소별 접근 목록 `repo_access`와 표지의 함수. `markings.md`. 이력과 `sql/grants.sql`의 대상이 아님 |
 | `migrations/0013_partitions.sql` | 월 파티션, 보관 기간 설정, 정리 함수. 아래 「월 파티션과 보관 기간」. `keep_history()`와 `attach_history()`도 새로 정의함 |
 | `migrations/0015_row_security.sql` | 행 보안의 함수. 주체의 표지, 가림 열과 이력을 읽는 함수, 정책을 만드는 함수. `authz.md` |
-| `migrations/0017_query.sql` | 이슈의 소유 팀을 찾는 함수 `issue_owner()`와 `obj_commit (committed_at)`의 인덱스. `query.md` |
+| `migrations/0017_people_by_slack.sql` | Slack 사용자 ID로 `Person`의 ID만 찾는 함수. `ontology_api`만 실행함. `authz.md` |
+| `migrations/0018_query.sql` | 이슈의 소유 팀을 찾는 함수 `issue_owner()`와 `obj_commit (committed_at)`의 인덱스. `query.md` |
 | `sql/grants.sql` | 지금 정의의 권한과 행 보안의 정책 전체. PR에서 권한의 차이를 읽는 자리 |
 | `store/objects.go`, `cmd/grants-gen` | 정의에서 `sql/grants.sql`을 만듦 |
 | `actionlog/`, `cmd/action-log` | 연쇄를 검사하는 패키지와 명령 |

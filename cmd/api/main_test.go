@@ -43,7 +43,8 @@ func setUp(t *testing.T) {
 	t.Setenv("ONTOLOGY_API_DATABASE_URL", nowhere)
 	t.Setenv("ONTOLOGY_ROLES_FILE", "../../authz/testdata/roles.json")
 	t.Setenv("ONTOLOGY_DEFINITIONS_DIR", "../..")
-	setKeys(t, `{"approval": ["`+keyOf("0a")+`"], "bot-approval": ["`+keyOf("0b")+`"], "ontology-ui": ["`+keyOf("0c")+`", "`+keyOf("0d")+`"]}`)
+	t.Setenv("ONTOLOGY_SLACK_WORKSPACE", "T0EXAMPLE")
+	setKeys(t, `{"approval": ["`+keyOf("0a")+`"], "bot-approval": ["`+keyOf("0b")+`"], "bot-runtime": ["`+keyOf("0e")+`"], "ontology-ui": ["`+keyOf("0c")+`", "`+keyOf("0d")+`"]}`)
 }
 
 func TestSettings(t *testing.T) {
@@ -55,7 +56,7 @@ func TestSettings(t *testing.T) {
 	if len(s.keys["ontology-ui"]) != 2 || len(s.keys["approval"]) != 1 || len(s.set.Objects) == 0 || len(s.roles.Roles) == 0 {
 		t.Errorf("읽은 설정 %+v", s)
 	}
-	for _, name := range []string{"ONTOLOGY_API_LISTEN_ADDRESS", "ONTOLOGY_API_DATABASE_URL", "ONTOLOGY_ROLES_FILE", "ONTOLOGY_CALLER_KEYS_FILE"} {
+	for _, name := range []string{"ONTOLOGY_API_LISTEN_ADDRESS", "ONTOLOGY_API_DATABASE_URL", "ONTOLOGY_ROLES_FILE", "ONTOLOGY_CALLER_KEYS_FILE", "ONTOLOGY_SLACK_WORKSPACE"} {
 		t.Run(name, func(t *testing.T) {
 			setUp(t)
 			t.Setenv(name, "")
@@ -64,6 +65,13 @@ func TestSettings(t *testing.T) {
 			}
 		})
 	}
+	t.Run("워크스페이스의 이름", func(t *testing.T) {
+		setUp(t)
+		t.Setenv("ONTOLOGY_SLACK_WORKSPACE", "acme")
+		if _, err := readSettings(); err == nil || !strings.Contains(err.Error(), "ONTOLOGY_SLACK_WORKSPACE") {
+			t.Errorf("오류 %v", err)
+		}
+	})
 	t.Run("틀린 정의", func(t *testing.T) {
 		setUp(t)
 		t.Setenv("ONTOLOGY_DEFINITIONS_DIR", t.TempDir())
@@ -145,6 +153,7 @@ func TestPools(t *testing.T) {
 		{"POST", "/v1/query", "ontology-ui", "0d", `{"subject": "person:1", "type": "Repo"}`, "queries"},
 		{"POST", "/v1/authz/role-check", "bot-approval", "0b", `{"subject": "person:1", "roles": ["admin"]}`, "checks"},
 		{"GET", "/v1/issues/issue:I_1=", "approval", "0a", "", "checks"},
+		{"POST", "/v1/authz/room-check", "bot-runtime", "0e", `{"members": ["slack:T0EXAMPLE/U1"], "evidence": ["repo:1"]}`, "checks"},
 		{"GET", "/readyz", "", "", "", "checks"},
 	} {
 		dialed = nil

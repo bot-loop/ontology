@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -43,7 +44,10 @@ const (
 )
 
 // callers는 키 파일에 적을 수 있는 호출자.
-var callers = []string{"approval", "bot-approval", "ontology-ui"}
+var callers = []string{"approval", "bot-approval", "bot-runtime", "ontology-ui"}
+
+// workspaceID는 Slack 워크스페이스의 ID. 이름을 적으면 방의 구성원이 모두 모르는 사람이 됨.
+var workspaceID = regexp.MustCompile(`^[TE][A-Z0-9]+$`)
 
 func main() { os.Exit(run(os.Args[1:], os.Stderr)) }
 
@@ -64,6 +68,7 @@ func run(args []string, stderr io.Writer) int {
 
 type settings struct {
 	listen, database string
+	workspace        string
 	roles            authz.Config
 	keys             map[string][]reqauth.Key
 	set              defs.Set
@@ -75,12 +80,16 @@ func readSettings() (settings, error) {
 	for name, to := range map[string]*string{
 		"ONTOLOGY_API_LISTEN_ADDRESS": &s.listen,
 		"ONTOLOGY_API_DATABASE_URL":   &s.database, // 비면 PG* 환경 변수의 다른 역할로 접속할 수 있음
+		"ONTOLOGY_SLACK_WORKSPACE":    &s.workspace,
 		"ONTOLOGY_ROLES_FILE":         &roles,
 		"ONTOLOGY_CALLER_KEYS_FILE":   &keys,
 	} {
 		if *to = os.Getenv(name); *to == "" {
 			return settings{}, fmt.Errorf("%s가 비어 있음", name)
 		}
+	}
+	if !workspaceID.MatchString(s.workspace) {
+		return settings{}, fmt.Errorf("ONTOLOGY_SLACK_WORKSPACE가 워크스페이스의 ID가 아님: %q", s.workspace)
 	}
 	var err error
 	if s.roles, err = readRoles(roles); err != nil {
@@ -180,7 +189,9 @@ func (p pools) close() {
 func routes(p pools, s settings, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/query", api.Query(authz.NewDecider(p.queries, s.roles), s.set, s.keys, log))
-	mux.Handle("POST /v1/authz/role-check", api.RoleCheck(authz.NewDecider(p.checks, s.roles), s.keys, log))
+	checks := authz.NewDecider(p.checks, s.roles)
+	mux.Handle("POST /v1/authz/role-check", api.RoleCheck(checks, s.keys, log))
+	mux.Handle("POST /v1/authz/room-check", api.RoomCheck(authz.NewRoom(checks, s.workspace), s.keys, log))
 	mux.Handle("GET /v1/issues/{id}", api.IssueOwner(p.checks, s.set, s.keys, log))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {

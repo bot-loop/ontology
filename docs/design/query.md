@@ -1,7 +1,7 @@
 # 객체 집합 질의 API
 
 - 이슈: #27. 근거: ADR-0003, `architecture.md` 「질의」. 정한 이유와 설계할 때 잰 시간은 `tasks/on-query-api.md`
-- 코드: `api/query.go`(처리기), `api/plan.go`(요청을 SQL로 바꿈, 커서, `stale`), `api/issue.go`(이슈 조회), `cond/cond.go`(조건 문법), `cmd/api`(서버), `migrations/0017_query.sql`
+- 코드: `api/query.go`(처리기), `api/plan.go`(요청을 SQL로 바꿈, 커서, `stale`), `api/issue.go`(이슈 조회), `cond/cond.go`(조건 문법), `cmd/api`(서버), `migrations/0018_query.sql`
 - 형식의 원본은 `api/openapi.yaml`
 
 ## `POST /v1/query`
@@ -208,16 +208,17 @@ bot-approval이 `close_issue`를 누를 때 소유 팀을 찾으려고 읽음. �
 | `ONTOLOGY_API_DATABASE_URL` | `ontology_api`로 접속하는 주소. 필수. `reconcile`이 쓰는 이름과 같음. 비밀번호는 `passfile=<파일>` |
 | `ONTOLOGY_ROLES_FILE` | `authz_roles.v1` 파일. 필수 |
 | `ONTOLOGY_CALLER_KEYS_FILE` | 호출자마다 키 하나나 둘. 필수. bot-approval의 `APPROVAL_CALLER_KEYS_FILE`과 같은 모양 |
+| `ONTOLOGY_SLACK_WORKSPACE` | `Person.slack_user_id`가 속한 Slack 워크스페이스의 ID(`T`나 `E`로 시작). 필수. 방 게시 확인이 다른 워크스페이스의 구성원을 가려냄 |
 | `ONTOLOGY_DEFINITIONS_DIR` | `types/`, `links/`, `schema/`가 있는 폴더. 비면 지금 폴더 |
 
 ```json
-{"approval": ["<16진 64자>"], "bot-approval": ["<16진 64자>"], "ontology-ui": ["<16진 64자>"]}
+{"approval": ["<16진 64자>"], "bot-approval": ["<16진 64자>"], "bot-runtime": ["<16진 64자>"], "ontology-ui": ["<16진 64자>"]}
 ```
 
 - 키 파일의 모르는 호출자, 겹친 이름, 빈 목록, 셋 이상의 키, 16진 64자가 아닌 키는 시작 오류. 오류에 키의 글자를 넣지 않음. 빠진 호출자는 허용하고 그 호출자의 요청은 401
-- 연결 풀은 둘. 질의가 6개까지, 역할 확인과 이슈 조회와 `readyz`가 4개까지 씀. 10초짜리 질의가 몰려도 1초 안에 답해야 하는 승인 확인이 연결을 기다리지 않음. 합한 10개는 bot-deploy의 PgBouncer가 `ontology`에 여는 수(`pool_size`)와 같음
+- 연결 풀은 둘. 질의가 6개까지, 역할 확인, 방 게시 확인, 이슈 조회, `readyz`가 4개까지 씀. 10초짜리 질의가 몰려도 1초 안에 답해야 하는 승인 확인이 연결을 기다리지 않음. 합한 10개는 bot-deploy의 PgBouncer가 `ontology`에 여는 수(`pool_size`)와 같음
 - 정의는 `defs`로 읽음. 검사에 걸리면 시작하지 않음
-- 경로: `POST /v1/authz/role-check`, `POST /v1/query`, `GET /v1/issues/{id}`, `GET /healthz`, `GET /readyz`. 다른 경로와 메서드는 `http.ServeMux`의 404와 405
+- 경로: `POST /v1/authz/role-check`, `POST /v1/authz/room-check`, `POST /v1/query`, `GET /v1/issues/{id}`, `GET /healthz`, `GET /readyz`. 다른 경로와 메서드는 `http.ServeMux`의 404와 405
 - `healthz`는 늘 200. `readyz`는 2초 안에 `SELECT row_security_active('public.obj_person')`이 참이면 200, 아니면 503. 둘 다 서명이 없고 본문이 비어 있음
 - 서버의 기한: 머리글 10초, 요청 읽기 10초, 응답까지 30초. `SIGTERM`을 받으면 새 연결을 받지 않고 20초까지 하던 요청을 끝냄
 - TLS는 앞의 프록시가 맡음. 이 프로그램은 HTTP로 받음
