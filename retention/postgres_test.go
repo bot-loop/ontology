@@ -367,7 +367,7 @@ func testExistingRows(t *testing.T) {
 	const rows = "SELECT id, valid_from, bot FROM obj_bot_run; SELECT * FROM obj_repo_history ORDER BY valid_to"
 	var want string
 	for _, file := range files {
-		if filepath.Base(file) == "0012_partitions.sql" {
+		if filepath.Base(file) == "0013_partitions.sql" {
 			before("-c", addRun("1"), "-c", `INSERT INTO obj_repo_history
 				SELECT at, at, '{"id": "repo:1"}' FROM generate_series(now() - interval '3 months', now(), interval '1 month') at`)
 			want = before("-c", rows)
