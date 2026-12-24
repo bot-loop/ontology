@@ -2,7 +2,7 @@
 
 이슈 #24의 구현 계약임. 구현 작업은 이 문서의 SQL, 이름, 오류의 처리를 그대로 따름.
 배경은 ADR-0003 「권한」, `docs/design/architecture.md` 「권한」, `docs/design/markings.md` 「뒤 작업이 지킬 것」에 있음.
-기준 코드는 main 615f251.
+기준 코드는 main ce92c6f.
 
 ## 목표
 
@@ -86,8 +86,8 @@
 
 ## `migrations/NNNN_row_security.sql`
 
-아래 그대로임. 번호는 구현할 때 main의 마지막 번호 다음으로 맞춤(지금은 0013). #12의 열린 PR(#76)도 0013과 0014를 씀.
-권한 SQL이 이 파일의 함수를 부르므로 `NNNN_grants.sql`은 반드시 다음 번호임.
+아래 그대로임. 번호는 구현할 때 main의 마지막 번호 다음으로 맞춤(지금은 0015).
+권한 SQL이 이 파일의 함수를 부르므로 `NNNN_grants.sql`은 반드시 다음 번호임(지금은 0016).
 
 ```sql
 -- 행 보안. 주체가 통과하는 표지로 행을 거름. 규칙은 docs/design/authz.md
@@ -202,6 +202,8 @@ GRANT EXECUTE ON FUNCTION markings_complete(text, text[]) TO ontology_analyst;
 
 - `NULL || 배열`은 그 배열이라 `passed_markings()`의 `WHERE s.markings IS NOT NULL`을 빼면 모르는 주체가 표지 없는 객체를 봄
 - `ontology.role_markings`에 `repo:`나 `team:`을 넣어도 버려짐
+- 월 파티션이 있는 `monthly` 스키마는 서비스 역할이 읽지 못해 부모 표의 정책을 돌아갈 길이 없음
+- 표를 파티션으로 바꾸는 마이그레이션 뒤에는 권한 SQL을 다시 적용해야 함. 그 전에는 새 표에 권한과 정책이 없고 링크의 정책이 옛 표를 가리킴
 - `keep_policy`는 정책의 모양과 원래 글을 주석에 적어 두고, 같으면 표를 잠그지 않음. 첫 적용과 정책이 바뀐 적용은 그 표에 `ACCESS EXCLUSIVE` 잠금을 짧게 잡음
 
 ## `sql/grants.sql`에 더하는 것
@@ -367,8 +369,7 @@ func RoleCheck(roles Roles, keys map[string][]reqauth.Key, log *slog.Logger) htt
 
 | 파일 | 다른 작업 | 나누는 방법 |
 |---|---|---|
-| `migrations/`의 번호, `sql/grants.sql`, `store/objects.go`, `store/postgres_test.go` | #12(PR #76) | 뒤에 병합되는 쪽이 번호를 올리고 `sql/grants.sql`을 다시 만듦. #12가 뒤면 표를 바꾸는 파일 다음에 권한 SQL이 있어야 함. 그 사이에는 새 표에 권한과 정책이 없고 링크의 정책이 옛 표를 가리킴 |
-| `README.md`, `docs/design/object-store.md`, `docs/design/architecture.md` | #12, #21(PR #91) | 각자 자기 줄만 고침 |
+| `README.md`, `go.mod`, `go.sum` | #21(PR #91) | 각자 자기 줄만 고침 |
 | `docs/design/collect-ops.md` | #21 | 이 작업은 「게이트웨이의 차단 목록」 절만 고침 |
 | `subject_markings()` | #25 | 새 마이그레이션의 `CREATE OR REPLACE`로 `team:`을 더함 |
 
@@ -432,7 +433,7 @@ go test -race ./...
 go run ./cmd/migrate-gen -check -base origin/main
 go run ./cmd/grants-gen | diff - sql/grants.sql
 go test -race -p 1 -count=1 -v -tags integration ./authz/... ./api/...                    # 버려도 되는 Postgres 18. PG* 환경 변수
-go test -p 1 -count=1 -tags integration ./store/... ./actionlog/... ./collect/... ./worm/... # 같은 서버
+go test -p 1 -count=1 -tags integration ./store/... ./actionlog/... ./collect/... ./retention/... ./worm/... # 같은 서버
 tools/compat/run.sh                                                                      # docker가 필요함
 ```
 
@@ -445,22 +446,24 @@ tools/compat/run.sh                                                             
 - 표지별 보임, 연결 하나짜리 풀, 모르는 주체, superuser와 소유자의 접속, 가림 속성, 이력, 분석가, 설정 위조, 정책의 재적용이 위에 적은 대로 나옴
 - 직접 빼 본 것: `IS NOT NULL`, `<@`, `api` 정책, `protect_rows()`, `set_config`의 셋째 인자. 다섯 모두 시제품의 테스트가 실패함. 표의 나머지는 빼 보지 않음
 - `TestReadConfig`, `TestHolds`, `TestRoleCheck`에 적은 경우가 통과함
-- `store`, `authz`, `actionlog`, `collect`의 DB 테스트가 통과함. 「고칠 파일」의 `store/objects_test.go` 네 테스트만 기대 글이 달라 실패함
+- `store`, `authz`, `retention`, `actionlog`, `collect`의 DB 테스트가 통과함. 「고칠 파일」의 `store/objects_test.go` 네 테스트만 기대 글이 달라 실패함
+- `collect/access`의 `예약`이 붐비는 기계에서 한 번 실패함. 따로 다섯 번씩 돌리면 이 시제품과 main에서 모두 통과함. 원인은 찾지 못함
 - 호환 CI의 이전 버전(a8bdadf)은 `수집기의_쓰기`를 더 빼면 통과함. `run.sh` 대신 같은 순서의 명령으로 확인함
-- #12의 PR(c46e695)의 표 변경을 이 SQL 뒤에 적용하면 `ontology_api`가 커밋을 읽지 못함. 권한 SQL을 다시 적용하면 권한과 정책이 새 표로 돌아옴
+- 이 SQL을 적용한 뒤 `obj_commit`을 파티션 표로 바꾸면 `ontology_api`가 커밋을 읽지 못함. 권한 SQL을 다시 적용하면 권한과 정책이 새 표로 돌아옴
 
-서버의 CPU 시간. 저장소 2,000개(절반이 비공개), 커밋 100만 개, 주체가 통과하는 표지 2,001개. 개발용 맥 한 대에서 다른 작업과 함께 실행함
+서버의 CPU 시간. 저장소 2,000개(절반이 비공개), 커밋 100만 개, 주체가 통과하는 표지 2,001개. 개발용 맥 한 대에서 다른 작업과 함께 실행함. 마지막 열만 커밋이 파티션 표가 되기 전에 잼
 
 | 질의 | 정책 없음 | 위 정책 | `markings_complete()`만 부르는 정책 |
 |---|---|---|---|
-| 비공개 커밋 1만 개 | 0.05초 | 0.33초 | 0.52초 |
-| 공개 커밋 1만 개 | 0.04초 | 0.22초 | 0.94초 |
-| 비공개 PR 1,000개에서 커밋 1만 개 | 0.05초 | 1.0초 | 1.5초 |
-| 공개 PR 1,000개에서 커밋 1만 개 | 0.04초 | 0.61초 | 2.8초 |
-| `calls` 4단계, 객체 1,503개 | 0.01초 미만 | 0.15초 | 0.13초 |
+| 비공개 커밋 1만 개 | 0.02초 | 0.26초 | 0.52초 |
+| 공개 커밋 1만 개 | 0.02초 | 0.16초 | 0.94초 |
+| 비공개 PR 1,000개에서 커밋 1만 개 | 0.03초 | 0.82초 | 1.5초 |
+| 공개 PR 1,000개에서 커밋 1만 개 | 0.04초 | 0.52초 | 2.8초 |
+| `calls` 4단계, 객체 1,503개 | 0.01초 미만 | 0.09초 | 0.13초 |
 
 - 셋째 열은 처음에 만든 정책임. 기계가 붐빌 때 걸린 시간이 6초까지 늘어 질의 상한 10초에 가까웠고 `Complete`의 앞 두 조건을 더함
-- 이력 100만 행에서 한 객체의 `object_history()`는 0.02~0.15초. 같은 표에 정책을 걸고 직접 읽으면 표 전체를 훑어 201초가 걸림. `->>`가 `LEAKPROOF`가 아니라 정책보다 먼저 실행되지 못함([문서](https://www.postgresql.org/docs/18/rules-privileges.html))
+- 커밋은 모두 한 파티션에 있었음. 여러 달에 나뉜 표의 시간은 재지 않음
+- 이력 100만 행에서 한 객체의 `object_history()`는 0.02~0.15초. 같은 표에 정책을 걸고 직접 읽으면 표 전체를 훑어 201초가 걸림(이것도 파티션 표가 되기 전). `->>`가 `LEAKPROOF`가 아니라 정책보다 먼저 실행되지 못함([문서](https://www.postgresql.org/docs/18/rules-privileges.html))
 
 ## 한계
 
