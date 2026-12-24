@@ -39,7 +39,9 @@ func TestPostgres(t *testing.T) {
 	store := core.NewStore(db)
 	t.Run("알림_해소", func(t *testing.T) { testResolved(t, store, db) })
 	t.Run("재대조", func(t *testing.T) { testReconcile(t, store, db) })
-	t.Run("게이트웨이", func(t *testing.T) { testMarkBlocks(t, connect(t, "ontology_api", pgtest.Database)) })
+	t.Run("게이트웨이", func(t *testing.T) {
+		testMarkBlocks(t, connect(t, "ontology_api", pgtest.Database), connect(t, "", pgtest.Database))
+	})
 	t.Run("반영_지연", func(t *testing.T) { testLag(t, store, db) })
 }
 
@@ -240,7 +242,8 @@ type gate struct{ read func() ([]Block, error) }
 func (gate) Name() string                              { return "edge-1" }
 func (g gate) Blocks(context.Context) ([]Block, error) { return g.read() }
 
-func testMarkBlocks(t *testing.T, db *pgxpool.Pool) {
+// admin은 superuser. 주체 없는 ontology_api에는 고칠 행이 보이지 않아 준비하는 UPDATE를 대신 실행함.
+func testMarkBlocks(t *testing.T, db, admin *pgxpool.Pool) {
 	end := time.Now().Add(12 * time.Hour).Truncate(time.Second)
 	insert := func(id, cidr, gateway string, expires time.Time) {
 		t.Helper()
@@ -253,7 +256,7 @@ func testMarkBlocks(t *testing.T, db *pgxpool.Pool) {
 	insert("cleaned", "198.51.100.4/32", "edge-1", time.Now().Add(-time.Minute))
 	insert("other", "198.51.100.5/32", "edge-2", end)
 	insert("released", "198.51.100.7/32", "edge-1", end)
-	must(t, db, "UPDATE obj_ip_block SET removed_at = now() WHERE id = 'ip_block:released'")
+	must(t, admin, "UPDATE obj_ip_block SET removed_at = now() WHERE id = 'ip_block:released'")
 	entries := []Block{{"same", "198.51.100.1/32", end}, {"widened", "198.51.100.0/24", end}, {"released", "198.51.100.7/32", end}, {"manual", "203.0.113.9/32", end}}
 	mark := func(read func() ([]Block, error), want Marked) {
 		t.Helper()
@@ -284,7 +287,7 @@ func testMarkBlocks(t *testing.T, db *pgxpool.Pool) {
 
 	// 목록을 읽는 사이 실행기가 넣은 차단은 옛 목록으로 판정하지 않음
 	entries = entries[:1]
-	must(t, db, "UPDATE obj_ip_block SET removed_at = now() WHERE id IN ('ip_block:missing', 'ip_block:widened')")
+	must(t, admin, "UPDATE obj_ip_block SET removed_at = now() WHERE id IN ('ip_block:missing', 'ip_block:widened')")
 	mark(func() ([]Block, error) {
 		insert("late", "198.51.100.6/32", "edge-1", end)
 		return entries, nil

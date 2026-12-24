@@ -131,12 +131,17 @@ func testClock(t *testing.T) {
 	}
 }
 
-// 수집기가 자기 비밀번호로 접속해 출처 역할로 두 번 쓰고, API 역할이 지난 상태를 읽음.
+// 수집기가 자기 비밀번호로 접속해 출처 역할로 두 번 쓰고, 비공개 저장소의 구성원을 주체로 정한 API 역할이 지난 상태를 읽음.
 func testCollector(t *testing.T) {
+	pgtest.Run(t, pgtest.As("", "-c", `INSERT INTO obj_person (id, source_system, source_version, observed_at, markings, active) VALUES ('person:1', 'idp', '1', now(), '{}', true);
+		INSERT INTO repo_access VALUES ('repo:2', 'private', '{person:1}', now())`))
+	read := func(sql string) string {
+		return strings.TrimSpace(pgtest.Run(t, pgtest.As("ontology_api", "-c", "BEGIN; SET LOCAL ontology.subject = 'person:1'; "+sql+"; COMMIT")))
+	}
 	upsert := func(version, name string) string {
 		return `BEGIN; SET LOCAL ROLE ontology_sync_github;
 			INSERT INTO obj_repo (id, source_system, source_version, observed_at, markings, full_name)
-			VALUES ('repo:2', 'github', '` + version + `', now(), '{}', '` + name + `')
+			VALUES ('repo:2', 'github', '` + version + `', now(), '{repo:2}', '` + name + `')
 			ON CONFLICT (id) DO UPDATE SET source_version = excluded.source_version, full_name = excluded.full_name
 			WHERE obj_repo.source_version < excluded.source_version; COMMIT`
 	}
@@ -146,12 +151,12 @@ func testCollector(t *testing.T) {
 	pgtest.Run(t, pgtest.As("ontology_sync", "-c", upsert("1", "late")))
 	sql := strings.ReplaceAll(`SELECT full_name FROM obj_repo WHERE id = 'repo:2' AND valid_from <= AT
 		UNION ALL
-		SELECT (jsonb_populate_record(NULL::obj_repo, state)).full_name FROM obj_repo_history
-		 WHERE state->>'id' = 'repo:2' AND valid_from <= AT AND AT < valid_to`, "AT", "'"+asOf+"'")
-	if out := pgtest.Run(t, pgtest.As("ontology_api", "-c", sql)); out != "old\n" {
+		SELECT (jsonb_populate_record(NULL::obj_repo, state)).full_name FROM object_history('obj_repo', 'repo:2')
+		 WHERE valid_from <= AT AND AT < valid_to`, "AT", "'"+asOf+"'")
+	if out := read(sql); out != "old" {
 		t.Errorf("%s의 이름 %q", asOf, out)
 	}
-	if out := pgtest.Run(t, pgtest.As("ontology_api", "-c", "SELECT full_name FROM obj_repo WHERE id = 'repo:2'")); out != "new\n" {
+	if out := read("SELECT full_name FROM obj_repo WHERE id = 'repo:2'"); out != "new" {
 		t.Errorf("지금 이름 %q", out)
 	}
 	pgtest.Denied(t, "ontology_sync", "BEGIN; SET LOCAL ROLE ontology_sync_slack; UPDATE obj_repo SET full_name = 'x'")
@@ -221,19 +226,14 @@ func testPrivileges(t *testing.T, set defs.Set) {
 		}
 		return "ontology_sync_" + strings.TrimPrefix(string(w), "source:")
 	}
-	history := func(table string) {
-		for _, column := range []string{"valid_from", "valid_to", "state"} {
-			allow("ontology_api", "SELECT", table+"_history", column)
-		}
-	}
 	record := map[string]bool{"Proposal": true, "Approval": true, "Execution": true, "Outcome": true}
 	for name, o := range set.Objects {
 		table := "obj_" + defs.TableName(name)
-		history(table)
-		readers := map[string]bool{"ontology_api": true, "ontology_derive": true}
+		// 가림 표지가 붙은 열을 읽지 못하는 역할이면 거짓. 그 열을 쓰는 수집기는 읽음
+		readers := map[string]bool{"ontology_analyst": false, "ontology_api": false, "ontology_derive": false}
 		for _, p := range o.Properties {
-			if w := writer(p.Writer); w != "ontology_derive" {
-				readers[w] = true
+			if strings.HasPrefix(string(p.Writer), "source:") {
+				readers[writer(p.Writer)] = true
 			}
 		}
 		for role := range readers {
@@ -243,8 +243,8 @@ func testPrivileges(t *testing.T, set defs.Set) {
 			}
 		}
 		for column, p := range o.Properties {
-			for role := range readers {
-				if role != "ontology_derive" || len(p.Markings) == 0 {
+			for role, masked := range readers {
+				if masked || len(p.Markings) == 0 {
 					allow(role, "SELECT", table, column)
 				}
 			}
@@ -286,8 +286,7 @@ func testPrivileges(t *testing.T, set defs.Set) {
 	recordLinks := map[string]bool{"approval_of": true, "execution_of": true, "outcome_of": true, "proposal_targets": true, "proposed_in": true}
 	for name, l := range set.Links {
 		table := "link_" + name
-		history(table)
-		for role := range map[string]bool{"ontology_api": true, "ontology_derive": true, writer(l.Writer): true} {
+		for role := range map[string]bool{"ontology_analyst": true, "ontology_api": true, "ontology_derive": true, writer(l.Writer): true} {
 			for _, column := range []string{"from_id", "to_id", "props", "source_version", "observed_at", "valid_from"} {
 				allow(role, "SELECT", table, column)
 			}

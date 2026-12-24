@@ -30,6 +30,18 @@ func load(t *testing.T, files map[string]string) defs.Set {
 	return set
 }
 
+// complete는 표지가 빠진 비공개 객체를 거르는 조건. 정책의 글 안이라 작은따옴표가 둘임.
+const complete = `(EXISTS (SELECT FROM unnest(markings) m WHERE starts_with(m, ''repo:'')) OR id_repo(id) IN (SELECT open_repos()) OR markings_complete(id, markings))`
+
+// objectPolicies는 객체 표의 정책 셋. work는 모든 행을 읽고 쓰는 역할.
+func objectPolicies(table, work string) string {
+	return strings.NewReplacer("TABLE", table, "COMPLETE", complete, "WORK", work).Replace(
+		`SELECT keep_policy('TABLE', 'analyst', 'FOR SELECT TO ontology_analyst USING (markings = ''{}'' AND COMPLETE)');
+SELECT keep_policy('TABLE', 'api', 'FOR ALL TO ontology_api USING (markings <@ (SELECT passed_markings()) AND COMPLETE) WITH CHECK (true)');
+SELECT keep_policy('TABLE', 'work', 'FOR ALL TO WORK USING (true) WITH CHECK (true)');
+`)
+}
+
 func expectGrants(t *testing.T, files map[string]string, want string) {
 	t.Helper()
 	if got := strings.TrimPrefix(Grants(load(t, files)), preamble); got != want {
@@ -48,8 +60,7 @@ properties:
   other: {type: string, writer: source:doc_extract}
   score: {type: float, writer: derived}
 `}, `
-GRANT SELECT ON obj_aa_bb, obj_aa_bb_history TO ontology_api;
-GRANT SELECT ON obj_aa_bb TO ontology_derive;
+GRANT SELECT ON obj_aa_bb TO ontology_analyst, ontology_api, ontology_derive;
 GRANT UPDATE ("label") ON obj_aa_bb TO ontology_api;
 GRANT UPDATE ("score") ON obj_aa_bb TO ontology_derive;
 GRANT SELECT,
@@ -59,7 +70,7 @@ GRANT SELECT,
     INSERT ("deleted_at", "id", "limit", "markings", "observed_at", "source_system", "source_version"),
     UPDATE ("deleted_at", "limit", "markings", "observed_at", "source_system", "source_version")
     ON obj_aa_bb TO ontology_sync_github;
-`)
+`+objectPolicies("obj_aa_bb", "ontology_derive, ontology_sync_doc_extract, ontology_sync_github"))
 }
 
 func TestGrantsHidesMarkedColumnsFromDerive(t *testing.T) {
@@ -71,12 +82,11 @@ properties:
   login: {type: string, writer: action, markings: [pii]}
   name: {type: string, writer: action}
 `}, `
-GRANT SELECT ON obj_aa, obj_aa_history TO ontology_api;
-GRANT SELECT ("valid_from", "deleted_at", "id", "markings", "name", "observed_at", "source_system", "source_version") ON obj_aa TO ontology_derive;
+GRANT SELECT ("valid_from", "deleted_at", "id", "markings", "name", "observed_at", "source_system", "source_version") ON obj_aa TO ontology_analyst, ontology_api, ontology_derive;
 GRANT INSERT ("deleted_at", "id", "login", "markings", "name", "observed_at", "source_system", "source_version"),
     UPDATE ("deleted_at", "login", "markings", "name", "observed_at", "source_system", "source_version")
     ON obj_aa TO ontology_api;
-`)
+`+objectPolicies("obj_aa", "ontology_derive"))
 }
 
 func TestGrantsKeepsActionRecordsAppendOnly(t *testing.T) {
@@ -93,13 +103,13 @@ name: of
 writer: action
 ends: [{from: [Outcome], to: [Outcome], cardinality: many_to_one}]
 `}, `
-GRANT SELECT ON obj_outcome, obj_outcome_history TO ontology_api;
-GRANT SELECT ON obj_outcome TO ontology_derive;
+GRANT SELECT ON obj_outcome TO ontology_analyst, ontology_api, ontology_derive;
 GRANT INSERT ("deleted_at", "id", "markings", "observed_at", "source_system", "source_version") ON obj_outcome TO ontology_api;
-
-GRANT SELECT ON link_of, link_of_history TO ontology_api;
-GRANT SELECT ON link_of TO ontology_derive;
+`+objectPolicies("obj_outcome", "ontology_derive")+`
+GRANT SELECT ON link_of TO ontology_analyst, ontology_api, ontology_derive;
 GRANT INSERT ("from_id", "to_id", "props", "source_version", "observed_at") ON link_of TO ontology_api;
+SELECT keep_policy('link_of', 'read', 'FOR ALL TO ontology_analyst, ontology_api USING ((EXISTS (SELECT FROM obj_outcome o WHERE o.id = link_of.from_id)) AND (EXISTS (SELECT FROM obj_outcome o WHERE o.id = link_of.to_id))) WITH CHECK (true)');
+SELECT keep_policy('link_of', 'work', 'FOR ALL TO ontology_derive USING (true) WITH CHECK (true)');
 `)
 }
 
@@ -107,16 +117,19 @@ func TestGrantsLetsLinkWriterDelete(t *testing.T) {
 	const object = "kind: object\nname: Aa\nid_prefix: a\ncommon: {writer: action}\nproperties: {x: {type: string, writer: action}}\n"
 	set := load(t, map[string]string{
 		"types/aa.yaml": object,
+		"types/bb.yaml": strings.NewReplacer("Aa", "Bb", "id_prefix: a", "id_prefix: b").Replace(object),
 		"links/of.yaml": `kind: link
 name: of
 writer: source:idp
-ends: [{from: [Aa], to: [Aa], cardinality: many_to_one}]
+ends: [{from: [Bb, Aa], to: [Aa], cardinality: many_to_one}, {from: [Aa], to: [Bb], cardinality: many_to_one}]
 `})
 	const want = `GRANT SELECT,
     INSERT ("from_id", "to_id", "props", "source_version", "observed_at"),
     UPDATE ("props", "source_version", "observed_at"),
     DELETE
     ON link_of TO ontology_sync_idp;
+SELECT keep_policy('link_of', 'read', 'FOR ALL TO ontology_analyst, ontology_api USING ((EXISTS (SELECT FROM obj_aa o WHERE o.id = link_of.from_id) OR EXISTS (SELECT FROM obj_bb o WHERE o.id = link_of.from_id)) AND (EXISTS (SELECT FROM obj_aa o WHERE o.id = link_of.to_id) OR EXISTS (SELECT FROM obj_bb o WHERE o.id = link_of.to_id))) WITH CHECK (true)');
+SELECT keep_policy('link_of', 'work', 'FOR ALL TO ontology_derive, ontology_sync_idp USING (true) WITH CHECK (true)');
 `
 	if got := Grants(set); !strings.HasSuffix(got, want) {
 		t.Errorf("얻음\n%s\n원하는 끝\n%s", got, want)

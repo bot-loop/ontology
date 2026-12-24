@@ -114,7 +114,11 @@ action-log restore -bodies   # 마이그레이션만 적용한 빈 DB에 연쇄�
 GRANT SELECT ON action_log, action_log_head TO ontology_export;
 GRANT SELECT ON action_log, action_ref, proposal_event, obj_proposal, obj_approval, obj_execution, obj_outcome TO ontology_backup;
 GRANT EXECUTE ON FUNCTION action_body(text, jsonb) TO ontology_backup;
+SELECT keep_policy(body, 'backup', 'FOR SELECT TO ontology_backup USING (true)')
+  FROM unnest('{proposal_event,obj_proposal,obj_approval,obj_execution,obj_outcome}'::regclass[]) AS body;
 ```
+
+- 본문 표에는 행 보안이 걸려 있음(`authz.md`). 마지막 문장의 정책이 없으면 `ontology_backup`이 0행을 읽고 `backup`이 `본문이 DB에 없음`으로 실패함
 
 | 명령 | 저장소의 권한 |
 |---|---|

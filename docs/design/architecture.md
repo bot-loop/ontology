@@ -90,11 +90,11 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 | 역할 | 권한 |
 |---|---|
-| `ontology_api` | 객체·링크·이력 표 읽기, 쓰는 쪽이 `action`인 열과 링크 쓰기, 액션 기록 표(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`) `INSERT`만. `obj_proposal.status`와 연쇄 표(`action_log`, `action_log_head`, `action_ref`)는 DB의 트리거만 쓴다 |
+| `ontology_api` | 객체·링크 표를 RLS가 거른 만큼 읽기(가림 열은 뺌), 이력과 가림 열은 함수로 읽기, 쓰는 쪽이 `action`인 열과 링크 쓰기, 액션 기록 표(`obj_proposal`, `obj_approval`, `obj_execution`, `obj_outcome`, `proposal_event`) `INSERT`만. `obj_proposal.status`와 연쇄 표(`action_log`, `action_log_head`, `action_ref`)는 DB의 트리거만 쓴다 |
 | `ontology_sync_<출처>` | 그 출처가 쓰는 표와 열에만 `INSERT`, `UPDATE`(열 단위 `GRANT`). 링크는 `DELETE`까지 |
 | `ontology_derive` | 파생 속성 열만. 보관 기간이 지난 것을 지우는 정리 함수의 `EXECUTE` |
 | `ontology_migrator` | DDL. 배포 Job만 사용. 실제 역할은 DB 소유자 `ontology`(bot-deploy `docs/design/roles.md`) |
-| `ontology_analyst` | 읽기 복제본 읽기, RLS 적용. `SELECT`는 RLS 정책(#24)과 함께 준다 |
+| `ontology_analyst` | 읽기 복제본에서 표지가 없는 객체와 그 링크만 읽기. 가림 열과 이력은 못 읽음. 로그인 하나를 여럿이 써서 사람마다의 표지를 적용할 수 없음 |
 | 비상 관리자 | 시간 제한 승인 뒤 발급, 세션 기록 |
 
 ### 마이그레이션
@@ -195,7 +195,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | `member` | 팀 | 그 팀 소유 객체 읽기, 액션 제안 |
 | 승인 역할(`security-approver`, `release-approver`, `oncall`) | 전체 또는 팀 | 해당 액션 유형 승인. 액션 정의의 `approver_roles`가 가리킴 |
 | `ontology-editor` | 저장소 | 정의 PR 승인(CODEOWNERS) |
-| `analyst` | 전체 | 자유 질의, 읽기 전용 DB 복제본 접속(RLS 적용) |
+| `analyst` | 전체 | 자유 질의, 읽기 전용 DB 복제본 접속(표지 없는 객체만) |
 | `admin` | 전체 | 운영. DB 직접 접속은 시간 제한 승인 뒤 세션 기록과 함께 |
 | 봇 기본 | 봇 정의 | 정의의 `tools`(저장된 질의)와 `actions`(제안)만 |
 
@@ -205,7 +205,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 
 ### 객체 단위 권한: 표지
 
-- 모든 객체는 `markings` 배열을 갖는다. 읽으려면 모든 표지를 통과해야 한다(그리고 조건)
+- 모든 객체는 `markings` 배열을 갖는다. 읽으려면 모든 표지를 통과해야 한다(그리고 조건). 주체와 역할의 판단, RLS 정책은 `docs/design/authz.md`에 있다
 - 표지 종류
 
 | 표지 | 붙는 곳 | 통과 조건 |
@@ -217,7 +217,7 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | `pii` | Person의 도구 ID | 연락이 필요한 기능(담당 추천 등)과 `admin` |
 
 - 표지는 수집기가 출처 권한에서 계산해 붙인다. 출처에서 권한이 바뀌면 다음 동기화(1시간) 안에 반영된다. 권한 축소가 늦게 반영되는 위험은 「운영 요구사항」의 경보로 본다
-- 속성 단위 가림: 표지를 속성에도 붙일 수 있다. 통과하지 못하면 객체는 보이고 그 속성만 빈 값으로 온다(Person의 도구 ID가 첫 사례)
+- 속성 단위 가림: 표지를 속성에도 붙일 수 있다. 통과하지 못하면 객체는 보이고 그 속성만 빈 값으로 온다(Person의 도구 ID가 첫 사례). DB에서는 그 열의 `SELECT`를 거두고 함수 `person_accounts()`로만 읽는다
 
 ### 봇이 읽을 때
 
