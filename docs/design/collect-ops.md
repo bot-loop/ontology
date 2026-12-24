@@ -75,6 +75,7 @@ go run ./cmd/collector reconcile-ops
 - 목록을 읽기 시작한 뒤에 바뀐 `IpBlock`은 다음 대조로 미룸. 방금 넣은 차단을 옛 목록으로 판정하지 않음
 - 목록 파일에 있는지만 봄. 게이트웨이가 그 파일을 적용했는지는 게이트웨이의 상태를 읽는 `ops.Gateway` 구현이 있어야 알 수 있음
 - `IpBlock`은 쓰는 쪽이 `action`이라 `ontology_api`로 접속함. 이 접속은 `reconcile-ops`만 쓰고 이벤트 수집기에는 주지 않음
+- 대조하는 트랜잭션의 주체를 `svc:reconcile-ops`로 정해 `security` 표지가 붙은 `IpBlock`을 읽음. 주체가 없으면 행 보안이 모두 가림(`authz.md`)
 
 ## 설정
 

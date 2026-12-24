@@ -158,6 +158,10 @@ func MarkBlocks(ctx context.Context, db *pgxpool.Pool, gateway Gateway) (Marked,
 	}
 	var marked Marked
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// 주체가 없으면 행 보안이 security 표지가 붙은 차단을 모두 가림. docs/design/authz.md
+		if _, err := tx.Exec(ctx, "SELECT set_config('ontology.subject', 'svc:reconcile-ops', true)"); err != nil {
+			return err
+		}
 		// 목록을 읽기 시작한 뒤에 바뀐 행은 목록이 더 옛것일 수 있어 다음 대조로 미룸
 		rows, err := tx.Query(ctx, `SELECT id, valid_from < $1, cidr, expires_at, removed_at, readback_ok FROM obj_ip_block
 			WHERE gateway = $2 AND (removed_at IS NULL OR readback_ok IS NOT TRUE OR id = ANY ($3)) ORDER BY id FOR UPDATE`,

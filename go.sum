@@ -38,6 +38,8 @@ github.com/aws/aws-sdk-go-v2/service/sts v1.57.3 h1:UdcVvkuymC9/dJ7SWjhrx6Ytv8AZ
 github.com/aws/aws-sdk-go-v2/service/sts v1.57.3/go.mod h1:/Fhg1Xp5vdlhhp52VrB2yiT1oUynp+srxMAw4KGl8G0=
 github.com/aws/smithy-go v1.32.0 h1:5NA31XJg0zfhyeKUWhP+oaLjXOI+B1VbDdej8dVGiFw=
 github.com/aws/smithy-go v1.32.0/go.mod h1:ETKfyR6YQKD5kMM7NCLBFaL1TuQ+X9hLTHdy8IM7JTg=
+github.com/bot-loop/bot-approval v0.0.0-20261224024305-828b5783f0d2 h1:fDXf1m+4kcHpXXqLCDn5U3W2aEZfhtznwVS9RHMBbYM=
+github.com/bot-loop/bot-approval v0.0.0-20261224024305-828b5783f0d2/go.mod h1:8+pir7qjMIMHY9aGR6CGcur52POVlMfwYlyg+bNDP3E=
 github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c h1:x5kYcD9/l5M+tw60K0ueLI7HrVqhtYbaj8xDG7c7NwI=
 github.com/bot-loop/bot-record v0.1.2-0.20261223011144-e62dd716299c/go.mod h1:MbQlXBJMAJ5XlG0U1CkINaLM6ofmGY8PQaN1/rwvDHs=
 github.com/bot-loop/ops-board v0.0.0-20261223142506-f132e0d01bdc h1:pQ2ffAV3lNjLPKA+6k7FIT3lWo/GjDPGo7T7QtqYxAI=

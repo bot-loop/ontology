@@ -1,0 +1,17 @@
+{
+  "api_version": "authz_roles.v1",
+  "roles": {
+    "admin": ["team:platform-admins"],
+    "analyst": [],
+    "oncall": ["team:oncall"],
+    "ontology-editor": ["team:platform"],
+    "release-approver": ["team:release"],
+    "security-approver": ["team:security"],
+    "security-oncall": ["team:security"]
+  },
+  "markings": {
+    "security": ["team:security"],
+    "data:customer": [],
+    "pii": ["team:platform-admins"]
+  }
+}

@@ -1,4 +1,4 @@
-// Package authz는 객체의 표지를 정함. 통과 판정은 DB 함수가 함. 규칙은 docs/design/markings.md에 있음.
+// Package authz는 객체의 표지와, 주체가 통과하는 표지와 역할을 정함. 규칙은 docs/design/markings.md와 docs/design/authz.md에 있음.
 package authz
 
 import "strings"

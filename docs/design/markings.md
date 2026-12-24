@@ -52,7 +52,7 @@
 |---|---|---|
 | `save_repo_access(repo, visibility, logins, read_at)` | `ontology_sync_github` | 이어진 사람의 수. 더 늦게 읽은 목록이 이미 있으면 NULL |
 | `mark_private_objects()` | `ontology_sync_github` | 표지를 붙인 객체의 수 |
-| `markings_complete(object, markings)` | `ontology_api` | 참, 거짓 |
+| `markings_complete(object, markings)` | `ontology_api`, `ontology_analyst` | 참, 거짓 |
 | `person_markings(person)` | `ontology_api` | 통과하는 `repo:`·`team:` 표지. 하위 팀의 구성원은 상위 팀도 통과. 모르는 사람, 비활성, 가명 처리한 사람은 NULL |
 
 - `repo_access.readers`는 어느 서비스 역할도 읽지 못함
@@ -105,20 +105,11 @@
 
 ## 뒤 작업이 지킬 것
 
-#24가 객체 하나를 읽는 조건. `$1`은 사람의 ID이고 표지 목록 `$2`는 #24가 역할에서 더하는 표지(`security` 등)
+객체를 읽는 조건, 이력의 판단, 행 보안의 정책은 `authz.md`에 있음
 
-```sql
-WHERE (SELECT person_markings($1)) IS NOT NULL
-  AND markings_complete(o.id, o.markings)
-  AND o.markings <@ (SELECT person_markings($1) || $2::text[])
-```
-
-- 첫 조건을 빼면 안 됨. `NULL || 배열`은 그 배열이라 모르는 사람이 표지 없는 객체를 보게 됨
-- 이력을 읽을 때도 지금 행의 표지로 판단함. 옛 이력에는 비공개로 바뀌기 전의 빈 표지가 남아 있음. 지금 행이 없으면 거부
-- 함수들은 표 소유자 권한으로 `obj_repo`, `obj_issue`, `obj_person`, `obj_team`과 링크를 읽음. 정책 안에서 이 함수를 부르면서 `FORCE ROW LEVEL SECURITY`를 켜면 정책이 자기 자신을 부르게 되므로 #24가 둘 가운데 하나를 고름
 - 봇, 서비스, 팀에는 `person_markings`를 쓰지 않음. 봇은 #25가 정함
 - 저장소에 딸린 새 객체 유형을 만들면 `object_repo`, `markings_complete`, `mark_private_objects`의 유형 목록에 더함
-- #26은 방 구성원마다 위 조건을 봄
+- #26은 방 구성원마다 `authz.md`의 조건을 봄
 
 ## 확인
 

@@ -1,0 +1,70 @@
+openapi: 3.1.0
+info:
+  title: 온톨로지 API
+  version: v1
+paths:
+  /v1/authz/role-check:
+    post:
+      operationId: roleCheck
+      summary: 사람이 역할을 가졌는지 확인
+      description: |
+        호출자는 bot-approval만 받음. 200이고 allowed가 true일 때만 승인하고, 연결 실패를 포함한 나머지는 모두 거부로 다룸.
+        서명은 bot-approval의 reqauth. 판단의 기한은 1초이고 규칙은 docs/design/authz.md에 있음.
+      parameters:
+        - {name: X-Bot-Loop-Caller, in: header, required: true, schema: {const: bot-approval}}
+        - {name: X-Bot-Loop-Timestamp, in: header, required: true, description: 유닉스 초, schema: {type: string, pattern: '^[0-9]+$'}}
+        - {name: X-Bot-Loop-Signature, in: header, required: true, schema: {type: string, pattern: '^v1=[0-9a-f]{64}$'}}
+      requestBody:
+        required: true
+        description: 4KiB까지
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RoleCheck'}
+            example: {subject: 'person:123', roles: [security-approver, admin], team: 'team:payments'}
+      responses:
+        '200':
+          description: 판단함. 모르는 사람과 퇴사자는 allowed가 false
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RoleDecision'}
+        '400':
+          description: bad_request. JSON이 아님, 모르는 필드나 역할, 빈 roles나 subject, 팀 없는 member
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '401':
+          description: unauthorized. 서명이 없거나 틀림
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '403':
+          description: wrong_caller. bot-approval이 아님
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '413':
+          description: too_large. 본문이 4KiB를 넘음
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: role_unavailable. 역할을 확인하지 못함
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+components:
+  schemas:
+    RoleCheck:
+      type: object
+      additionalProperties: false
+      required: [subject, roles]
+      properties:
+        subject: {type: string, minLength: 1, description: '주체의 ID. person:<id>'}
+        roles:
+          type: array
+          minItems: 1
+          description: 물어보는 역할. 앞에 적은 것을 먼저 봄
+          items:
+            enum: [admin, analyst, member, oncall, ontology-editor, release-approver, security-approver, security-oncall]
+        team: {type: string, default: '', description: '제안 대상의 소유 팀. team:<slug>. roles에 member가 있으면 필수'}
+    RoleDecision:
+      type: object
+      required: [allowed, role]
+      properties:
+        allowed: {type: boolean}
+        role: {type: string, description: roles 가운데 처음으로 가진 역할. 없으면 빈 글자}
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: {enum: [bad_request, unauthorized, wrong_caller, too_large, role_unavailable]}
