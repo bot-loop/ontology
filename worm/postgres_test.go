@@ -41,7 +41,9 @@ func TestPostgres(t *testing.T) {
 	pgtest.Run(t, pgtest.As(pgtest.Owner, "-c", `
 		GRANT SELECT ON action_log, action_log_head TO ontology_export;
 		GRANT SELECT ON action_log, action_ref, proposal_event, obj_proposal, obj_approval, obj_execution, obj_outcome TO ontology_backup;
-		GRANT EXECUTE ON FUNCTION action_body(text, jsonb) TO ontology_backup`))
+		GRANT EXECUTE ON FUNCTION action_body(text, jsonb) TO ontology_backup;
+		SELECT keep_policy(body, 'backup', 'FOR SELECT TO ontology_backup USING (true)')
+		  FROM unnest('{proposal_event,obj_proposal,obj_approval,obj_execution,obj_outcome}'::regclass[]) AS body`))
 	startStore(t)
 	t.Run("내보내기와_복원", testExportRestore)
 	t.Run("삭제_거부", testDeleteRefused)
