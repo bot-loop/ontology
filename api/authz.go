@@ -29,22 +29,8 @@ type Roles interface {
 // RoleCheck는 POST /v1/authz/role-check.
 func RoleCheck(roles Roles, keys map[string][]reqauth.Key, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRoleCheck))
-		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-			refuse(w, http.StatusRequestEntityTooLarge, "too_large")
-			return
-		}
-		if err != nil {
-			refuse(w, http.StatusBadRequest, "bad_request")
-			return
-		}
-		caller, err := reqauth.Verify(keys, r, body, time.Now())
-		if err != nil {
-			refuse(w, http.StatusUnauthorized, "unauthorized")
-			return
-		}
-		if caller != roleCheckCaller {
-			refuse(w, http.StatusForbidden, "wrong_caller")
+		body, ok := signedBody(w, r, keys, roleCheckCaller, maxRoleCheck)
+		if !ok {
 			return
 		}
 		var ask struct {
@@ -69,6 +55,29 @@ func RoleCheck(roles Roles, keys map[string][]reqauth.Key, log *slog.Logger) htt
 			Role    string `json:"role"`
 		}{role != "", role})
 	})
+}
+
+// signedBody는 caller가 서명한 본문을 읽음. 받지 못하면 거부하는 응답을 보내고 거짓.
+func signedBody(w http.ResponseWriter, r *http.Request, keys map[string][]reqauth.Key, caller string, limit int64) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+		refuse(w, http.StatusRequestEntityTooLarge, "too_large")
+		return nil, false
+	}
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "bad_request")
+		return nil, false
+	}
+	signer, err := reqauth.Verify(keys, r, body, time.Now())
+	if err != nil {
+		refuse(w, http.StatusUnauthorized, "unauthorized")
+		return nil, false
+	}
+	if signer != caller {
+		refuse(w, http.StatusForbidden, "wrong_caller")
+		return nil, false
+	}
+	return body, true
 }
 
 func refuse(w http.ResponseWriter, status int, code string) {

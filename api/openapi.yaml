@@ -42,6 +42,45 @@ paths:
         '503':
           description: role_unavailable. 역할을 확인하지 못함
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  /v1/authz/room-check:
+    post:
+      operationId: roomCheck
+      summary: 방 구성원 모두가 근거를 볼 수 있는지 확인
+      description: |
+        호출자는 bot-runtime만 받음. 200이고 audience가 room일 때만 방에 게시하고, 연결 실패를 포함한 나머지는 모두 요청자에게만 보냄.
+        누가 무엇을 못 보는지는 알려 주지 않음. 서명은 bot-approval의 reqauth. 판단의 기한은 3초이고 규칙은 docs/design/authz.md에 있음.
+      parameters:
+        - {name: X-Bot-Loop-Caller, in: header, required: true, schema: {const: bot-runtime}}
+        - {name: X-Bot-Loop-Timestamp, in: header, required: true, description: 유닉스 초, schema: {type: string, pattern: '^[0-9]+$'}}
+        - {name: X-Bot-Loop-Signature, in: header, required: true, schema: {type: string, pattern: '^v1=[0-9a-f]{64}$'}}
+      requestBody:
+        required: true
+        description: 256KiB까지
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RoomCheck'}
+            example: {members: ['slack:T0EXAMPLE/U0EXAMPLE1', 'slack:T0EXAMPLE/U0EXAMPLE2'], evidence: ['pr:123#45', 'doc:678']}
+      responses:
+        '200':
+          description: 판단함. 모르는 구성원, 빈 members, 없는 근거는 audience가 requester
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RoomDecision'}
+        '400':
+          description: bad_request. JSON이 아님, 모르는 필드, members가 없음, 근거가 없거나 100개를 넘음
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '401':
+          description: unauthorized. 서명이 없거나 틀림
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '403':
+          description: wrong_caller. bot-runtime이 아님
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '413':
+          description: too_large. 본문이 256KiB를 넘음
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '503':
+          description: room_unavailable. 구성원이나 근거를 확인하지 못함
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
 components:
   schemas:
     RoleCheck:
@@ -63,8 +102,30 @@ components:
       properties:
         allowed: {type: boolean}
         role: {type: string, description: roles 가운데 처음으로 가진 역할. 없으면 빈 글자}
+    RoomCheck:
+      type: object
+      additionalProperties: false
+      required: [members, evidence]
+      properties:
+        members:
+          type: array
+          description: |
+            방의 구성원 전부. slack:<팀>/<사용자>. 봇 사용자만 빼고, 게스트와 다른 워크스페이스에서 초대한 사람은 자기 팀의 ID로 넣음.
+            모양이 다른 계정은 모르는 구성원으로 봄
+          items: {type: string}
+        evidence:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: 답의 근거인 객체 ID. output.v1의 evidence_refs
+          items: {type: string}
+    RoomDecision:
+      type: object
+      required: [audience]
+      properties:
+        audience: {enum: [room, requester], description: room은 방에 게시, requester는 요청자에게만 보냄}
     Error:
       type: object
       required: [code]
       properties:
-        code: {enum: [bad_request, unauthorized, wrong_caller, too_large, role_unavailable]}
+        code: {enum: [bad_request, unauthorized, wrong_caller, too_large, role_unavailable, room_unavailable]}
