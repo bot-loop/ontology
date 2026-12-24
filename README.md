@@ -1252,7 +1252,8 @@ $ bin/ontology -d <저널> check
   - `collect/idp`: 그룹 파일에 맞추기, 인원 감소의 거부, 퇴사자의 가명 처리 뒤에도 액션 기록이 이어지는지를 확인함.
   - `collect/ops`: 알림의 해소, 재대조, 게이트웨이와 다른 차단의 표시, inbox에서 객체까지의 지연을 확인함.
   - `collect/reconcile`: 놓친 웹훅을 예약된 재대조가 고치는지, 일부만 읽은 목록으로 지우지 않는지를 실제 Temporal 서버로 확인함.
-  - `cmd/collector`: 설정한 출처마다 재대조가 생기는지를 확인함.
+  - `collect/resync`: 구간의 재처리, 보관 30일 밖의 전체 재대조, 수집기의 커서가 그대로인지를 `ontology resync` 명령으로 확인함.
+  - `cmd/collector`: 설정한 출처마다 재대조가 생기는지, 수집기가 `resync`를 받는지를 확인함.
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
   - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함. 행 보안이 주체마다 통과한 표지의 객체만 보여 주는지, 요청 사이에 주체가 남지 않는지는 `ontology_api`와 `ontology_analyst`로 직접 질의해 확인함.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
@@ -1307,6 +1308,13 @@ go run ./cmd/collector endpoint          # ops-board가 내보낸 시간별 지�
 - `go run ./cmd/collector reconcile-ops`는 알림, 장애, 배포를 한 번 재대조하고 게이트웨이의 차단 목록과 다른 `IpBlock`을 표시함(`docs/design/collect-ops.md`).
 - `endpoint`는 `Endpoint` 객체와 `p50_ms_by_hour`, `slow_hours_14d` 같은 파생 속성을 씀. 환경 변수, 종료 코드마다 할 일은 `docs/design/collector-endpoint.md`에 있음.
 - 환경 변수, 쓰기 규칙, 수집기를 더하는 방법은 `docs/design/collector.md`에 있음.
+
+```sh
+go run . resync PullRequest --since 2026-12-20T09:00
+```
+
+- 수집기의 버그를 고쳐 배포한 뒤, 그 시각부터 온 이벤트가 가리키는 객체를 떠 있는 수집기가 다시 읽고 재대조함. 이벤트의 보관 30일보다 앞이면 저장된 객체 전부를 다시 읽음.
+- `TEMPORAL_ADDRESS`와 `TEMPORAL_NAMESPACE`가 필요함. 실행하는 순서와 실패했을 때의 동작은 `docs/design/resync.md`에 있음.
 
 ```sh
 go run ./cmd/collector botrun

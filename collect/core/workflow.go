@@ -20,6 +20,9 @@ import (
 // WorkflowID는 inbox를 읽는 워크플로의 ID, 이름, task queue. 네임스페이스에 하나만 돔.
 const WorkflowID = "collect-inbox"
 
+// Invalid는 ActivityError가 ErrInvalid에 붙이는 오류의 종류.
+const Invalid = "invalid"
+
 const (
 	runFor     = 10 * time.Minute // 이만큼 지나면 새 실행으로 넘어가 새 버전이 더한 수집기를 읽음
 	pollFor    = 30 * time.Second // 이벤트가 없을 때 활동 하나가 기다리는 시간
@@ -212,14 +215,19 @@ func (a *sourceActivities) Next(ctx context.Context, after int64) (progress, err
 // Sync는 객체 하나를 출처에서 다시 읽어 씀.
 func (a *sourceActivities) Sync(ctx context.Context, ref Ref) (Result, error) {
 	result, err := a.store.Sync(ctx, a.source, ref)
+	return result, ActivityError(err)
+}
+
+// ActivityError는 Store.Sync의 오류를 Temporal의 재시도 규칙에 맞춤. ErrInvalid는 재시도하지 않고, RetryAfterError는 출처가 정한 시간 뒤에 재시도함.
+func ActivityError(err error) error {
 	var later *RetryAfterError
 	switch {
 	case errors.Is(err, ErrInvalid):
-		return "", temporal.NewNonRetryableApplicationError(err.Error(), "invalid", nil)
+		return temporal.NewNonRetryableApplicationError(err.Error(), Invalid, nil)
 	case errors.As(err, &later):
-		return "", temporal.NewApplicationErrorWithOptions(err.Error(), "retry_after", temporal.ApplicationErrorOptions{NextRetryDelay: later.Wait})
+		return temporal.NewApplicationErrorWithOptions(err.Error(), "retry_after", temporal.ApplicationErrorOptions{NextRetryDelay: later.Wait})
 	}
-	return result, err
+	return err
 }
 
 // Run은 수집기들의 워커를 띄우고 inbox 워크플로가 없으면 시작함. ctx가 끝나거나 워커가 멈추면 돌아옴.

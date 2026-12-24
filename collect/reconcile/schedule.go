@@ -20,9 +20,11 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+// Name은 워크플로와 task queue의 이름. 워크플로의 인자는 Job.ID.
+const Name = "reconcile"
+
 const (
-	name   = "reconcile" // 워크플로와 task queue의 이름
-	prefix = name + "-"
+	prefix = Name + "-"
 
 	driftMetric = "ontology_reconcile_drift_total"
 
@@ -105,8 +107,8 @@ func Run(ctx context.Context, c client.Client, meters metric.MeterProvider, jobs
 		return err
 	}
 	stopped := make(chan error, 1)
-	w := worker.New(c, name, worker.Options{WorkerStopTimeout: 10 * time.Second, OnFatalError: func(err error) { stopped <- err }})
-	w.RegisterWorkflowWithOptions(reconcile, workflow.RegisterOptions{Name: name})
+	w := worker.New(c, Name, worker.Options{WorkerStopTimeout: 10 * time.Second, OnFatalError: func(err error) { stopped <- err }})
+	w.RegisterWorkflowWithOptions(reconcile, workflow.RegisterOptions{Name: Name})
 	w.RegisterActivity(&activities{byID, drift, log})
 	if err := w.Start(); err != nil {
 		return err
@@ -133,7 +135,7 @@ func Run(ctx context.Context, c client.Client, meters metric.MeterProvider, jobs
 func ensureSchedule(ctx context.Context, c client.Client, job Job) error {
 	id, every := job.ID(), intervals[job.Type]
 	spec := client.ScheduleSpec{Intervals: []client.ScheduleIntervalSpec{{Every: every}}}
-	action := &client.ScheduleWorkflowAction{ID: id, Workflow: name, TaskQueue: name, Args: []any{id}}
+	action := &client.ScheduleWorkflowAction{ID: id, Workflow: Name, TaskQueue: Name, Args: []any{id}}
 	_, err := c.ScheduleClient().Create(ctx, client.ScheduleOptions{
 		ID: id, Spec: spec, Action: action,
 		Overlap:            enums.SCHEDULE_OVERLAP_POLICY_SKIP,
