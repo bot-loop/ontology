@@ -296,6 +296,9 @@ func testLost(t *testing.T, w *world) {
 	if page, err := a.Events(t.Context(), typ, at, time.Now()); err != nil || !page.Lost {
 		t.Errorf("지운 뒤 %+v, %v", page, err)
 	}
+	if page, err := a.Events(t.Context(), typ, cursor{After: last, Until: last + 1, Mark: last}, time.Now()); err != nil || !page.Lost {
+		t.Errorf("뒤의 이벤트가 없음 %+v, %v", page, err)
+	}
 }
 
 // 실제 Temporal 서버, 재대조 워커, ontology 명령으로 처음부터 끝까지.
@@ -345,9 +348,9 @@ func testCommand(t *testing.T, w *world) {
 	const day = 24 * time.Hour
 	w.receive(t, 10*day, "PullRequest pr:R_1#1")
 	w.receive(t, 2*day, "PullRequest pr:R_1#2")
-	w.receive(t, 2*day, "Repo repo:R_1")
-	last := w.receive(t, day, "PullRequest pr:R_1#2")
-	w.exec(t, w.events, "UPDATE inbox_cursor SET last_id = $1", last)
+	middle := w.receive(t, 2*day, "Repo repo:R_1")
+	w.receive(t, day, "PullRequest pr:R_1#2")
+	w.exec(t, w.events, "UPDATE inbox_cursor SET last_id = $1", middle) // 앞으로도 뒤로도 옮기지 않는지 보도록 구간의 가운데에 둠
 	w.store(t, "pr:R_1#1", "pr:R_1#2", "pr:R_1#3", "pr:R_1#4")
 	store := core.NewStore(w.sync)
 	now, err := store.Now(t.Context())
@@ -363,8 +366,8 @@ func testCommand(t *testing.T, w *world) {
 	if got := source.take(); !slices.Equal(got, []string{"pr:R_1#2"}) {
 		t.Errorf("다시 읽은 객체 %q", got)
 	}
-	if at, err := core.NewInbox(w.inbox).Cursor(t.Context()); err != nil || at != last {
-		t.Errorf("수집기의 커서 %d, %v, 기대값 %d", at, err, last)
+	if at, err := core.NewInbox(w.inbox).Cursor(t.Context()); err != nil || at != middle {
+		t.Errorf("수집기의 커서 %d, %v, 기대값 %d", at, err, middle)
 	}
 
 	run("31d", "전체 재대조 (이벤트의 보관 기간 30일 밖)\n다시 읽은 객체: 고침 3, 그대로 1,")
