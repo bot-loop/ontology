@@ -1,7 +1,7 @@
 # 객체 집합 질의 API
 
 - 이슈: #27. 근거: ADR-0003, `architecture.md` 「질의」. 정한 이유와 설계할 때 잰 시간은 `tasks/on-query-api.md`
-- 코드: `api/query.go`(처리기), `api/plan.go`(요청을 SQL로 바꿈, 커서, `stale`), `api/issue.go`(이슈 조회), `cond/cond.go`(조건 문법), `cmd/api`(서버), `migrations/0018_query.sql`
+- 코드: `api/query.go`(처리기), `api/plan.go`(요청을 SQL로 바꿈, 커서, `stale`), `api/issue.go`(이슈 조회), `cond/cond.go`(조건 문법), `cmd/api`(서버), `migrations/0019_query.sql`
 - 형식의 원본은 `api/openapi.yaml`
 
 ## `POST /v1/query`
