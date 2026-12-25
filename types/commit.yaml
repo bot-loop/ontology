@@ -7,7 +7,7 @@ common: {writer: source:github}
 freshness: {event_p95: 2m, reconcile: 6h}
 properties:
   sha: {type: string, writer: source:github}
-  author_login: {type: string, writer: source:github}
+  author_login: {type: string, writer: source:github, markings: [pii]}
   committed_at: {type: timestamp, writer: source:github}
   message_title: {type: string, writer: source:github}
   paths_ref: {type: string, writer: source:github}

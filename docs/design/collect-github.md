@@ -21,7 +21,7 @@
 | 속성 | 값 |
 |---|---|
 | `PullRequest.state` | `open`, `closed`, `merged` |
-| `PullRequest.author`, `Commit.author_login` | 웹훅과 같은 로그인. 봇은 `dependabot[bot]`처럼 끝에 `[bot]` |
+| `PullRequest.author`, `Commit.author_login` | 웹훅과 같은 로그인. 봇은 `dependabot[bot]`처럼 끝에 `[bot]`. `pii` 표지가 붙어 수집기만 읽음 |
 | `Commit.message_title` | 커밋 메시지의 첫 줄. 나머지는 저장하지 않음 |
 | `changed_paths_ref`, `paths_ref` | 경로 목록을 주는 REST 주소 |
 | `CheckRun.attempt` | 그 체크가 돈 시도. GraphQL은 워크플로의 마지막 시도만 주므로 재실행한 워크플로는 REST의 작업에서 읽음 |

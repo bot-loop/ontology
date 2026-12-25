@@ -160,7 +160,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 | `proposal_event` | `read` | `ontology_api`에게 그 제안이 보이는 사건 |
 | `*_history` | 없음 | 소유자만 읽고 씀. `object_history()`로 읽음 |
 
-- 가림 표지가 붙은 열은 그 열을 쓰는 수집기만 `SELECT`할 수 있음. `ontology_api`는 `person_accounts()`로 읽음
+- 가림 표지가 붙은 열은 그 열을 쓰는 수집기만 `SELECT`할 수 있음. `ontology_api`는 `Person`의 도구 ID를 `person_accounts()`로 읽고, `Commit.author_login`과 `PullRequest.author`는 읽지 못함(`query.md` 「객체의 응답」)
 - `FORCE ROW LEVEL SECURITY`는 켜지 않음. 표지 함수가 소유자 권한으로 표를 읽으므로 켜면 정책이 자기 자신을 부름
 - `keep_policy()`는 정책의 모양과 원래 글을 주석에 적어 두고 같으면 건드리지 않음. 처음 만들거나 바뀐 정책을 다시 만들 때 그 표에 `ACCESS EXCLUSIVE` 잠금을 짧게 잡음
 - 표를 파티션으로 바꾸는 마이그레이션 뒤에는 권한 SQL을 다시 적용함. 그 전에는 새 표에 권한과 정책이 없고 링크의 정책이 옛 표를 가리킴

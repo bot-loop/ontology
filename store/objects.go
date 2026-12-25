@@ -24,6 +24,9 @@ const (
 // records는 액션 기록인 객체 유형. 행을 더하기만 하고 고치지 않음(ADR-0003 「감사 기록 보관」).
 var records = []string{"Approval", "Execution", "Outcome", "Proposal"}
 
+// monthly는 월 파티션인 객체 유형. 정의에 없는 열 recorded_at으로 나눔(docs/design/object-store.md 「월 파티션과 보관 기간」).
+var monthly = []string{"BotRun", "Commit"}
+
 // projected는 DB의 트리거가 proposal_event에서 채우는 속성. 어느 역할도 쓰지 않음.
 const projected = "Proposal.status"
 
@@ -71,6 +74,10 @@ func objectGrants(o defs.Object) []string {
 	names := slices.Sorted(maps.Keys(o.Properties))
 	written := map[string][]string{} // 역할이 쓰는 열
 	open := []string{"valid_from"}   // 가림 표지가 없는 열
+	if slices.Contains(monthly, o.Name) {
+		open = append(open, "recorded_at")
+	}
+	masked := false
 	for _, name := range names {
 		p := o.Properties[name]
 		if o.Name+"."+name != projected {
@@ -78,10 +85,12 @@ func objectGrants(o defs.Object) []string {
 		}
 		if len(p.Markings) == 0 {
 			open = append(open, name)
+		} else {
+			masked = true
 		}
 	}
 	read := "SELECT"
-	if len(open) <= len(names) {
+	if masked {
 		read += columns(open)
 	}
 	grants := []string{grant(table, readerRoles, read)}

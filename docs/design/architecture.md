@@ -215,10 +215,10 @@ ops-board 집계(DDSketch 시간 창) ──────┘                     
 | `team:<slug>` | 팀 내부 Issue 프로젝트, 팀 Doc | 그 팀이나 하위 팀의 구성원 |
 | `security` | IpBlock, 보안 Incident, 차단 근거 Alert | `security` 그룹 |
 | `data:customer` | 고객 데이터가 들어간 객체 | 사람은 `customer-data` 그룹, 봇은 `data_scope: customer`이고 사내 모델만 |
-| `pii` | Person의 도구 ID | 연락이 필요한 기능(담당 추천 등)과 `admin` |
+| `pii` | Person의 도구 ID, 그와 같은 값인 `Commit.author_login`과 `PullRequest.author` | 연락이 필요한 기능(담당 추천 등)과 `admin` |
 
 - 표지는 수집기가 출처 권한에서 계산해 붙인다. 출처에서 권한이 바뀌면 다음 동기화(1시간) 안에 반영된다. 권한 축소가 늦게 반영되는 위험은 「운영 요구사항」의 경보로 본다
-- 속성 단위 가림: 표지를 속성에도 붙일 수 있다. 통과하지 못하면 객체는 보이고 그 속성만 빈 값으로 온다(Person의 도구 ID가 첫 사례). DB에서는 그 열의 `SELECT`를 거두고 함수 `person_accounts()`로만 읽는다
+- 속성 단위 가림: 표지를 속성에도 붙일 수 있다. 통과하지 못하면 객체는 보이고 그 속성만 빈 값으로 온다(Person의 도구 ID가 첫 사례). DB에서는 그 열의 `SELECT`를 거두고 함수 `person_accounts()`로만 읽는다. `Commit.author_login`과 `PullRequest.author`를 돌려주는 함수는 없고 작성자는 `authored`로 이어진 Person의 ID로 찾는다
 
 ### 봇이 읽을 때
 
