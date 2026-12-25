@@ -138,6 +138,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 | `object_history(kind, object)` | `ontology_api` | 지난 상태. `kind`는 `obj_`로 시작하는 표 이름. 지금 행이 없거나 보이지 않으면 0행이고, 가림 열은 `state`에서 빠짐. 객체 표가 아니면 `undefined_table` |
 | `people_by_account(tracker, accounts)` | `ontology_api`, `ontology_sync_issue` | `slack`, `github`(소문자), `jira`의 계정과 이어진 `Person`의 ID. 두 사람의 계정이면 뺌 |
 | `people_by_slack(users)` | `ontology_api` | Slack 사용자 ID에 이어진 `person:<id>`. 모르는 ID, 두 사람에게 있는 ID, 지운 사람은 빠짐. 퇴사자는 가명 처리에서 ID가 지워짐 |
+| `issue_owner(issue)` | `ontology_api` | 이슈의 `tracker`, `key`, 저장소의 `full_name`, `observed_at`. 표지로 거르지 않음. `query.md` 「`GET /v1/issues/{id}`」 |
 | `open_repos()`, `id_repo(object)` | `ontology_api`, `ontology_analyst` | 공개라고 확인된 저장소, ID에 든 저장소. 정책의 식이 부름 |
 | `markings_complete(object, markings)` | `ontology_api`, `ontology_analyst` | 표지가 빠진 비공개 객체면 거짓(`markings.md`) |
 | `subject_markings`, `team_markings`, `policy_shape`, `keep_policy`, `protect_rows` | 없음 | 위 함수와 권한 SQL이 부름 |
@@ -167,7 +168,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 
 ## 역할 확인 API
 
-`POST /v1/authz/role-check`. 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-approval`만 받음. 본문은 4KiB까지, 판단의 기한은 1초.
+`POST /v1/authz/role-check`. `cmd/api`가 띄움(설정은 `query.md`). 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-approval`만 받음. 본문은 4KiB까지, 판단의 기한은 1초.
 
 ```json
 {"subject": "person:123", "roles": ["security-approver", "admin"], "team": "team:payments"}
@@ -191,7 +192,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 
 ## 방 게시 확인 API
 
-`POST /v1/authz/room-check`. 메신저 방에 답을 게시하기 전에 방 구성원 모두가 근거를 볼 수 있는지 확인함(ADR-0003). 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-runtime`만 받음. 본문은 256KiB까지, 근거는 100개까지, 판단의 기한은 3초.
+`POST /v1/authz/room-check`. `cmd/api`가 띄움(설정은 `query.md`). 메신저 방에 답을 게시하기 전에 방 구성원 모두가 근거를 볼 수 있는지 확인함(ADR-0003). 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-runtime`만 받음. 본문은 256KiB까지, 근거는 100개까지, 판단의 기한은 3초.
 
 ```json
 {"members": ["slack:T0EXAMPLE/U0EXAMPLE1", "slack:T0EXAMPLE/U0EXAMPLE2"], "evidence": ["pr:123#45", "doc:678"]}

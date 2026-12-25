@@ -1241,8 +1241,8 @@ $ bin/ontology -d <저널> check
   - `go run ./cmd/migrate-gen -check -base HEAD^1`: 정의 차이의 SQL이 `migrations/`의 새 파일에 있는지 확인함.
   - `go test ./...`
   - `go run . lint actions`: `actions/`의 액션 유형 정의를 검사함.
-- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./cmd/collector/... ./worm/... ./authz/... ./retention/...`를 실행함.
-  - `-p 1`: `store`, `actionlog`, `collect`의 패키지들, `cmd/collector`, `worm`, `authz`, `retention`이 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
+- 다른 작업(`migrate`)은 Postgres 18에서 `go test -p 1 -tags integration ./migrate/... ./store/... ./actionlog/... ./collect/... ./cmd/collector/... ./worm/... ./authz/... ./retention/... ./api/...`를 실행함.
+  - `-p 1`: `store`, `actionlog`, `collect`의 패키지들, `cmd/collector`, `worm`, `authz`, `retention`, `api`가 같은 서버에 같은 이름의 DB와 역할을 만들어 패키지를 하나씩 실행함.
   - `migrate`: 생성한 SQL을 bot-deploy의 `bot-migrate`로 배포 셋에 나눠 적용함.
   - `store`: `migrations/`를 적용한 DB에서 이력 트리거와 역할별 권한을 확인함. 서버에 `ontology` DB와 역할을 만들었다 지우므로 버려도 되는 서버에서만 실행함.
   - `actionlog`: 같은 순서로 만든 DB에서 액션 기록의 해시 연쇄, 지우기, 검사를 확인함.
@@ -1257,6 +1257,7 @@ $ bin/ontology -d <저널> check
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.
   - `authz`: 표지가 빠진 비공개 객체의 거부와 사람이 통과하는 표지를 DB 함수로 확인함. 행 보안이 주체마다 통과한 표지의 객체만 보여 주는지, 요청 사이에 주체가 남지 않는지는 `ontology_api`와 `ontology_analyst`로 직접 질의해 확인함. 방 구성원 모두가 볼 수 있는지의 판정을 구성원마다 읽은 결과와 견줌. 봇은 요청자와 봇 정의의 범위에 모두 드는 객체만 읽는지를 봄.
   - `worm`: 같은 DB의 연쇄를 SeaweedFS에 내보내고 지우기를 시도하고 복원함. 저장소를 컨테이너로 띄우므로 Docker가 필요함.
+  - `api`: 질의의 조건, 링크, 쪽 나눔, 상한 셋을 `ontology_api`로 접속한 처리기로 확인함. 숨은 객체를 넣기 전과 뒤의 응답이 같은지도 봄.
   - `retention`: 월 파티션과 보관 기간의 경계, 지워진 객체의 정리, Temporal 예약을 확인함. Temporal 개발 서버는 테스트가 내려받아 띄움.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
@@ -1290,6 +1291,22 @@ go run ./cmd/action-log restore -bodies   # 빈 DB에 연쇄와 본문을 복원
 
 - 저장소는 `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ACTION_LOG_WORM_BUCKET`, `ACTION_LOG_BODY_BUCKET`에서 읽음.
 - 종료 코드의 뜻은 위와 같음. 날마다 실행할 순서, 삭제 요청, 실패했을 때 할 일은 `docs/design/worm-export.md`에 있음.
+
+#### 온톨로지 API
+
+```sh
+export ONTOLOGY_API_LISTEN_ADDRESS=127.0.0.1:8080
+export ONTOLOGY_API_DATABASE_URL='postgres://ontology_api@<호스트>/ontology?sslmode=verify-full&passfile=<파일>'
+export ONTOLOGY_ROLES_FILE=authz/testdata/roles.json
+export ONTOLOGY_CALLER_KEYS_FILE=<키 파일>
+export ONTOLOGY_SLACK_WORKSPACE=<Slack 워크스페이스 ID>
+go run ./cmd/api
+```
+
+- 경로는 `POST /v1/query`(객체 집합 질의), `GET /v1/issues/{id}`(이슈의 저장소), `POST /v1/authz/role-check`(역할 확인), `POST /v1/authz/room-check`(방 구성원의 열람 확인), `GET /healthz`, `GET /readyz`.
+- 정의는 지금 폴더의 `types/`, `links/`, `schema/`에서 읽음. 다른 폴더면 `ONTOLOGY_DEFINITIONS_DIR`에 적음.
+- 요청과 응답의 형식은 `api/openapi.yaml`, 조건의 문법과 상한, 키 파일의 모양은 `docs/design/query.md`에 있음.
+- 종료 코드: 신호를 받고 끝나면 0, 설정이나 실행의 오류는 1, 인자가 있으면 2.
 
 #### 수집기
 
