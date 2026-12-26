@@ -63,7 +63,7 @@ SELECT keep_policy('obj_check_run', 'analyst', 'FOR SELECT TO ontology_analyst U
 SELECT keep_policy('obj_check_run', 'api', 'FOR ALL TO ontology_api USING (markings <@ (SELECT passed_markings()) AND (EXISTS (SELECT FROM unnest(markings) m WHERE starts_with(m, ''repo:'')) OR id_repo(id) IN (SELECT open_repos()) OR markings_complete(id, markings))) WITH CHECK (true)');
 SELECT keep_policy('obj_check_run', 'work', 'FOR ALL TO ontology_derive, ontology_sync_github USING (true) WITH CHECK (true)');
 
-GRANT SELECT ON obj_commit TO ontology_analyst, ontology_api, ontology_derive;
+GRANT SELECT ("valid_from", "recorded_at", "committed_at", "deleted_at", "id", "markings", "message_title", "observed_at", "paths_ref", "sha", "source_system", "source_version") ON obj_commit TO ontology_analyst, ontology_api, ontology_derive;
 GRANT SELECT,
     INSERT ("author_login", "committed_at", "deleted_at", "id", "markings", "message_title", "observed_at", "paths_ref", "sha", "source_system", "source_version"),
     UPDATE ("author_login", "committed_at", "deleted_at", "markings", "message_title", "observed_at", "paths_ref", "sha", "source_system", "source_version")
@@ -174,7 +174,7 @@ SELECT keep_policy('obj_proposal', 'analyst', 'FOR SELECT TO ontology_analyst US
 SELECT keep_policy('obj_proposal', 'api', 'FOR ALL TO ontology_api USING (markings <@ (SELECT passed_markings()) AND (EXISTS (SELECT FROM unnest(markings) m WHERE starts_with(m, ''repo:'')) OR id_repo(id) IN (SELECT open_repos()) OR markings_complete(id, markings))) WITH CHECK (true)');
 SELECT keep_policy('obj_proposal', 'work', 'FOR ALL TO ontology_derive USING (true) WITH CHECK (true)');
 
-GRANT SELECT ON obj_pull_request TO ontology_analyst, ontology_api, ontology_derive;
+GRANT SELECT ("valid_from", "base", "changed_paths_ref", "closed_at", "deleted_at", "draft", "head_sha", "id", "labels", "markings", "merge_sha", "merged_at", "number", "observed_at", "source_system", "source_version", "state", "title") ON obj_pull_request TO ontology_analyst, ontology_api, ontology_derive;
 GRANT SELECT,
     INSERT ("author", "base", "changed_paths_ref", "closed_at", "deleted_at", "draft", "head_sha", "id", "labels", "markings", "merge_sha", "merged_at", "number", "observed_at", "source_system", "source_version", "state", "title"),
     UPDATE ("author", "base", "changed_paths_ref", "closed_at", "deleted_at", "draft", "head_sha", "labels", "markings", "merge_sha", "merged_at", "number", "observed_at", "source_system", "source_version", "state", "title")

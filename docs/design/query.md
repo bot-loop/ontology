@@ -87,7 +87,7 @@ CLI와 다른 점
       "id": "commit:R_kgDOexample@0a1b2c",
       "observed_at": "2026-12-25T03:00:00.123456Z",
       "stale": null,
-      "properties": {"author_login": "octocat", "committed_at": "2026-12-25T02:58:11+00:00", "message_title": "제목", "paths_ref": null, "sha": "0a1b2c"}
+      "properties": {"author_login": null, "committed_at": "2026-12-25T02:58:11+00:00", "message_title": "제목", "paths_ref": null, "sha": "0a1b2c"}
     }
   ],
   "next": ""
@@ -95,6 +95,9 @@ CLI와 다른 점
 ```
 
 - `properties`에는 그 유형의 속성이 모두 있음. 공통 속성 여섯과 `deprecated`는 뺌. `null`은 값이 없거나 볼 수 없는 것이고 둘을 구분하지 않음
+- 가림 속성 가운데 `Person`의 도구 ID는 `pii`를 통과한 사람에게만 값이 있음. `Commit.author_login`과 `PullRequest.author`는 누구에게나 `null`
+  - `authored`로 이어진 `Person`의 `github_login`과 같은 값이라 `pii`를 붙임. 누가 썼는지는 `authored`를 거꾸로 따라가 `Person`의 ID로 읽음
+  - 값을 돌려주는 DB 함수는 두지 않음. 지금 이 값을 읽는 기능이 없고, `pii`를 통과한 사람은 이어진 `Person`에서 같은 로그인을 읽음
 - 결과가 없으면 `{"objects":[],"next":""}`와 200. 볼 수 없어서 빈 것도 같음
 - `next`가 비어 있으면 마지막 쪽. 있으면 같은 질의에 `cursor`로 넣음. `limit`은 바꿔도 되고 나머지가 다르면 400
 - 커서는 base64url로 적은 JSON이고 넷을 담음: `cursor`와 `limit`을 뺀 질의의 SHA-256 앞 16바이트, 첫 쪽의 시각, 마지막 객체의 정렬 값, 그 ID
@@ -242,6 +245,7 @@ bot-approval이 `close_issue`를 누를 때 소유 팀을 찾으려고 읽음. �
 | 빠진 수를 알리지 않음 | 응답에 전체 수를 더함 | `TestQuery`, `TestQueryPostgres/조건` |
 | 권한의 거름 | `visible`에서 `Subject.Filter`나 `deleted_at` 조건을 뺌 | `TestQueryPlanFilters` |
 | 가림 속성 | 조건에서 가림 표지를 보지 않음 | `TestQueryRefusesPlan` |
+| 가림 속성 | `Commit.author_login`이나 `PullRequest.author`의 `pii`를 빼고 권한 SQL을 다시 만듦 | `TestQueryRefusesPlan`, `TestQueryPostgres/작성자_로그인`, `authz`의 `가림_속성` |
 | 사람만 | `person:` 확인을 지움 | `TestQuerySubjectIsPerson` |
 
 - 정책과 `Subject.Filter`가 같은 규칙이라 하나만 빼면 나머지가 걸러 DB 테스트의 결과는 그대로임. 그래서 문장을 보는 `TestQueryPlanFilters`를 따로 둠. 정책은 `authz`의 테스트가 봄
@@ -253,5 +257,7 @@ bot-approval이 `close_issue`를 누를 때 소유 팀을 찾으려고 읽음. �
 - 504인지와 걸린 시간은 숨은 행의 수에도 영향을 받음. 응답의 내용으로는 드러나지 않음
 - 연결 풀의 상한은 프로세스마다임. 복제본을 셋 띄우면 합이 PgBouncer의 10개를 넘어 질의가 거기서 기다리고, 기다린 시간도 10초에 듦. 승인 확인도 같은 10개를 나눠 씀. bot-deploy에서 풀의 크기를 복제본 수에 맞춰야 함
 - `Service`, `Bot`, `Doc`, `Mute`는 수집기가 아직 없음. 손으로 넣은 객체는 시간이 지나면 `stale`이 참이 됨
+- `Person`과 이어지지 않은 작성자(봇, 사내에 없는 계정)의 로그인은 `pii`를 통과한 사람도 이 API로 읽지 못함. 필요한 기능이 생기면 `person_accounts()`처럼 표지를 확인하는 함수를 더함
+- PR 제목과 커밋 제목에 사람이 적은 로그인은 가리지 못함. 저장소를 읽을 수 있는 사람이 PR 번호나 커밋 해시로 GitHub에서 작성자를 찾는 것도 막지 못함
 - 정의가 DB보다 새것이면 그 유형의 질의가 503. 마이그레이션을 먼저 적용하는 배포 순서를 지키면 생기지 않음
 - 링크의 속성(`calls_per_h`, `pattern`)과 어느 링크로 닿았는지는 응답에 없음. #34와 #35에서 필요하면 저장된 질의의 응답에 더함

@@ -507,6 +507,22 @@ func testMaskedProperties(e env) {
 		}
 	}
 	pgtest.Denied(e.T, "ontology_analyst", "SELECT person_accounts('person:outsider')")
+
+	// 작성자 로그인은 github_login과 같은 값이라 표와 이력 어디에서도 읽지 못함
+	e.repo("repo:open", "public", "public")
+	for _, c := range [][3]string{{"pull_request", "pr:open#1", "author"}, {"commit", "commit:open@a", "author_login"}} {
+		table, id, column := "obj_"+c[0], c[1], c[2]
+		e.object(c[0], id, "{}")
+		e.exec(fmt.Sprintf("UPDATE %s SET %s = 'octocat' WHERE id = $1", table, column), id)
+		e.as("person:admin", func(tx pgx.Tx, _ Subject) {
+			e.same(table+"의 이력에 남은 작성자", e.rows(tx, "SELECT DISTINCT (state ? 'id' AND NOT state ? '"+column+"' AND state::text !~ 'octocat')::text FROM object_history($1, $2)", table, id), []string{"true"})
+		})
+		for _, user := range []string{"ontology_api", "ontology_analyst", "ontology_derive"} {
+			for _, columns := range []string{column, "*"} {
+				pgtest.Denied(e.T, user, "SELECT "+columns+" FROM "+table)
+			}
+		}
+	}
 }
 
 func testHistory(e env) {

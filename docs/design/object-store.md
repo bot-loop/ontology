@@ -8,7 +8,7 @@
 |---|---|
 | `migrations/0001_objects.sql` | `migrate-gen`이 만든 객체 표 24개와 링크 표 29개. 손으로 더한 문장 없음 |
 | `migrations/0002_history.sql` | 이력 트리거 함수 `keep_history()`와 이력을 붙이는 함수 `attach_history()` |
-| `migrations/0003_grants.sql`, `0005_grants.sql`, `0011_grants.sql`, `0014_grants.sql`, `0016_grants.sql` | 그때의 `sql/grants.sql` |
+| `migrations/0003_grants.sql`, `0005_grants.sql`, `0011_grants.sql`, `0014_grants.sql`, `0016_grants.sql`, `0020_grants.sql` | 그때의 `sql/grants.sql` |
 | `migrations/0004_action_log.sql` | 상태 바뀜(`proposal_event`)과 해시 연쇄의 표, 트리거, 지우는 함수. 아래 「액션 기록의 연쇄」 |
 | `migrations/0006_person_lookup.sql` | GitHub 로그인으로 `Person`의 ID만 찾는 함수. `ontology_sync_github`만 실행함 |
 | `migrations/0007_pseudonymize_person.sql` | 퇴사자의 이름과 도구 ID를 행과 이력에서 지우는 함수. `collector-idp.md` |
@@ -80,7 +80,7 @@ SELECT (jsonb_populate_record(NULL::obj_repo, state)).* FROM object_history('obj
 
 | 역할 | 읽는 것 |
 |---|---|
-| `ontology_api` | 주체가 표지를 통과하는 객체, 그 링크와 `proposal_event`. 주체를 정하지 않으면 0행. 이력은 `object_history()`, 가림 열은 `person_accounts()`로만 읽음. 연쇄 표와 `repo_access`는 못 읽음 |
+| `ontology_api` | 주체가 표지를 통과하는 객체, 그 링크와 `proposal_event`. 주체를 정하지 않으면 0행. 이력은 `object_history()`, `Person`의 가림 열은 `person_accounts()`로만 읽음. `Commit.author_login`과 `PullRequest.author`는 못 읽음. 연쇄 표와 `repo_access`는 못 읽음 |
 | `ontology_derive` | 객체와 링크. 가림 표지(`pii` 등)가 붙은 열은 뺌 |
 | `ontology_sync_<수집기>` | 자기가 쓰는 표. `ontology_sync_ops_board`는 `endpoint_window`, `endpoint_hour`도 읽고 씀. `ontology_sync_botrun`은 `bot_run_span`도 읽고 더함. `ontology_sync_github`와 `ontology_sync_issue`는 함수 `person_by_github_login()`과 `people_by_account()`로 `Person`의 ID만 찾고 도구 ID는 읽지 못함. `ontology_sync_github`는 `repo_access`의 `repo`와 `read_at`도 읽고, 쓰기는 `save_repo_access()`로만 함 |
 | `ontology_analyst` | 표지가 없는 객체와 그 링크. 가림 열, 이력, `proposal_event`는 못 읽음 |

@@ -409,6 +409,9 @@ func TestQueryRefusesPlan(t *testing.T) {
 	for typ, names := range map[string][]string{
 		"Person": {"github_login", "slack_user_id", "jira_account_id", "markings", "source_version", "deleted_at"},
 		"Repo":   {"markings", "source_version", "deleted_at"},
+		// 같은 로그인을 authored로 이어진 객체에서 읽는 길
+		"Commit":      {"author_login"},
+		"PullRequest": {"author"},
 	} {
 		for _, name := range names {
 			cases[typ+" "+name+"의 조건"] = where(typ, name+"=a")
@@ -418,6 +421,10 @@ func TestQueryRefusesPlan(t *testing.T) {
 		}
 	}
 	cases["링크 조건의 가림 속성"] = where("PullRequest", "Person.github_login=a")
+	cases["링크 조건의 PR 작성자"] = where("Person", "PullRequest.author=a")
+	cases["링크 조건의 커밋 작성자"] = where("Person", "Commit.author_login=a")
+	cases["닿은 PR의 작성자 조건"] = `"type": "Person", "follow": [{"link": "authored", "to": "PullRequest", "where": ["author=a"]}]`
+	cases["닿은 커밋의 작성자 조건"] = `"type": "Person", "follow": [{"link": "authored", "to": "Commit", "where": ["author_login=a"]}]`
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			subjects := &fakeSubjects{fail: errors.New("여기까지 옴")}
@@ -473,7 +480,7 @@ func TestQueryPlanFilters(t *testing.T) {
 		"단계와 링크 조건": {ask{Type: "PullRequest", Where: []string{"state=open", "Repo.full_name=a", "Finding.line>3"},
 			Follow: []follow{{Link: "pr_contains", Where: []string{"committed_at>=7d", "CheckRun.status="}}}}, 5},
 		"depth": {ask{Type: "Endpoint", Follow: []follow{{Link: "calls", Reverse: true, Depth: 3, Where: []string{"Service.tier=1"}}}}, 6},
-		"세기":    {ask{Type: "Deploy", Where: []string{"Service.name=a"}, Follow: []follow{{Link: "deploy_includes"}}, Count: []string{"committed_at:week", "author_login"}}, 3},
+		"세기":    {ask{Type: "Deploy", Where: []string{"Service.name=a"}, Follow: []follow{{Link: "deploy_includes"}}, Count: []string{"committed_at:week", "sha"}}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, err := newPlan(set, c.ask, time.Now())

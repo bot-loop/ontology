@@ -10,7 +10,7 @@ properties:
   title: {type: string, writer: source:github}
   state: {type: string, writer: source:github}
   draft: {type: bool, writer: source:github}
-  author: {type: string, writer: source:github}
+  author: {type: string, writer: source:github, markings: [pii]}
   base: {type: string, writer: source:github}
   head_sha: {type: string, writer: source:github}
   merge_sha: {type: string, writer: source:github}

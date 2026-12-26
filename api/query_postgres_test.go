@@ -48,6 +48,8 @@ func TestQueryPostgres(t *testing.T) {
 		"문장의_상한":    testStatementLimit,
 		"쪽":         testPages,
 		"가림_속성":     testMasked,
+		"작성자_로그인":   testAuthorLogin,
+		"작성자_찾기":    testAuthorsByRepo,
 		"신선도":       testStale,
 		"이슈_조회":     testIssueOwner,
 	} {
@@ -591,6 +593,83 @@ func testMasked(e env) {
 			e.Errorf("%s: 속성 %v", subject, got)
 		}
 	}
+}
+
+// authored로 이어진 객체의 작성자 로그인은 그 사람의 github_login과 같은 값임.
+func testAuthorLogin(e env) {
+	const login = "octocat"
+	e.object("team", "team:platform-admins", "{}", "{}")
+	e.person("person:admin", "team:platform-admins")
+	e.person("person:author")
+	e.exec("UPDATE obj_person SET github_login = $1 WHERE id = 'person:author'", login)
+	e.repo("repo:open", "public")
+	e.object("pull_request", "pr:open#1", "{}", fmt.Sprintf(`{"title": "제목", "author": %q}`, login))
+	e.object("commit", "commit:open@a", "{}", fmt.Sprintf(`{"message_title": "제목", "author_login": %q}`, login))
+	e.link("authored", "person:author", "pr:open#1")
+	e.link("authored", "person:author", "commit:open@a")
+	for _, c := range []struct{ typ, id, property, title string }{
+		{"PullRequest", "pr:open#1", "author", "title"},
+		{"Commit", "commit:open@a", "author_login", "message_title"},
+	} {
+		walk := func(where, rest string) string {
+			return fmt.Sprintf(`"type": "Person", "where": ["id=person:author"], "follow": [{"link": "authored", "to": %q, "where": [%s]}]%s`, c.typ, where, rest)
+		}
+		// 값을 돌려주는 DB 함수가 없어 pii를 통과한 사람에게도 비어 있음
+		for _, subject := range []string{"person:1", "person:admin"} {
+			status, got := e.post(subject, walk("", ""))
+			var p page
+			if err := json.Unmarshal([]byte(got), &p); status != 200 || err != nil || len(p.Objects) != 1 || p.Objects[0].ID != c.id {
+				e.Errorf("%s %s: 응답 %d %s", subject, c.typ, status, got)
+				continue
+			}
+			properties := p.Objects[0].Properties
+			if value, listed := properties[c.property]; !listed || value != nil || properties[c.title] != "제목" || strings.Contains(got, login) {
+				e.Errorf("%s %s: 속성 %v", subject, c.typ, properties)
+			}
+			// 맞는 로그인과 틀린 로그인의 답이 다르면 하나씩 넣어 알아낼 수 있음
+			for name, body := range map[string]string{
+				"맞는 조건": walk(fmt.Sprintf(`"%s=%s"`, c.property, login), ""),
+				"틀린 조건": walk(fmt.Sprintf(`"%s=nobody"`, c.property), ""),
+				"링크 조건": fmt.Sprintf(`"type": "Person", "where": ["%s.%s=%s"]`, c.typ, c.property, login),
+				"정렬":    walk("", fmt.Sprintf(`, "order": %q`, c.property)),
+				"세기":    walk("", fmt.Sprintf(`, "count": [%q]`, c.property)),
+			} {
+				want := fmt.Sprintf(`{"code":"bad_request","reason":"%s에 없는 속성 \"%s\""}`, c.typ, c.property)
+				if status, got := e.post(subject, body); status != 400 || got != want {
+					e.Errorf("%s %s의 %s: 응답 %d %s, 기대값 %s", subject, c.typ, name, status, got, want)
+				}
+			}
+		}
+		// 로그인이 필요한 쪽은 authored를 거꾸로 따라가 Person에서 읽음
+		for subject, want := range map[string]any{"person:1": nil, "person:admin": login} {
+			p := e.page(subject, fmt.Sprintf(`"type": %q, "follow": [{"link": "authored", "reverse": true}]`, c.typ))
+			if p.ids() != "author" || p.Objects[0].Properties["github_login"] != want {
+				e.Errorf("%s %s의 작성자: %+v", subject, c.typ, p.Objects)
+			}
+		}
+	}
+}
+
+// 담당 추천이 쓰는 길. pii를 통과하지 못한 사람도 저장소의 최근 작성자를 Person의 ID로 찾음.
+func testAuthorsByRepo(e env) {
+	e.repo("repo:open", "public")
+	for person, active := range map[string]bool{"recent": true, "old": true, "left": false} {
+		e.object("person", "person:"+person, "{}", fmt.Sprintf(`{"active": %t, "github_login": %q}`, active, person))
+	}
+	for n, pr := range []struct {
+		author string
+		age    int
+	}{{"recent", 1}, {"recent", 2}, {"old", 200}, {"left", 1}} {
+		id := fmt.Sprintf("pr:open#%d", n)
+		e.object("pull_request", id, "{}", fmt.Sprintf(`{"author": %q, "merged_at": %q}`, pr.author, time.Now().AddDate(0, 0, -pr.age).Format(time.RFC3339)))
+		e.link("pr_in", id, "repo:open")
+		e.link("authored", "person:"+pr.author, id)
+	}
+	const pulls = `{"link": "pr_in", "reverse": true, "where": ["merged_at>=90d"%s]}`
+	e.finds(`"type": "Repo", "where": ["id=repo:open"], "follow": [`+fmt.Sprintf(pulls, "")+`, {"link": "authored", "reverse": true, "where": ["active=true"]}]`, "recent")
+	// 사람마다의 수도 로그인 대신 ID로 셈
+	e.answers("person:1", `"type": "Repo", "where": ["id=repo:open"], "follow": [`+fmt.Sprintf(pulls, `, "Person.id=person:recent"`)+`], "count": ["state"]`,
+		`{"counts":[{"values":[null],"count":2,"observed_at":"2026-12-20T00:00:00Z","stale":true}]}`)
 }
 
 func testStale(e env) {

@@ -89,6 +89,22 @@ GRANT INSERT ("deleted_at", "id", "login", "markings", "name", "observed_at", "s
 `+objectPolicies("obj_aa", "ontology_derive"))
 }
 
+// recorded_at은 정의에 없는 열이라 열을 하나씩 적을 때 빠지기 쉬움.
+func TestGrantsKeepsPartitionColumnReadable(t *testing.T) {
+	expectGrants(t, map[string]string{"types/commit.yaml": `kind: object
+name: Commit
+id_prefix: commit
+common: {writer: action}
+properties:
+  login: {type: string, writer: action, markings: [pii]}
+`}, `
+GRANT SELECT ("valid_from", "recorded_at", "deleted_at", "id", "markings", "observed_at", "source_system", "source_version") ON obj_commit TO ontology_analyst, ontology_api, ontology_derive;
+GRANT INSERT ("deleted_at", "id", "login", "markings", "observed_at", "source_system", "source_version"),
+    UPDATE ("deleted_at", "login", "markings", "observed_at", "source_system", "source_version")
+    ON obj_commit TO ontology_api;
+`+objectPolicies("obj_commit", "ontology_derive"))
+}
+
 func TestGrantsKeepsActionRecordsAppendOnly(t *testing.T) {
 	expectGrants(t, map[string]string{
 		"types/outcome.yaml": `kind: object
