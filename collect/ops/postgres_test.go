@@ -296,6 +296,47 @@ func testMarkBlocks(t *testing.T, db, admin *pgxpool.Pool) {
 	wantRows(t, "다시 같아진 뒤", state, "ip_block:cleaned t removed", "ip_block:late t", "ip_block:missing t removed",
 		"ip_block:other t", "ip_block:released t removed", "ip_block:same t", "ip_block:widened t removed")
 	mark(list, Marked{Mismatched: []Mismatch{{"ip_block:late", "missing"}}, Drift: 1})
+
+	// 대조가 행을 읽는 때에 커밋되지 않은 해제가 있음. 잠그고 읽지 않으면 옛 값의 빈 removed_at으로 해제를 덮어씀
+	mark(func() ([]Block, error) {
+		release(t, admin, "ip_block:same")
+		return entries, nil
+	}, Marked{Mismatched: []Mismatch{{"ip_block:late", "missing"}}})
+	wantRows(t, "대조 중의 해제", "SELECT (removed_at IS NOT NULL)::text FROM obj_ip_block WHERE id = 'ip_block:same'", "true")
+}
+
+// release는 차단을 해제하는 트랜잭션을 열고, 대조가 그 행을 기다리기 시작하면 커밋함.
+func release(t *testing.T, admin *pgxpool.Pool, id string) {
+	t.Helper()
+	tx, err := admin.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "UPDATE obj_ip_block SET removed_at = now() WHERE id = $1", id); err != nil {
+		t.Fatal(errors.Join(err, tx.Rollback(context.Background())))
+	}
+	done := make(chan error, 1)
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Errorf("해제: %v", err)
+		}
+	})
+	go func() {
+		var waiting bool
+		for deadline := time.Now().Add(30 * time.Second); !waiting && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			err := admin.QueryRow(context.Background(), `SELECT EXISTS (SELECT FROM pg_stat_activity
+				WHERE datname = current_database() AND usename = 'ontology_api' AND wait_event_type = 'Lock')`).Scan(&waiting)
+			if err != nil {
+				done <- errors.Join(err, tx.Rollback(context.Background()))
+				return
+			}
+		}
+		if !waiting {
+			done <- errors.Join(errors.New("대조가 해제 중인 행을 기다리지 않음"), tx.Rollback(context.Background()))
+			return
+		}
+		done <- tx.Commit(context.Background())
+	}()
 }
 
 // 이벤트가 inbox에 들어온 때부터 객체가 바뀔 때까지. 출처의 응답은 100ms가 걸림.

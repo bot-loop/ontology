@@ -33,6 +33,7 @@ type object = map[string]any
 type fakeGitHub struct {
 	nodes  []object
 	hidden map[string]bool           // 목록에서 빠지는 이슈
+	moved  map[string]string         // 이름이 바뀐 저장소의 옛 이름 → 새 이름
 	reply  func(http.ResponseWriter) // 있으면 이 응답만 함
 }
 
@@ -60,6 +61,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Query     string
 		Variables struct{ ID, Owner, Name, After string }
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -79,8 +81,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var listed []object
 	known := false
+	name := v.Owner + "/" + v.Name
+	// GitHub은 따라가지 말라고 적지 않으면 옛 이름을 새 저장소로 읽음
+	if to := f.moved[name]; to != "" && !strings.Contains(body.Query, "followRenames: false") {
+		name = to
+	}
 	for _, n := range f.nodes {
-		if strings.EqualFold(n["repository"].(object)["nameWithOwner"].(string), v.Owner+"/"+v.Name) {
+		if strings.EqualFold(n["repository"].(object)["nameWithOwner"].(string), name) {
 			known = true
 			if !f.hidden[n["id"].(string)] {
 				listed = append(listed, n)
@@ -609,5 +616,47 @@ func TestNew_RejectsBadConfig(t *testing.T) {
 		if s, err := New(c, nil); err != nil || len(s.trackers) != 1 {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// 이름이 바뀐 저장소는 없는 것으로 봄. 따라가면 수집하지 않는 저장소의 이슈가 들어옴.
+func TestList_DoesNotFollowRenames(t *testing.T) {
+	gh := &fakeGitHub{nodes: []object{gitHubNodeJSON("I_1", 1, "acme/renamed", "PRIVATE")}, moved: map[string]string{"acme/api": "acme/renamed"}}
+	s := newSource(t, gh, &fakeJira{})
+	if page, _, err := s.trackers[github].list(t.Context(), "acme/api", ""); !errors.Is(err, errMissing) {
+		t.Errorf("이슈 %d개, %v", len(page), err)
+	}
+}
+
+// 다음 쪽의 자리가 비었거나 그대로면 같은 쪽을 끝없이 읽지 않고 멈춤.
+func TestList_RejectsRepeatedPage(t *testing.T) {
+	for _, cursor := range []string{"", "1"} {
+		gh := &fakeGitHub{reply: func(w http.ResponseWriter) {
+			writeJSON(w, object{"data": object{"repository": object{"issues": object{
+				"nodes": []object{}, "pageInfo": object{"hasNextPage": true, "endCursor": cursor},
+			}}}})
+		}}
+		if _, next, err := newSource(t, gh, &fakeJira{}).trackers[github].list(t.Context(), "acme/api", "1"); err == nil {
+			t.Errorf("GitHub의 다음 자리 %q: %q", cursor, next)
+		}
+	}
+	j := &fakeJira{reply: func(w http.ResponseWriter, _ string) bool {
+		writeJSON(w, object{"issues": []object{}, "nextPageToken": "1"})
+		return true
+	}}
+	if _, next, err := newSource(t, &fakeGitHub{}, j, cloud).trackers[jira].list(t.Context(), "PAY", "1"); err == nil {
+		t.Errorf("Jira의 다음 자리 %q", next)
+	}
+}
+
+// 요청한 ID와 다른 이슈의 응답은 저장하지도 지우지도 않음.
+func TestFetch_JiraRejectsOtherIssue(t *testing.T) {
+	j := &fakeJira{reply: func(w http.ResponseWriter, _ string) bool {
+		writeJSON(w, jiraIssueJSON("2", "PAY-2"))
+		return true
+	}}
+	_, err := newSource(t, &fakeGitHub{}, j).Fetch(t.Context(), refOf("1"))
+	if got, _ := outcomeOf(err); got != retry {
+		t.Errorf("%v: %s", err, got)
 	}
 }

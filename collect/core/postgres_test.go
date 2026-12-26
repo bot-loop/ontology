@@ -220,6 +220,9 @@ func testVersion(t *testing.T, s *Store) {
 	if n := histories(t, "obj_repo", "id", ref.ID); n != "1" {
 		t.Errorf("이력 %s개", n)
 	}
+	// v2는 KST임. 시간대를 맞추지 않고 글로 저장하면 1초 뒤의 UTC 버전이 더 옛것이 됨
+	write(t, s, ref, now(t, s), repo(v2.Add(time.Second).UTC(), "utc"), Changed)
+	wantRepo(t, ref, "utc")
 }
 
 // 버전이 같으면 나중에 읽은 상태가 남음. 출처가 버전을 올리지 않는 변경과 새 속성의 백필이 이 경로로 들어옴.

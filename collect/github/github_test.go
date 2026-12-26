@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -764,6 +765,63 @@ func TestList(t *testing.T) {
 		}
 		if last := fake.calls[len(fake.calls)-1].URL; strings.Contains(last, "example.com") {
 			t.Errorf("다른 서버로 토큰을 보냄: %s", last)
+		}
+	}
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// 동시에 보낸 두 호출에서 긴 제한이 먼저 오고 짧은 제한이 뒤에 와도 긴 쪽까지 기다림.
+func TestRateLimit_ConcurrentKeepsLongest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newSource(t, nil)
+		var sent atomic.Int32
+		s.client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			after, seconds := time.Second, 600
+			if sent.Add(1) == 2 {
+				after, seconds = 2*time.Second, 60
+			}
+			time.Sleep(after)
+			return response(req, reply(429, fmt.Sprintf("Retry-After: %d\n", seconds), ``))
+		})
+		call := func() error {
+			_, err := s.client.send(t.Context(), resourceREST, http.MethodGet, "https://api.github.com/x", "token", nil, &struct{}{})
+			return err
+		}
+		var both sync.WaitGroup
+		for range 2 {
+			both.Go(func() { _ = call() })
+		}
+		both.Wait()
+		var later *core.RetryAfterError
+		// 긴 제한은 1초에 받았고 지금은 2초임
+		if err := call(); !errors.As(err, &later) || later.Wait != 599*time.Second || sent.Load() != 2 {
+			t.Errorf("%v, 부른 횟수 %d", err, sent.Load())
+		}
+	})
+}
+
+// 16MiB를 넘는 응답은 잘라 읽지 않고 거부함.
+func TestSend_LimitsBody(t *testing.T) {
+	for size, ok := range map[int]bool{16 << 20: true, 16<<20 + 1: false} {
+		body := "{}" + strings.Repeat(" ", size-2) // 잘라 읽어도 JSON으로는 읽힘
+		s := newSource(t, &fakeGitHub{answer: answers(reply(200, "", body))})
+		_, err := s.client.send(t.Context(), resourceREST, http.MethodGet, "https://api.github.com/x", "token", nil, &struct{}{})
+		if (err == nil) != ok {
+			t.Errorf("%d바이트: %v", size, err)
+		}
+	}
+}
+
+// 사람 계정이 아닌 글쓴이는 로그인이 사람의 것과 같아도 연결하지 않음.
+func TestAuthored_OnlyUsers(t *testing.T) {
+	s := newSource(t, nil)
+	for typ, want := range map[string]int{"User": 1, "Bot": 0, "Organization": 0, "Mannequin": 0} {
+		links, err := s.authored(t.Context(), &actor{Typename: typ, Login: "octocat"})
+		if err != nil || len(links) != want {
+			t.Errorf("%s: %v, %v", typ, links, err)
 		}
 	}
 }
