@@ -7,7 +7,7 @@
 
 - 액션 유형을 `actions/<id>.yaml` 파일 하나로 적는 형식 `action_type.v1`을 JSON Schema로 고정함
 - `ontology lint actions`가 `docs/design/action-types.md` 「필드 규칙」 위반을 정해진 오류로 거부함
-- `ontology_edits`는 `writer: action`인 속성과 링크만 쓸 수 있음
+- `ontology_edits`는 `writer: action`이고 `deprecated`가 아닌 속성과 링크만 쓸 수 있음
 - bot-guard 핸들러 목록, bot-runtime 봇 정의의 `actions`와 대조함
 
 ## 범위 밖
@@ -207,6 +207,7 @@ readback이 성공한 뒤 위에서부터 차례로 씀.
 | `{const: <문자열·정수·참거짓>}` | 고정 값 | 문자열은 `string`이나 그 값이 든 `enum`, 정수는 `int`, 참거짓은 `bool` |
 
 - 속성은 `writer: action`이어야 함. `source:<수집기>`와 `derived` 속성을 쓰면 거부함
+- `deprecated`인 유형, 속성, 링크를 쓰면 거부함. 다음 배포에서 표나 열이 지워지면 readback 뒤의 기록이 실패하기 때문. 링크 끝의 파라미터는 `object_types` 중 하나만 `deprecated`여도 거부함
 - 공통 속성 여섯은 적을 수 없음. 온톨로지 서비스가 채우고, 만든 객체의 `id`는 `<id_prefix>:<proposal_id>`로 함. 유형마다 한 번만 만들 수 있어 ID가 겹치지 않고 같은 제안을 다시 적용해도 같은 행임
 - `Proposal`, `Approval`, `Execution`은 만들거나 고칠 수 없고, 이 유형에서 나가는 링크도 쓸 수 없음. `Outcome`은 사람 라벨 액션이 쓰므로 허용함
 - 링크 끝에 파라미터를 쓰면 `object_types`의 모든 유형이 링크 정의의 끝 짝에 있어야 함
@@ -789,6 +790,7 @@ unblock_ip 03628c0f6ad65820
 | `rule_arg` | 인자 값이 종류에 맞지 않음. 없는 파라미터도 여기 | `V/rule/args/<인자>` |
 | `rule_stages` | 단계가 함수의 단계와 다름. 적은 순서는 보지 않음 | `V/stages` |
 | `edit_writer` | 쓰는 쪽이 `action`이 아닌 속성, 유형(`create`), 링크 | `E/set/<속성>`, `E/create`, `E/link` |
+| `edit_deprecated` | `deprecated`인 속성, 유형(`create`, `update`, 링크 끝의 파라미터), 링크 | `E/set/<속성>`, `E/create`, `E/update`, `E/from/param`·`E/to/param`, `E/link` |
 | `edit_common` | `set`에 공통 속성 | `E/set/<속성>` |
 | `edit_audit` | 감사 기록 유형을 만들거나 고침, 그 유형에서 나가는 링크 | `E/create`, `E/update`, `E/from` |
 | `unknown_property` | 유형에 없는 속성 | `E/set/<속성>` |
@@ -861,7 +863,8 @@ unblock_ip 03628c0f6ad65820
 
 | 이름 | 쓰는 쪽과 속성 |
 |---|---|
-| `IpBlock` | `common.writer: action`. `action`: `cidr`·`reason`(string), `expires_at`·`removed_at`(timestamp), `readback_ok`(bool). `source:gateway`: `seen_in`(string). `derived`: `hits`(int) |
+| `IpBlock` | `common.writer: action`. `action`: `cidr`·`reason`(string), `expires_at`·`removed_at`(timestamp), `readback_ok`(bool). `source:gateway`: `seen_in`(string). `derived`: `hits`(int). `deprecated`: `old_note`(string, `action`) |
+| `Legacy` | `action`. `deprecated`인 유형. `note`(string) |
 | `Approval` | `action`. `approver`(string) |
 | `Alert`, `Incident`, `PullRequest` | `source:alert`, `source:incident`, `source:github`. 속성 하나씩(`rule` string, `title` string, `number` int) |
 | `Mute` | `action`. `until`(timestamp) |
@@ -869,6 +872,8 @@ unblock_ip 03628c0f6ad65820
 | `block_only` | `action`. `IpBlock` → `Incident` |
 | `from_source` | `source:gateway`. `IpBlock` → `Incident`, `Alert` |
 | `approval_of` | `action`. `Approval` → `Incident`, `Alert` |
+| `block_old` | `action`. `deprecated`인 링크. `IpBlock` → `Incident`, `Alert` |
+| `legacy_link` | `action`. `IpBlock`, `Legacy` → `Alert`, `Legacy` |
 
 - `TestActionRules`는 여기에 `CheckRun`, `Service` 유형을 더함
 
@@ -947,6 +952,14 @@ unblock_ip 03628c0f6ad65820
 | `edit_link_not_created` | B | `{created: IpBlock}` → `{created: Alert}` | `/ontology_edits/1/from/created` | `not_created` |
 | `edit_link_end` | B | `link: block_for` → `link: block_only` | `/ontology_edits/1` | `link_end` |
 | `edit_update_not_object` | B | 첫 편집으로 `{update: cidr, set: {removed_at: {now: true}}}`를 더함 | `/ontology_edits/0/update` | `edit_type` |
+| `edit_deprecated_property` | B | `reason: {proposal: reason}` → `old_note: {proposal: reason}` | `/ontology_edits/0/set/old_note` | `edit_deprecated` |
+| `edit_update_deprecated_property` | U | `removed_at: {now: true}` → `old_note: {proposal: reason}` | `/ontology_edits/0/set/old_note` | `edit_deprecated` |
+| `edit_create_deprecated_object` | B | 첫 편집으로 `{create: Legacy, set: {note: {proposal: reason}}}`를 더함 | `/ontology_edits/0/create` | `edit_deprecated` |
+| `edit_update_deprecated_object` | B | `Legacy`를 받는 파라미터 `old`와 첫 편집 `{update: old, set: {note: {proposal: reason}}}`를 더함 | `/ontology_edits/0/update` | `edit_deprecated` |
+| `edit_deprecated_link` | B | `link: block_for` → `link: block_old` | `/ontology_edits/1/link` | `edit_deprecated` |
+| `edit_link_from_deprecated_object` | B | 링크 편집을 `legacy_link`로 바꾸고 `from`에 `Legacy`를 받는 파라미터를 씀 | `/ontology_edits/1/from/param` | `edit_deprecated` |
+| `edit_link_to_deprecated_object` | B | 링크 편집을 `legacy_link`로 바꾸고 `to`에 `[Alert, Legacy]`를 받는 파라미터를 씀 | `/ontology_edits/1/to/param` | `edit_deprecated` |
+| `edit_link_created_deprecated_object` | B | 첫 편집으로 `Legacy`를 만들고 `legacy_link`의 `to`에 `{created: Legacy}`를 씀 | `/ontology_edits/0/create` | `edit_deprecated` |
 | `target_param_unknown` | U | `param: ip_block, object` → `param: ghost, object` | `/target/param` | `unknown_parameter` |
 | `target_type_unknown` | P | `object_type: PullRequest` → `object_type: Ghost` | `/target/object_type` | `unknown_type` |
 | `target_optional` | P | `[PullRequest], required: true` → `[PullRequest], required: false` | `/target/param` | `target_param` |
@@ -978,6 +991,9 @@ unblock_ip 03628c0f6ad65820
 | readback 필수 | `readback`의 `const` | `TestActionInvalid/readback_optional` |
 | `writer: action`만 편집 | 속성의 `writer` 비교 | `TestActionInvalid/edit_source_property`, `edit_update_source_property`, `edit_derived_property` |
 | `writer: action`만 편집 | 유형과 링크의 `writer` 비교 | `TestActionInvalid/edit_create_source_object`, `edit_source_link` |
+| `deprecated` 편집 거부 | 속성의 `deprecated` 비교 | `TestActionInvalid/edit_deprecated_property`, `edit_update_deprecated_property` |
+| `deprecated` 편집 거부 | 유형의 `deprecated` 비교(`create`, `update`, 링크 끝) | `TestActionInvalid/edit_create_deprecated_object`, `edit_update_deprecated_object`, `edit_link_from_deprecated_object`, `edit_link_to_deprecated_object` |
+| `deprecated` 편집 거부 | 링크의 `deprecated` 비교 | `TestActionInvalid/edit_deprecated_link` |
 | 감사 기록 위조 거부 | 감사 유형 비교 | `TestActionInvalid/edit_audit_object`, `edit_audit_link` |
 | 등록된 규칙만 | 규칙 이름 조회 | `TestActionInvalid/rule_unknown` |
 | 실행 직전 재검증 유지 | 단계 비교 | `TestActionInvalid/rule_execute_dropped`, `rule_execute_needs_store` |
@@ -1013,6 +1029,7 @@ git diff --exit-code origin/main -- defs/schema.go schema/ontology.v1.json schem
 ## 형식을 바꿀 때
 
 - `action_type.v1`로 통과하던 파일은 다음 커밋에서도 통과해야 함. 선택 필드, 규칙 함수, 허용 값 추가만 `v1` 안에서 함
+  - 대조하는 `types/`와 `links/`가 바뀌면 같은 파일도 실패할 수 있음. `deprecated`를 더하는 PR이 그 경우이고 액션 정의를 함께 고침
 - 필수 필드 추가, 이름 변경, 허용 값 삭제는 `schema/action_type.v2.json`을 새로 만듦
 - 정의 파일을 고치면 버전이 바뀜. 이미 나간 제안은 제안 당시 버전으로 처리함
 
