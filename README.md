@@ -1374,7 +1374,7 @@ go run ./cmd/retention worker   # 매일 18:00 UTC의 Temporal 예약을 만들�
   - 형식은 `schema/action_type.v1.json`, 규칙과 오류 코드는 `docs/design/tasks/on-action-schema.md`에 있음.
   - 통과하면 액션마다 `<id> <버전>` 한 줄을 찍음. 버전은 정의 파일 바이트의 SHA-256 앞 16자임.
   - `-handlers <파일>`은 `executor: guard` 액션의 핸들러를 이름이 한 줄에 하나인 목록과 대조함.
-  - `-bots <폴더>`는 `proposers.bots`를 `<봇 id>/bot.yaml`의 `actions`와 대조함. 병합 키(`<<`)나 `!!merge` 태그를 붙인 키가 든 `bot.yaml`은 오류임.
+  - `-bots <폴더>`는 `proposers.bots`를 `<봇 id>/bot.yaml`의 `actions`와 대조함. 병합 키(`<<`)나 `!!merge` 태그를 붙인 키가 들었거나 YAML 문서가 둘 이상인 `bot.yaml`은 오류임.
   - 주지 않은 대조는 마지막 줄에 `대조하지 않음:`으로 적음.
 - `actions/`에는 첫 액션 유형 다섯(`block_ip`, `post_review_comment`, `create_issue`, `promote_deploy`, `mute_alert`)과 각 되돌리기 액션 다섯, 뒤에 더한 `open_pr`이 있음.
   - CI의 마지막 단계가 `go run . lint actions`임. bot-guard의 핸들러와 봇 정의가 아직 일부만 있어 대조하지 않음.
