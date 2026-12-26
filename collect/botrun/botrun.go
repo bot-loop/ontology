@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -66,6 +67,7 @@ func (source) Refs(core.Event) ([]core.Ref, error) { return nil, nil }
 
 // save는 span을 저장한 뒤 그 trace의 BotRun을 다시 씀.
 // 저장을 먼저 커밋하므로 같은 trace의 span이 여러 요청에 나뉘어 함께 와도 나중에 읽은 쪽이 모두 보고 씀.
+// 값 때문에 쓰지 못한 trace는 건너뛰고 나머지를 씀. core.ErrInvalid인 오류는 span을 모두 저장했고 다시 받아도 같다는 뜻임.
 func (s source) save(ctx context.Context, spans []span) error {
 	if len(spans) == 0 {
 		return nil
@@ -83,6 +85,7 @@ func (s source) save(ctx context.Context, spans []span) error {
 	if err != nil {
 		return fmt.Errorf("span 저장: %w", err)
 	}
+	var invalid []error
 	traces := map[string]bool{}
 	for _, received := range spans {
 		if traces[received.TraceID] {
@@ -90,11 +93,15 @@ func (s source) save(ctx context.Context, spans []span) error {
 		}
 		traces[received.TraceID] = true
 		ref := core.Ref{Type: "BotRun", ID: idPrefix + received.TraceID}
-		if _, err := core.NewStore(s.pool).Sync(ctx, s, ref); err != nil && !errors.Is(err, errNoRun) {
+		_, err := core.NewStore(s.pool).Sync(ctx, s, ref)
+		switch {
+		case errors.Is(err, core.ErrInvalid):
+			invalid = append(invalid, fmt.Errorf("%s: %w", ref.ID, err))
+		case err != nil && !errors.Is(err, errNoRun):
 			return fmt.Errorf("%s: %w", ref.ID, err)
 		}
 	}
-	return nil
+	return errors.Join(invalid...)
 }
 
 // Fetch는 받아 둔 span을 합침.
@@ -126,6 +133,7 @@ func (s source) begin(ctx context.Context, do func(pgx.Tx) error) error {
 // merge는 trace 하나의 span을 BotRun 하나로 합침. span이 온 순서와 관계없이 결과가 같음.
 // 가장 먼저 시작한 실행의 봇이 trace의 봇이고 그 봇의 나머지 실행은 재시도임.
 // 비용과 걸린 시간은 모든 시도의 합, 나머지는 마지막 시도의 값.
+// 걸린 시간의 합이 int64를 넘으면 비움.
 func merge(spans []span) (core.Snapshot, error) {
 	spans = slices.SortedFunc(slices.Values(spans), func(a, b span) int {
 		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(a.SpanID, b.SpanID))
@@ -153,6 +161,7 @@ func merge(spans []span) (core.Snapshot, error) {
 	}
 
 	var latency int64
+	overflow := false // 걸린 시간의 합이 int64를 넘음
 	var cost *float64
 	unknown := false // 모델을 부르고 비용을 적지 않은 시도가 있음
 	markings := []string{}
@@ -160,7 +169,12 @@ func merge(spans []span) (core.Snapshot, error) {
 		if a.Model == "" {
 			attempts[i].Model = models[a.SpanID]
 		}
-		latency += a.LatencyMs
+		// 시도 하나의 값은 read가 음수를 거부하므로 위로만 넘침
+		if a.LatencyMs > math.MaxInt64-latency {
+			overflow = true
+		} else {
+			latency += a.LatencyMs
+		}
 		switch {
 		case a.CostUSD != nil && cost == nil:
 			cost = new(*a.CostUSD)
@@ -177,7 +191,7 @@ func merge(spans []span) (core.Snapshot, error) {
 		cost = nil
 	}
 	last := attempts[len(attempts)-1]
-	return core.Snapshot{
+	snap := core.Snapshot{
 		System: "otel", Version: version, Markings: markings,
 		Properties: map[string]any{
 			"trace_id": last.TraceID, "bot": last.Bot, "trigger": last.Trigger, "task_key": last.TaskKey,
@@ -185,7 +199,11 @@ func merge(spans []span) (core.Snapshot, error) {
 			"cost_usd": cost, "latency_ms": latency, "verified": last.Verified, "unverified": last.Unverified,
 		},
 		Links: []core.LinkSet{{Link: "run_of", Ends: []core.LinkEnd{{ID: "bot:" + last.Bot}}}},
-	}, nil
+	}
+	if overflow {
+		snap.Properties["latency_ms"] = nil
+	}
+	return snap, nil
 }
 
 func optional(text string) *string {

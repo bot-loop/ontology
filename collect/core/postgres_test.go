@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -472,11 +473,19 @@ func testRefused(t *testing.T, s *Store) {
 	noMarkings.Markings = nil
 	badLink := repo(v1, "a")
 	badLink.Links = []LinkSet{{Link: "path_owned_by", Ends: []LinkEnd{{ID: "team:\x00"}}}}
+	// 압축되지 않아 인덱스 상한을 넘는 ID(SQLSTATE 54000)
+	long := "team:비밀"
+	for i := range 200 {
+		long += fmt.Sprintf("%x", sha256.Sum256([]byte{byte(i)}))
+	}
+	longLink := repo(v1, "a")
+	longLink.Links = []LinkSet{{Link: "path_owned_by", Ends: []LinkEnd{{ID: long}}}}
 	for name, snap := range map[string]Snapshot{
 		"표지 없음":      noMarkings,
 		"버전 없음":      repo(time.Time{}, "a"),
 		"저장할 수 없는 글": repo(v1, "비밀\x00값"),
 		"링크의 값":      badLink,
+		"인덱스에 긴 링크":  longLink,
 	} {
 		_, err := s.Write(t.Context(), "github", ref, now(t, s), snap)
 		if !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "비밀") {

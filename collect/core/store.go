@@ -203,11 +203,12 @@ func one(row pgx.Row) (Result, error) {
 	return Same, nil
 }
 
-// refused는 값 때문에 난 DB 오류를 ErrInvalid로 바꿈. 권한이나 열이 없는 오류는 배포가 끝나면 풀리므로 그대로 둠.
+// refused는 값 때문에 난 DB 오류를 ErrInvalid로 바꿈. 54000은 인덱스에 넣기에 긴 값처럼 상한을 넘은 것이라 다시 써도 같음.
+// 권한이나 열이 없는 오류는 배포가 끝나면 풀리므로 그대로 둠.
 // 서버의 문구에는 값이 들어갈 수 있어 옮기지 않음.
 func refused(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")) {
+	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23") || pgErr.Code == "54000") {
 		return fmt.Errorf("%w: SQLSTATE %s %s %s%s", ErrInvalid, pgErr.Code, pgErr.TableName, pgErr.ColumnName, pgErr.ConstraintName)
 	}
 	return err

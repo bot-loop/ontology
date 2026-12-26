@@ -2,6 +2,7 @@ package botrun
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -53,6 +54,26 @@ func TestMerge_Retries(t *testing.T) {
 			t.Errorf("합친 결과 %+v, 버전 %s", snap.Properties, snap.Version)
 		}
 		spans = append(spans[1:], spans[0])
+	}
+}
+
+// 걸린 시간의 합이 int64를 넘으면 모르는 값으로 비움. 딱 맞는 합은 그대로 둠.
+func TestMerge_LatencyOverflow(t *testing.T) {
+	run := func(id string, start, latency int) *otlp.Span {
+		return received(id, start, attributes(map[string]any{"bot.latency_ms": latency}))
+	}
+	for name, c := range map[string]struct {
+		spans []*otlp.Span
+		want  any
+	}{
+		"상한과 같음":     {[]*otlp.Span{run("a", 0, math.MaxInt64-5), run("b", 20, 5)}, int64(math.MaxInt64)},
+		"상한을 넘음":     {[]*otlp.Span{run("a", 0, math.MaxInt64), run("b", 20, 5)}, nil},
+		"넘친 뒤의 재시도":  {[]*otlp.Span{run("a", 0, math.MaxInt64), run("b", 20, 5), run("c", 40, 7)}, nil},
+		"두 번 넘쳐 양수임": {[]*otlp.Span{run("a", 0, math.MaxInt64), run("b", 20, math.MaxInt64), run("c", 40, 7)}, nil},
+	} {
+		if got := merged(t, c.spans...).Properties["latency_ms"]; got != c.want {
+			t.Errorf("%s: 걸린 시간 %v, 기대값 %v", name, got, c.want)
+		}
 	}
 }
 

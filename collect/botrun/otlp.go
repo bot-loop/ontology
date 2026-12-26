@@ -20,10 +20,16 @@ import (
 	trace "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/protobuf/proto"
+
+	"ontology/collect/core"
 )
 
 // maxBody는 압축을 푼 요청의 상한. bot-deploy의 Collector가 큐에서 꺼내 보내는 요청의 상한과 같음.
 const maxBody = 64 << 20
+
+// maxBotID는 bot.id의 상한(바이트). BotRun의 링크가 bot.id를 인덱스에 넣으므로 길면 DB가 거부함.
+// bot-record가 bot.proposal.id에 두는 상한과 같음.
+const maxBotID = 128
 
 // schemaVersion은 bot-record가 스키마 버전을 적기 시작하면 쓸 속성.
 // go.mod에 고정한 스키마에는 이 속성이 없으므로 적혀 있으면 모르는 버전임.
@@ -46,12 +52,20 @@ func handler(save func(context.Context, []span) error, log *slog.Logger) http.Ha
 		for _, err := range rejected {
 			log.Error("span을 거부함", "error", err)
 		}
-		if err := save(r.Context(), spans); err != nil {
+		err = save(r.Context(), spans)
+		invalid := errors.Is(err, core.ErrInvalid)
+		if invalid {
+			log.Error("값 때문에 BotRun에 반영하지 못함", "error", err)
+		} else if err != nil {
 			log.Error("span을 저장하지 못함", "error", err)
 			answer(w, http.StatusServiceUnavailable, &status.Status{Message: "저장하지 못함"})
 			return
 		}
 		response := &collector.ExportTraceServiceResponse{}
+		if invalid {
+			// span은 저장했으므로 거부한 수는 0. OTLP에서 0개와 문구는 알림임
+			response.PartialSuccess = &collector.ExportTracePartialSuccess{ErrorMessage: "값 때문에 BotRun에 반영하지 못한 trace가 있음. 이유는 받는 쪽의 로그에 있음"}
+		}
 		if len(rejected) > 0 {
 			response.PartialSuccess = &collector.ExportTracePartialSuccess{
 				RejectedSpans: int64(len(rejected)),
@@ -163,6 +177,9 @@ func read(received *trace.Span) (*span, error) {
 	}
 	if err := attrs.Validate(nil); err != nil {
 		return nil, err
+	}
+	if id := text(record.BotID); len(id) > maxBotID {
+		return nil, fmt.Errorf("%s가 %d바이트를 넘음: %d바이트", record.BotID, maxBotID, len(id))
 	}
 	s.Bot, s.Trigger, s.TaskKey = text(record.BotID), text(record.Trigger), text(record.TaskKey)
 	s.ExecutionStatus, s.DataScope, s.PromptVersion = text(record.ExecutionStatus), text(record.DataScope), text(record.PromptVersion)

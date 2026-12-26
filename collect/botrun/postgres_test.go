@@ -4,9 +4,13 @@ package botrun
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -35,6 +39,9 @@ func TestPostgres(t *testing.T) {
 	t.Run("먼저_온_다른_봇", func(t *testing.T) { testOtherBotFirst(t, h) })
 	t.Run("동시_수신", func(t *testing.T) { testConcurrent(t, h) })
 	t.Run("겹친_수신", func(t *testing.T) { testOverlap(t, h) })
+	t.Run("긴_봇_ID", func(t *testing.T) { testLongBot(t, h) })
+	t.Run("저장된_긴_봇_ID", func(t *testing.T) { testStoredLongBot(t, h) })
+	t.Run("넘친_시간", func(t *testing.T) { testLatencyOverflow(t, h) })
 	t.Run("DB_장애", func(t *testing.T) {
 		pool.Close()
 		if w := post(t, h, body(t, received("a", 0, attributes(nil)))); w.Code != http.StatusServiceUnavailable {
@@ -113,6 +120,50 @@ func testRetries(t *testing.T, h http.Handler) {
 	send(t, h, in(0x11, second...)...)
 	send(t, h, in(0x11, first...)...)
 	want(t, 0x11, "review-bot success - 0.75 bot:review-bot")
+}
+
+// incompressible은 압축해도 인덱스 상한을 넘는 글.
+func incompressible() string {
+	var b strings.Builder
+	for i := 0; b.Len() < 12000; i++ {
+		sum := sha256.Sum256([]byte(strconv.Itoa(i)))
+		b.WriteString(base64.RawStdEncoding.EncodeToString(sum[:]))
+	}
+	return b.String()[:12000]
+}
+
+// 인덱스에 넣지 못하는 bot.id는 그 span만 거부함. 저장하지 않으므로 같은 trace의 정상 실행은 반영됨.
+func testLongBot(t *testing.T, h http.Handler) {
+	long := in(0x60, received("a", 0, attributes(map[string]any{"bot.id": incompressible()})))
+	if n := rejectedBy(t, post(t, h, body(t, long...))); n != 1 {
+		t.Errorf("거부한 span %d개", n)
+	}
+	if got := query(t, "SELECT span_id FROM bot_run_span WHERE trace_id = $1", id(0x60)); len(got) != 0 {
+		t.Errorf("거부한 span %v를 저장함", got)
+	}
+	send(t, h, in(0x60, received("b", 20, attributes(nil)))...)
+	want(t, 0x60, "review-bot success - - bot:review-bot")
+}
+
+// 상한이 생기기 전에 저장된 긴 bot.id가 있는 trace는 반영하지 못해도 503으로 답하지 않음. 같은 요청의 다른 trace는 반영함.
+func testStoredLongBot(t *testing.T, h http.Handler) {
+	query(t, `INSERT INTO bot_run_span (`+columns+`) VALUES ($1, 'aaaaaaaaaaaaaaaa', '', '2026-12-23', '2026-12-23', $2, '', 'interject', 'PROJ-1',
+		'success', 'internal', '', NULL, 1, NULL, NULL) RETURNING span_id`, id(0x61), incompressible())
+	send(t, h, append(in(0x61, received("b", 20, attributes(nil))), in(0x62, received("c", 0, attributes(nil)))...)...)
+	if got := query(t, "SELECT id FROM obj_bot_run WHERE trace_id = $1", id(0x61)); len(got) != 0 {
+		t.Errorf("링크를 쓰지 못했는데 %v가 남음", got)
+	}
+	want(t, 0x62, "review-bot success - - bot:review-bot")
+}
+
+// 걸린 시간의 합이 int64를 넘으면 음수 대신 NULL이 남음.
+func testLatencyOverflow(t *testing.T, h http.Handler) {
+	send(t, h, in(0x63, received("a", 0, attributes(map[string]any{"bot.latency_ms": math.MaxInt64})),
+		received("b", 20, attributes(map[string]any{"bot.latency_ms": 5})))...)
+	if got := query(t, "SELECT coalesce(latency_ms::text, '-') FROM obj_bot_run WHERE trace_id = $1", id(0x63)); !slices.Equal(got, []string{"-"}) {
+		t.Errorf("걸린 시간 %v", got)
+	}
+	want(t, 0x63, "review-bot success - - bot:review-bot")
 }
 
 func testStepFirst(t *testing.T, h http.Handler) {
