@@ -140,6 +140,9 @@ func judge(b blockRow, entry *Block, now time.Time) (blockRow, string) {
 	return b, reason
 }
 
+// blockID는 제안이 만든 IpBlock의 ID. 규칙은 types/ip_block.yaml의 description에 있음.
+func blockID(proposalID string) string { return "ip_block:" + proposalID }
+
 // MarkBlocks는 저장된 IpBlock을 게이트웨이의 차단 목록과 견줘 다른 것의 readback_ok를 false로 적음. 다시 같아지면 true로 돌림.
 // IpBlock은 액션이 쓰는 객체라 db는 ontology_api로 접속한 풀임. 목록을 읽지 못하면 아무것도 바꾸지 않음.
 func MarkBlocks(ctx context.Context, db *pgxpool.Pool, gateway Gateway) (Marked, error) {
@@ -153,7 +156,7 @@ func MarkBlocks(ctx context.Context, db *pgxpool.Pool, gateway Gateway) (Marked,
 	}
 	entries, ids := map[string]*Block{}, []string{}
 	for i, b := range blocks {
-		id := "ip_block:" + b.ProposalID
+		id := blockID(b.ProposalID)
 		entries[id], ids = &blocks[i], append(ids, id)
 	}
 	var marked Marked
@@ -202,7 +205,7 @@ func MarkBlocks(ctx context.Context, db *pgxpool.Pool, gateway Gateway) (Marked,
 			}
 		}
 		for _, b := range blocks {
-			if !recorded["ip_block:"+b.ProposalID] {
+			if !recorded[blockID(b.ProposalID)] {
 				marked.Unrecorded = append(marked.Unrecorded, b.ProposalID)
 			}
 		}
