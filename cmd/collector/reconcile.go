@@ -49,12 +49,12 @@ func reconcileOnSchedule(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer flush()
-	c, err := dialTemporal(ctx, log)
+	c, namespace, err := dialTemporal(ctx, log)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	return reconcile.Run(ctx, c, meters, jobs, log)
+	return reconcile.Run(ctx, c, namespace, meters, jobs, log)
 }
 
 // reconcileJobs의 DB 풀은 프로세스가 끝날 때까지 씀.

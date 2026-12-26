@@ -401,11 +401,17 @@ func testSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.Stop)
-	if err := EnsureSchedule(t.Context(), c); err != nil {
+	if err := EnsureSchedule(t.Context(), c, client.DefaultNamespace); err != nil {
 		t.Fatal(err)
 	}
-	// 앞 버전이 다른 시각으로 만들었고 사람이 멈춰 둔 예약
 	handle := c.ScheduleClient().GetHandle(t.Context(), ScheduleID)
+	if err := EnsureSchedule(t.Context(), c, client.DefaultNamespace); err != nil {
+		t.Fatal(err)
+	}
+	if about, err := handle.Describe(t.Context()); err != nil || about.Info.LastUpdateAt.Unix() > 0 {
+		t.Fatalf("같은 정의인데 고침 %+v, %v", about, err)
+	}
+	// 앞 버전이 다른 시각으로 만들었고 사람이 멈춰 둔 예약
 	err = handle.Update(t.Context(), client.ScheduleUpdateOptions{DoUpdate: func(in client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
 		schedule := in.Description.Schedule
 		schedule.Spec = &client.ScheduleSpec{Calendars: []client.ScheduleCalendarSpec{{Hour: []client.ScheduleRange{{Start: 3}}}}}
@@ -415,7 +421,7 @@ func testSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureSchedule(t.Context(), c); err != nil {
+	if err := EnsureSchedule(t.Context(), c, client.DefaultNamespace); err != nil {
 		t.Fatal(err)
 	}
 	described, err := handle.Describe(t.Context())

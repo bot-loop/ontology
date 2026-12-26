@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -46,7 +47,7 @@ func work(ctx context.Context) error {
 		return err
 	}
 	defer c.Close()
-	if err := retention.EnsureSchedule(ctx, c); err != nil {
+	if err := retention.EnsureSchedule(ctx, c, cmp.Or(options.Namespace, client.DefaultNamespace)); err != nil {
 		return err
 	}
 	return retention.NewWorker(c).Run(worker.InterruptCh())

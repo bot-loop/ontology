@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -70,7 +71,7 @@ func collect(ctx context.Context, stderr io.Writer) error {
 	}
 	defer inbox.Close()
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
-	c, err := dialTemporal(ctx, log)
+	c, namespace, err := dialTemporal(ctx, log)
 	if err != nil {
 		return err
 	}
@@ -83,23 +84,24 @@ func collect(ctx context.Context, stderr io.Writer) error {
 	}
 	for _, source := range built {
 		if readers, ok := source.(access.Source); ok {
-			runs = append(runs, func(ctx context.Context) error { return access.Run(ctx, c, objects, readers, log) })
+			runs = append(runs, func(ctx context.Context) error { return access.Run(ctx, c, namespace, objects, readers, log) })
 		}
 	}
 	return together(ctx, runs...)
 }
 
-func dialTemporal(ctx context.Context, log *slog.Logger) (client.Client, error) {
+// dialTemporal은 접속한 클라이언트와 그 네임스페이스를 돌려줌.
+func dialTemporal(ctx context.Context, log *slog.Logger) (client.Client, string, error) {
 	options, err := envconfig.LoadDefaultClientOptions()
 	if err != nil {
-		return nil, fmt.Errorf("temporal 설정: %w", err)
+		return nil, "", fmt.Errorf("temporal 설정: %w", err)
 	}
 	options.Logger = temporallog.NewStructuredLogger(log)
 	c, err := client.DialContext(ctx, options)
 	if err != nil {
-		return nil, fmt.Errorf("temporal 접속: %w", err)
+		return nil, "", fmt.Errorf("temporal 접속: %w", err)
 	}
-	return c, nil
+	return c, cmp.Or(options.Namespace, client.DefaultNamespace), nil
 }
 
 // open은 비어 있는 설정을 거부함. 빈 접속 문자열은 PG* 환경 변수를 따라가 두 풀이 같은 DB를 볼 수 있음.

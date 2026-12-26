@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/metric/noop"
+	"go.temporal.io/sdk/client"
 
 	"ontology/defs"
 )
@@ -50,7 +51,7 @@ func TestRun_RejectsJobs(t *testing.T) {
 		"Thread의 재대조 주기가 없음":                       {{Source: "slack", Type: "Thread"}},
 		"재대조 reconcile-gateway:edge-1-IpBlock가 둘임": {block, block},
 	} {
-		err := Run(t.Context(), nil, noop.NewMeterProvider(), jobs, slog.New(slog.DiscardHandler))
+		err := Run(t.Context(), nil, client.DefaultNamespace, noop.NewMeterProvider(), jobs, slog.New(slog.DiscardHandler))
 		if err == nil || err.Error() != want {
 			t.Errorf("%v, 기대값 %q", err, want)
 		}

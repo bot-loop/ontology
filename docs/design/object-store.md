@@ -180,7 +180,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 
 ### 정리 작업
 
-`go run ./cmd/retention worker`가 Temporal 예약 `ontology-retention`(매일 18:00 UTC)을 만들고 실행함. 접속 정보는 `README.md` 「보관 기간 정리」
+`go run ./cmd/retention worker`가 Temporal 예약 `ontology-retention`(매일 18:00 UTC)을 만들고 실행함. 이미 있는 예약은 정의가 다를 때만 고침(`reconcile.md` 「예약」). 접속 정보는 `README.md` 「보관 기간 정리」
 
 | 순서 | 함수 | 하는 일 |
 |---|---|---|
