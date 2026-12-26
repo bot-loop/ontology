@@ -197,7 +197,7 @@ SELECT erase_action('proposal:<ID>');   -- 지운 기록의 수. DB 소유자만
 
 - 파티션 표의 고유 제약에는 파티션 키가 들어가야 해서 기본 키가 `(id, recorded_at)`임. `ON CONFLICT (id)`를 쓰면 오류가 남
 - 같은 ID를 다시 넣으면 달이 달라도 트리거가 `23505`로 거부함
-- 쓰는 순서는 `collect/core`의 `Store.Write`가 모든 유형에 똑같이 지킴
+- 쓰는 순서는 `collect/core`의 `Store.Write`와 `Store.Delete`가 모든 유형에 똑같이 지킴
   1. `SELECT ... WHERE id = $1 FOR NO KEY UPDATE`로 행을 잠금
   2. 행이 있으면 버전을 비교하는 `UPDATE`. 고친 행이 없으면 저장된 것이 더 새것임
   3. 행이 없으면 `INSERT`. `23505`면 롤백하고 1부터 다시 함

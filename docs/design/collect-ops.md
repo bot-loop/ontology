@@ -29,7 +29,7 @@
 - Alertmanager는 해소된 알림을 조회 목록에서 뺌. 목록에 없는 알림은 지워진 것으로 보지 않고 `resolved_at`을 적음
 - `resolved_at`은 사라진 것을 처음 본 시각. 실제 해소보다 이벤트 반영 지연만큼, 웹훅을 놓쳤으면 재대조 주기만큼 늦음
 - Alertmanager를 다시 띄우면 Prometheus가 다시 보낼 때까지 목록이 빔. 그 사이 해소로 적힌 알림은 돌아온 뒤의 재대조에서 다시 울리는 알림이 됨
-- 울리는 동안 한 번도 읽지 못한 알림은 만들지 않음. 규칙과 심각도를 출처에서 읽을 수 없음
+- 울리는 동안 한 번도 읽지 못한 알림은 만들지 않고 삭제 표시 행만 남김(`collector.md` 「쓰기 규칙」). 규칙과 심각도를 출처에서 읽을 수 없음
 - `source_version`은 늘 울린 시각. `updatedAt`은 Prometheus가 다시 보낼 때마다 바뀌어, 쓰면 재대조마다 이력이 쌓임
 - 라벨에서 읽는 값: `alertname`은 `rule`, `severity`는 `severity`, `service`는 `alert_on`의 `service:<이름>`. `method`와 `route`가 함께 있으면 `alert_on`은 `endpoint:<서비스>/<메서드> <라우트>`
 - `reactions`와 `noise_votes`는 Alertmanager에 없는 값이라 비워 둠
