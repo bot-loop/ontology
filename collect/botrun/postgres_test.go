@@ -149,7 +149,10 @@ func testLongBot(t *testing.T, h http.Handler) {
 func testStoredLongBot(t *testing.T, h http.Handler) {
 	query(t, `INSERT INTO bot_run_span (`+columns+`) VALUES ($1, 'aaaaaaaaaaaaaaaa', '', '2026-12-23', '2026-12-23', $2, '', 'interject', 'PROJ-1',
 		'success', 'internal', '', NULL, 1, NULL, NULL) RETURNING span_id`, id(0x61), incompressible())
-	send(t, h, append(in(0x61, received("b", 20, attributes(nil))), in(0x62, received("c", 0, attributes(nil)))...)...)
+	w := post(t, h, body(t, append(in(0x61, received("b", 20, attributes(nil))), in(0x62, received("c", 0, attributes(nil)))...)...))
+	if n := rejectedBy(t, w); n != 0 || noticeOf(t, w) == "" {
+		t.Errorf("거부한 span %d개, 알림 %q", n, noticeOf(t, w))
+	}
 	if got := query(t, "SELECT id FROM obj_bot_run WHERE trace_id = $1", id(0x61)); len(got) != 0 {
 		t.Errorf("링크를 쓰지 못했는데 %v가 남음", got)
 	}

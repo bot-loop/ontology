@@ -113,6 +113,16 @@ func rejectedBy(t *testing.T, w *httptest.ResponseRecorder) int64 {
 	return response.GetPartialSuccess().GetRejectedSpans()
 }
 
+// noticeOf는 답에 붙은 문구.
+func noticeOf(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var response collector.ExportTraceServiceResponse
+	if err := proto.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	return response.GetPartialSuccess().GetErrorMessage()
+}
+
 // logged는 실패한 테스트에서만 보이는 로그.
 func logged(t *testing.T) *slog.Logger { return slog.New(slog.NewTextHandler(t.Output(), nil)) }
 
@@ -243,11 +253,7 @@ func TestHandler_InvalidValueIsNotRetried(t *testing.T) {
 	if n := rejectedBy(t, w); n != 0 {
 		t.Errorf("저장한 span을 거부했다고 답함: %d개", n)
 	}
-	var response collector.ExportTraceServiceResponse
-	if err := proto.Unmarshal(w.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if message := response.GetPartialSuccess().GetErrorMessage(); message == "" || strings.Contains(message, "안쪽 이유") {
+	if message := noticeOf(t, w); message == "" || strings.Contains(message, "안쪽 이유") {
 		t.Errorf("알림 %q", message)
 	}
 }
