@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,8 @@ func TestPostgres(t *testing.T) {
 	t.Run("지우기_거부", testEraseRefused)
 	t.Run("종류", testKind)
 	t.Run("상태", testStatus)
+	t.Run("사건_ID", testEventID)
+	t.Run("연쇄_없는_기록", testUnchainedRecords)
 	t.Run("제안_없는_기록", testNoProposal)
 	t.Run("판정", testOutcome)
 	t.Run("다시_온_사건", testRepeatedEvent)
@@ -389,6 +392,60 @@ func testStatus(t *testing.T) {
 	expectRefusal(t, "없는 상태", commit(t.Context(), writer, event("x", "1", "done")), "23514", "proposal_event_status_check")
 	refusal := strings.NewReplacer("status,", "status, refusal,", "'refused',", "'refused', '홍길동이 거부함',").Replace(event("x", "1", "refused"))
 	expectRefusal(t, "글로 적은 이유", commit(t.Context(), writer, refusal), "23514", "proposal_event_refusal_check")
+}
+
+func testEventID(t *testing.T) {
+	fresh(t)
+	writer := connect(t, api)
+	mustCommit(t, writer, proposal("1"))
+	for _, id := range []string{"1", "proposal_event:", "proposalXevent:1", "approval:1"} {
+		sql := strings.Replace(event("x", "1", "approved"), "'proposal_event:x'", "'"+id+"'", 1)
+		expectRefusal(t, fmt.Sprintf("사건 ID %q", id), commit(t.Context(), writer, sql), "23514", "proposal_event_id_check")
+	}
+}
+
+// 0004는 연쇄에 넣지 못하는 앞 기록이 있으면 적용되지 않아야 함. 역할은 pgtest.Deploy가 만든 것을 씀.
+func testUnchainedRecords(t *testing.T) {
+	const template = "actionlog_before_chain"
+	admin := func(t *testing.T, sql string) {
+		t.Helper()
+		pgtest.Run(t, exec.Command("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", sql))
+	}
+	create := func(t *testing.T, name, from string) {
+		t.Helper()
+		admin(t, "CREATE DATABASE "+name+" TEMPLATE "+from)
+		t.Cleanup(func() { admin(t, "DROP DATABASE "+name) })
+	}
+	// 파일 하나를 트랜잭션 하나로 적용함
+	apply := func(db, file string) ([]byte, error) {
+		return exec.Command("psql", "-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", "../migrations/"+file).CombinedOutput()
+	}
+	mustApply := func(t *testing.T, db, file string) {
+		t.Helper()
+		if out, err := apply(db, file); err != nil {
+			t.Fatalf("%s: %v\n%s", file, err, out)
+		}
+	}
+	create(t, template, "template0")
+	for _, file := range []string{"0001_objects.sql", "0002_history.sql", "0003_grants.sql"} {
+		mustApply(t, template, file)
+	}
+	t.Run("기록_없음", func(t *testing.T) {
+		create(t, "actionlog_chain_empty", template)
+		mustApply(t, "actionlog_chain_empty", "0004_action_log.sql")
+	})
+	for _, record := range []string{"proposal", "approval", "execution", "outcome"} {
+		t.Run(record, func(t *testing.T) {
+			db := "actionlog_chain_" + record
+			create(t, db, template)
+			pgtest.Run(t, exec.Command("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", db, "-c",
+				"INSERT INTO obj_"+record+" (id, source_system, source_version, observed_at, markings) VALUES ('"+record+":1', 'api', '1', now(), '{}')"))
+			out, err := apply(db, "0004_action_log.sql")
+			if err == nil || !strings.Contains(string(out), "연쇄가 없는 액션 기록이 이미 있음") {
+				t.Errorf("오류 %v, %s", err, out)
+			}
+		})
+	}
 }
 
 func testNoProposal(t *testing.T) {

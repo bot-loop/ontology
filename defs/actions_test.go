@@ -286,6 +286,25 @@ func TestActionsCreateIssueMatchesDoc(t *testing.T) {
 	}
 }
 
+// 문서가 제목 상한을 글자 수로 적으면 정의가 받는 입력과 달라짐.
+func TestActionsTitleLimitMatchesDoc(t *testing.T) {
+	actions, err := loadRepoActions(t, domainFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for action, section := range map[string]string{"create_issue": "### `create_issue` 이슈 생성", "open_pr": "### `open_pr` PR 열기"} {
+		params := actions[action].Parameters
+		i := slices.IndexFunc(params, func(p Parameter) bool { return p.Name == "title" })
+		if i < 0 {
+			t.Fatalf("%s에 파라미터 title이 없음", action)
+		}
+		want := fmt.Sprintf("`title`(string %d바이트)", params[i].MaxBytes)
+		if row := actionDocRows(t, section)["파라미터"]; !strings.Contains(row, want) {
+			t.Errorf("%s: 문서의 파라미터 칸에 %q가 없음: %q", action, want, row)
+		}
+	}
+}
+
 // 화면 QA 초안은 사람만 제안함. BotRun은 실패한 TC도 execution_status가 success라 근거로 받지 않음.
 func TestActionsCreateIssueUIQAByHuman(t *testing.T) {
 	actions, err := loadRepoActions(t, domainFS())
