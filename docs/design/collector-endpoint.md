@@ -42,7 +42,7 @@ go run ./cmd/collector endpoint   # 마지막 파일을 한 번 반영하고 끝
 |---|---|
 | `id` | `endpoint:<service>/<method> <route>` |
 | `req_per_h`, `error_rate` | 요청이 있던 마지막 창의 요청 수와 오류 비율. 샘플링하는 서비스에서는 받은 span의 수라 실제 요청보다 적음 |
-| `source_version` | 그 창의 끝 |
+| `source_version` | 그 창의 끝에 `revision` - 1을 나노초로 더한 값. `as_of`가 초까지 같은 정정본도 `revision`이 오르면 반영됨 |
 | `observed_at` | 파일의 `as_of`. ops-board가 멈춘 동안 같은 파일을 다시 읽어도 새 값으로 보이지 않게 함 |
 | `p50_ms_by_hour`, `p99_ms_by_hour` | `{"2026-12-21T01:00:00Z": 198.368}`. 키는 창의 시작(UTC). 요청이 없던 시간은 키가 없음 |
 | `slow_hours_14d` | p50이 300ms 이상이고 요청이 10건 이상인 시간 수 |
@@ -57,7 +57,8 @@ go run ./cmd/collector endpoint   # 마지막 파일을 한 번 반영하고 끝
 
 - 모르는 `schema`나 필드, `rows`와 다른 줄 수, 머리글에 없는 창, 두 번 나온 창
 - 한 시간씩 이어지지 않는 머리글의 `windows`
-- 빠졌거나 `null`인 값. p50이 없는 줄을 0ms로 읽지 않음
+- 빠졌거나 `null`인 값. p50이 없는 줄을 0ms로, 머리글 `windows`의 빠진 건수를 0건으로 읽지 않음
+- 음수인 건수, 1보다 작거나 3,600,000,000,000보다 큰 `revision`. 상한을 넘으면 `source_version`이 다음 창보다 커짐
 - 요청이 0건인 줄
 
 라우트 템플릿이 아닌 경로는 그 줄만 뺌. ops-board의 `sketch.CheckRoute`를 그대로 씀. ops-board가 먼저 거부하므로 여기서 걸리면 그쪽의 검사가 빠진 것임. 나머지 엔드포인트까지 멈추지 않도록 파일은 받고 종료 코드로 알림
@@ -91,6 +92,8 @@ go run ./cmd/collector endpoint   # 마지막 파일을 한 번 반영하고 끝
 | 원시 경로 거부 | `TestDecode_RawRoute`, `원시_경로` |
 | 빈 시간 창을 0ms로 치지 않음 | `TestGolden`, `TestProperties`, `TestDecode_Rejects`의 `null인_p50`, `빠진_p50`, `요청이_없는_창_줄` |
 | 형식이 다른 파일 거부 | `TestDecode_Rejects` |
+| 머리글의 빠진 건수를 0으로 읽지 않음 | `TestDecode_RejectsHourCounts`, `TestDecode_Rejects`의 `빠진_rows` |
+| `as_of`가 같은 정정본을 객체 속성에도 반영 | `같은_as_of의_정정본`, `TestVersion` |
 | 옛 파일이나 작은 `revision`으로 되돌아가지 않음 | `다시_계산` |
 | 요청이 끊긴 엔드포인트의 오래된 창을 뺌 | `14일이_지난_창` |
 | 빠진 시간을 알림 | `읽지_않은_시간` |

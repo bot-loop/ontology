@@ -150,6 +150,11 @@ func TestDecode_Rejects(t *testing.T) {
 		"빈 서비스":         {`"service":"orders"`, `"service":""`, "2번째 줄: 빠졌거나"},
 		"빈 메서드":         {`"method":"GET"`, `"method":""`, "2번째 줄: 빠졌거나"},
 		"0인 revision":   {`"revision":1`, `"revision":0`, "2번째 줄: 빠졌거나"},
+		"너무 큰 revision": {`"revision":1`, `"revision":3600000000001`, "2번째 줄: 빠졌거나"},
+		"빠진 rows":       {`"rows":3,`, "", "1번째 줄: 머리글"},
+		"null인 rows":    {`"rows":3`, `"rows":null`, "1번째 줄: 머리글"},
+		"빠진 정확도":        {`"relative_accuracy":0.01,`, "", "1번째 줄: 머리글"},
+		"null인 정확도":     {`"relative_accuracy":0.01`, `"relative_accuracy":null`, "1번째 줄: 머리글"},
 		"요청이 없는 창 줄":    {`"request_count":3,"error_count":1`, `"request_count":0,"error_count":0`, "2번째 줄: 빠졌거나"},
 		"요청보다 많은 오류":    {`"error_count":1`, `"error_count":4`, "2번째 줄: 빠졌거나"},
 		"음수 오류":         {`"error_count":1`, `"error_count":-1`, "2번째 줄: 빠졌거나"},
@@ -173,6 +178,42 @@ func TestDecode_Rejects(t *testing.T) {
 				t.Errorf("오류에 파일의 값이 있음: %v", err)
 			}
 		})
+	}
+}
+
+// 머리글의 건수는 0이 정상이라 빠진 값을 0으로 읽으면 잘린 파일이 통과함. 요청이 없던 02시 창에서 봄.
+func TestDecode_RejectsHourCounts(t *testing.T) {
+	header, rows, _ := strings.Cut(golden(t), "\n")
+	before, hour2, found := strings.Cut(header, `{"window_start":"2026-12-21T02:00:00Z"`)
+	if !found {
+		t.Fatal("골든 파일에 02시 창이 없음")
+	}
+	for _, field := range []string{"received_spans", "accepted_spans", "rejected_no_service", "rejected_no_route",
+		"rejected_raw_route", "rejected_no_method", "dropped_key_limit"} {
+		member := `,"` + field + `":`
+		if !strings.Contains(hour2, member+"0") {
+			t.Fatalf("골든 파일의 02시 창에 %s가 없음", field)
+		}
+		for name, value := range map[string]string{"빠짐": "", "null": member + "null", "음수": member + "-1"} {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				text := before + `{"window_start":"2026-12-21T02:00:00Z"` + strings.Replace(hour2, member+"0", value, 1) + "\n" + rows
+				e, err := Decode(strings.NewReader(text))
+				if !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), "2026-12-21T02:00:00Z 창의 건수") || !reflect.DeepEqual(e, Export{}) {
+					t.Errorf("오류 %v, 읽은 것 %+v", err, e)
+				}
+			})
+		}
+	}
+}
+
+// 버전은 창의 끝, revision 순서로 커짐.
+func TestVersion(t *testing.T) {
+	at := func(h int, revision int64) time.Time {
+		return snapshot(Window{Start: hour(h), Revision: revision, Requests: 1}).Version
+	}
+	order := []time.Time{at(1, 1), at(1, 2), at(1, maxRevision), at(2, 1)}
+	if !order[0].Equal(hour(2)) || !slices.IsSortedFunc(order, time.Time.Compare) || len(slices.CompactFunc(order, time.Time.Equal)) != 4 {
+		t.Errorf("버전의 순서 %v", order)
 	}
 }
 

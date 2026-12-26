@@ -17,7 +17,7 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
 | 속성 | 뜻 |
 |---|---|
 | `id` | 위 형식의 객체 ID |
-| `source_system`, `source_version` | 출처와 그 출처의 버전 값(GitHub `updated_at`, Jira `updated`, OTel 집계 창 끝). 오래된 버전이 새 버전을 덮지 못하게 비교한다 |
+| `source_system`, `source_version` | 출처와 그 출처의 버전 값(GitHub `updated_at`, Jira `updated`, OTel 집계 창 끝과 `revision`). 오래된 버전이 새 버전을 덮지 못하게 비교한다 |
 | `observed_at` | 수집기가 마지막으로 출처와 맞춘 시각 |
 | `deleted_at` | 출처에서 지워졌거나 접근할 수 없게 된 시각. 행은 보관 기간까지 남긴다 |
 | `markings` | 접근 표지. `repo:<id>`, `team:<id>`, `data:customer`, `pii` 등(architecture.md 「권한」). 저장하기 전에 지워진 객체는 `tombstone`(collector.md 「쓰기 규칙」) |

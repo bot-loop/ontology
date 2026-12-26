@@ -25,13 +25,14 @@ func TestPostgres(t *testing.T) {
 	pgtest.Deploy(t)
 	db := database{connect(t, "ontology_sync"), connect(t, "ontology_derive")}
 	for name, test := range map[string]func(*testing.T, database){
-		"골든_파일":     testGolden,
-		"다시_계산":     testRevision,
-		"14일이_지난_창": testExpired,
-		"읽지_않은_시간":  testGap,
-		"원시_경로":     testRawRoute,
-		"앞선_시계":     testClock,
-		"중간에_멈춤":    testInterrupted,
+		"골든_파일":         testGolden,
+		"다시_계산":         testRevision,
+		"같은_as_of의_정정본": testCorrection,
+		"14일이_지난_창":     testExpired,
+		"읽지_않은_시간":      testGap,
+		"원시_경로":         testRawRoute,
+		"앞선_시계":         testClock,
+		"중간에_멈춤":        testInterrupted,
 	} {
 		t.Run(name, func(t *testing.T) {
 			pgtest.Run(t, pgtest.As("", "-c", "TRUNCATE endpoint_hour, endpoint_window, obj_endpoint, obj_endpoint_history, link_endpoint_of, link_endpoint_of_history"))
@@ -93,10 +94,11 @@ func wantRows(t *testing.T, sql string, want ...string) {
 // file은 [to-hours시간, to)를 담고 to에서 10분 뒤에 만든 파일.
 func file(t *testing.T, to time.Time, hours int, windows ...Window) string {
 	t.Helper()
+	accuracy, rows, zero := 0.01, len(windows), int64(0)
 	h := headerLine{Type: "header", Schema: "ops-board.endpoint_window.v1", AsOf: to.Add(10 * time.Minute),
-		From: to.Add(-time.Duration(hours) * time.Hour), To: to, RelativeAccuracy: 0.01, CountBasis: "received_server_spans", Rows: len(windows)}
+		From: to.Add(-time.Duration(hours) * time.Hour), To: to, RelativeAccuracy: &accuracy, CountBasis: "received_server_spans", Rows: &rows}
 	for start := h.From; start.Before(to); start = start.Add(time.Hour) {
-		h.Windows = append(h.Windows, hourLine{Start: start, End: start.Add(time.Hour)})
+		h.Windows = append(h.Windows, hourLine{start, start.Add(time.Hour), &zero, &zero, &zero, &zero, &zero, &zero, &zero})
 	}
 	var out bytes.Buffer
 	write := func(line any) {
@@ -151,6 +153,21 @@ func testRevision(t *testing.T, db database) {
 		strings.Repeat(`{"2026-12-21T01:00:00Z": 500, "2026-12-21T02:00:00Z": 100, "2026-12-21T03:00:00Z": 400} `, 2) + `2`
 	wantRows(t, propertiesOf, want)
 	db.sync(t, first, 1, 0, 0, nil)
+	wantRows(t, propertiesOf, want)
+}
+
+// as_of가 초까지 같고 마지막 창의 revision만 오른 파일은 시간별 값과 객체 속성을 함께 바꿈. 앞의 파일을 다시 읽어도 뒤로 가지 않음.
+func testCorrection(t *testing.T, db database) {
+	first, corrected := window("/a", hour(2), 1, 10, 100), window("/a", hour(2), 2, 40, 500)
+	corrected.Errors = 10
+	db.sync(t, file(t, hour(3), fortnight, first), 1, 1, 1, nil)
+	wantRows(t, propertiesOf, `endpoint:api/GET /a 2026-12-21T03:00:00.000000000Z 10 0.000 {"2026-12-21T02:00:00Z": 100} {"2026-12-21T02:00:00Z": 100} 0`)
+
+	want := `endpoint:api/GET /a 2026-12-21T03:00:00.000000001Z 40 0.250 {"2026-12-21T02:00:00Z": 500} {"2026-12-21T02:00:00Z": 500} 1`
+	db.sync(t, file(t, hour(3), fortnight, corrected), 1, 1, 1, nil)
+	wantRows(t, propertiesOf, want)
+	db.sync(t, file(t, hour(3), fortnight, corrected), 1, 0, 0, nil)
+	db.sync(t, file(t, hour(3), fortnight, first), 1, 0, 0, nil)
 	wantRows(t, propertiesOf, want)
 }
 

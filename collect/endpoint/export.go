@@ -36,31 +36,40 @@ type Export struct {
 }
 
 // 모르는 필드를 거부하므로 쓰지 않는 필드도 적음.
+// 0이 정상인 필드는 포인터로 받아 빠졌거나 null인 값을 0으로 읽지 않음. 아래 줄들도 같음.
 type headerLine struct {
 	Type             string     `json:"type"`
 	Schema           string     `json:"schema"`
 	AsOf             time.Time  `json:"as_of"`
 	From             time.Time  `json:"from"`
 	To               time.Time  `json:"to"`
-	RelativeAccuracy float64    `json:"relative_accuracy"`
+	RelativeAccuracy *float64   `json:"relative_accuracy"`
 	CountBasis       string     `json:"count_basis"`
-	Rows             int        `json:"rows"`
+	Rows             *int       `json:"rows"`
 	Windows          []hourLine `json:"windows"`
 }
 
 type hourLine struct {
 	Start     time.Time `json:"window_start"`
 	End       time.Time `json:"window_end"`
-	Received  int64     `json:"received_spans"`
-	Accepted  int64     `json:"accepted_spans"`
-	NoService int64     `json:"rejected_no_service"`
-	NoRoute   int64     `json:"rejected_no_route"`
-	RawRoute  int64     `json:"rejected_raw_route"`
-	NoMethod  int64     `json:"rejected_no_method"`
-	KeyLimit  int64     `json:"dropped_key_limit"`
+	Received  *int64    `json:"received_spans"`
+	Accepted  *int64    `json:"accepted_spans"`
+	NoService *int64    `json:"rejected_no_service"`
+	NoRoute   *int64    `json:"rejected_no_route"`
+	RawRoute  *int64    `json:"rejected_raw_route"`
+	NoMethod  *int64    `json:"rejected_no_method"`
+	KeyLimit  *int64    `json:"dropped_key_limit"`
 }
 
-// 0이 정상인 필드는 포인터로 받아 빠졌거나 null인 값을 0으로 읽지 않음.
+func (w hourLine) valid() bool {
+	for _, count := range []*int64{w.Received, w.Accepted, w.NoService, w.NoRoute, w.RawRoute, w.NoMethod, w.KeyLimit} {
+		if count == nil || *count < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 type windowLine struct {
 	Type     string    `json:"type"`
 	Service  string    `json:"service"`
@@ -76,7 +85,7 @@ type windowLine struct {
 }
 
 func (w windowLine) valid() bool {
-	return w.Type == "window" && w.Service != "" && w.Method != "" && w.Revision >= 1 && w.Requests >= 1 &&
+	return w.Type == "window" && w.Service != "" && w.Method != "" && w.Revision >= 1 && w.Revision <= maxRevision && w.Requests >= 1 &&
 		w.Errors != nil && *w.Errors >= 0 && *w.Errors <= w.Requests &&
 		w.P50 != nil && *w.P50 >= 0 && w.P99 != nil && *w.P99 >= 0
 }
@@ -114,7 +123,7 @@ func Decode(r io.Reader) (Export, error) {
 	if err := decodeLine(lines, 1, &h); err != nil {
 		return Export{}, err
 	}
-	if h.Type != "header" || h.Schema != "ops-board.endpoint_window.v1" || h.CountBasis != "received_server_spans" || h.AsOf.Before(h.To) {
+	if h.Type != "header" || h.Schema != "ops-board.endpoint_window.v1" || h.CountBasis != "received_server_spans" || h.AsOf.Before(h.To) || h.RelativeAccuracy == nil || h.Rows == nil {
 		return Export{}, fmt.Errorf("%w: 1번째 줄: 머리글", ErrFormat)
 	}
 	e := Export{AsOf: h.AsOf}
@@ -123,6 +132,9 @@ func Decode(r io.Reader) (Export, error) {
 	for _, w := range h.Windows {
 		if !w.Start.Equal(next) || !w.Start.Equal(w.Start.Truncate(time.Hour)) || !w.End.Equal(w.Start.Add(time.Hour)) {
 			return Export{}, fmt.Errorf("%w: 1번째 줄: windows가 한 시간씩 이어지지 않음", ErrFormat)
+		}
+		if !w.valid() {
+			return Export{}, fmt.Errorf("%w: 1번째 줄: %s 창의 건수가 빠졌거나 음수임", ErrFormat, w.Start.UTC().Format(time.RFC3339))
 		}
 		e.Hours, hours[w.Start.Unix()] = append(e.Hours, w.Start), true
 		next = w.End
@@ -163,8 +175,8 @@ func Decode(r io.Reader) (Export, error) {
 	if _, err := lines.ReadToken(); !errors.Is(err, io.EOF) {
 		return Export{}, fmt.Errorf("%w: %d번째 줄: JSON이 아님", ErrFormat, rows+2)
 	}
-	if rows != h.Rows {
-		return Export{}, fmt.Errorf("%w: 창 %d줄, 머리글의 rows %d", ErrFormat, rows, h.Rows)
+	if rows != *h.Rows {
+		return Export{}, fmt.Errorf("%w: 창 %d줄, 머리글의 rows %d", ErrFormat, rows, *h.Rows)
 	}
 	return e, nil
 }
