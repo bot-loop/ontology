@@ -50,6 +50,7 @@ func TestPostgres(t *testing.T) {
 	t.Run("지난_달의_행", func(t *testing.T) { testOldMonth(t, store) })
 	t.Run("링크", func(t *testing.T) { testLinks(t, store) })
 	t.Run("거부", func(t *testing.T) { testRefused(t, store) })
+	t.Run("거부된_값", func(t *testing.T) { testRefusedValue(t) })
 
 	admin := deployInbox(t)
 	inbox := NewInbox(connect(t, inboxRole, inboxDB))
@@ -490,6 +491,49 @@ func testRefused(t *testing.T, s *Store) {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "42501" || errors.Is(err, ErrInvalid) {
 		t.Errorf("slack 수집기의 쓰기: %v", err)
+	}
+}
+
+// 서버가 문구에 값을 적어도 Temporal 기록과 로그에 남는 오류에는 값이 없음.
+func testRefusedValue(t *testing.T) {
+	const secret = "비밀값"
+	config := connect(t, "ontology_sync", pgtest.Database).Config()
+	var server []*pgconn.PgError
+	config.ConnConfig.OnPgError = func(_ *pgconn.PgConn, err *pgconn.PgError) bool {
+		server = append(server, err)
+		return true
+	}
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s := NewStore(pool)
+
+	// NOT NULL이나 CHECK 위반의 Detail은 행 보안이 걸린 표에서 비어 있어 쓰지 못함
+	for _, test := range []struct {
+		name, source, typ, property string
+		text                        func(*pgconn.PgError) string // 서버가 값을 적는 칸
+	}{
+		{"Message", "github", "Repo", "archived", func(e *pgconn.PgError) string { return e.Message }},
+		{"Detail", "alert", "Alert", "reactions", func(e *pgconn.PgError) string { return e.Detail }},
+	} {
+		snap := object(v1, "a")
+		snap.Properties = map[string]any{test.property: secret}
+		server = nil
+		_, err := s.Write(t.Context(), test.source, Ref{test.typ, "secret:" + test.typ}, now(t, s), snap)
+		// 서버가 값을 적지 않으면 아래 단언은 아무것도 확인하지 못함
+		if len(server) != 1 || server[0].Code != "22P02" || !strings.Contains(test.text(server[0]), secret) {
+			t.Fatalf("%s: 서버의 오류에 값이 없음: %+v, %v", test.name, server, err)
+		}
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "22P02") {
+			t.Errorf("%s: SQLSTATE가 있는 ErrInvalid가 아님: %v", test.name, err)
+		}
+		for _, err := range []error{err, ActivityError(err)} {
+			if strings.Contains(fmt.Sprint(err), secret) {
+				t.Errorf("%s: 오류에 값이 있음: %v", test.name, err)
+			}
+		}
 	}
 }
 
