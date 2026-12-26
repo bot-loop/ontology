@@ -229,6 +229,7 @@ func testNoHead(t *testing.T) {
 
 func testPersonalData(t *testing.T) {
 	owner, writer := fresh(t), connect(t, api)
+	must(t, owner, "SET timezone = 'UTC'") // 트리거가 해시한 본문과 아래 action_body의 시각 표기를 맞춤
 	const name, phone = "가나다 홍길동", "010-0000-1234"
 	link := func(link, from, to string) string {
 		return fmt.Sprintf("INSERT INTO link_%s (from_id, to_id, props, source_version, observed_at) VALUES ('%s', '%s', '{\"n\": \"%s\"}', '1', now())", link, from, to, name)
@@ -266,6 +267,10 @@ func testPersonalData(t *testing.T) {
 	for _, text := range append(secrets, params...) {
 		sum := sha256.Sum256([]byte(text))
 		traces = append(traces, text, hex.EncodeToString([]byte(text)), hex.EncodeToString(sum[:]))
+	}
+	if got := query[int64](t, owner, `SELECT count(*) FROM obj_proposal p JOIN action_ref r ON r.record_id = p.id JOIN action_log l USING (ref)
+		WHERE l.digest = sha256(r.salt || convert_to(action_body('proposal', to_jsonb(p)), 'UTF8'))`); got[0] != 2 {
+		t.Errorf("솔트와 본문으로 다시 계산한 해시가 연쇄와 맞는 제안 %d개, 원함 2", got[0])
 	}
 	for _, body := range query[string](t, owner, "SELECT action_body('proposal', to_jsonb(p)) FROM obj_proposal p") {
 		sum := sha256.Sum256([]byte(body))
