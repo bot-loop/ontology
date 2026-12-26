@@ -57,7 +57,7 @@ go run ./cmd/collector reconcile-ops
 ## 게이트웨이의 차단 목록
 
 - `block_ip`가 만든 `IpBlock`을 게이트웨이의 목록과 비교해 다르면 `readback_ok`를 `false`로 적음. 다시 같아지면 `true`로 돌림
-- 항목과 객체는 ID로 짝지음. 액션이 만든 객체의 ID가 `ip_block:<proposal_id>`이고 목록의 항목에 `proposal_id`가 있음
+- 항목과 객체는 ID로 짝지음. 액션이 만든 객체의 ID가 `ip_block:<proposal_id>`이고(`types/ip_block.yaml`의 `description`) 목록의 항목에 `proposal_id`가 있음
 
 | 온톨로지 | 목록 | 동작 |
 |---|---|---|

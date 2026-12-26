@@ -3,6 +3,7 @@ package ops
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,6 +53,18 @@ func TestLateBy_CoversApprovalValidity(t *testing.T) {
 	validity := actions["block_ip"].Submission.ExpiresIn
 	if validity == 0 || time.Duration(validity)*time.Second >= lateBy {
 		t.Errorf("block_ip의 expires_in %d초, lateBy %s", validity, lateBy)
+	}
+}
+
+// 액션이 정의의 규칙대로 만든 IpBlock을 대조가 다른 ID로 찾으면 살아 있는 차단이 모두 missing이 됨.
+func TestBlockID_MatchesDefinition(t *testing.T) {
+	const proposal = "<proposal_id>"
+	o, got := definitions(t).Objects["IpBlock"], blockID(proposal)
+	if want := o.IDPrefix + ":" + proposal; got != want {
+		t.Errorf("대조가 찾는 ID %q, id_prefix로 만든 ID %q", got, want)
+	}
+	if _, rule, _ := strings.Cut(o.Description, "ID는 "); rule != got {
+		t.Errorf("대조가 찾는 ID %q, 정의에 적힌 규칙 %q", got, rule)
 	}
 }
 

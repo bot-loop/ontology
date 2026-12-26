@@ -1,7 +1,7 @@
 api_version: ontology.v1
 kind: object
 name: IpBlock
-description: 게이트웨이의 IP 대역 차단 하나
+description: 게이트웨이의 IP 대역 차단 하나. ID는 ip_block:<proposal_id>
 id_prefix: ip_block
 common: {writer: action}
 freshness: {event_p95: 1m, reconcile: 15m}
