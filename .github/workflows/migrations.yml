@@ -1,0 +1,45 @@
+# 두 PR이 따로 통과한 뒤 같은 번호로 병합되는 일을 막음.
+# main의 migrations/가 바뀌면 migrations-rerun.yml이 열린 PR의 이 실행을 다시 실행함.
+name: migrations
+
+# migrations-rerun.yml이 다시 실행할 것을 찾는 이름. 바꾸면 함께 바꿈
+run-name: "migration-number #${{ github.event.pull_request.number }} ${{ github.base_ref }}"
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: base 변경
+
+permissions:
+  contents: read
+
+jobs:
+  number:
+    # base가 다른 브랜치였던 실행을 다시 실행해도 새 base의 결과를 덮지 않게 이름을 나눔
+    name: ${{ github.base_ref == github.event.repository.default_branch && 'migration-number' || 'migration-number-other-base' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 병합 결과를 만들려면 공통 조상이 필요함
+          persist-credentials: false
+      # 다시 실행해도 체크아웃은 처음 이벤트의 병합 커밋임. 기준 브랜치를 새로 받아 병합 결과를 만듦
+      - name: 기준 브랜치와 번호 대조
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          if ! tree=$(git merge-tree --write-tree "refs/remotes/origin/$BASE_REF" "$HEAD_SHA"); then
+            echo "$tree"
+            echo "::error::$BASE_REF 최신 커밋과 병합할 수 없어 마이그레이션 번호를 대조하지 못함"
+            exit 1
+          fi
+          files=$(git ls-tree --name-only "$tree:migrations")
+          duplicates=$(cut -d_ -f1 <<< "$files" | sort | uniq -d)
+          if [ -n "$duplicates" ]; then
+            for number in $duplicates; do grep "^${number}_" <<< "$files"; done
+            echo "::error::$BASE_REF 최신 커밋과 병합하면 migrations/의 번호가 겹침. PR의 파일 번호를 올려야 함"
+            exit 1
+          fi

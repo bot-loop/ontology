@@ -1260,6 +1260,11 @@ $ bin/ontology -d <저널> check
   - `api`: 질의의 조건, 링크, 쪽 나눔, 상한 셋을 `ontology_api`로 접속한 처리기로 확인함. 숨은 객체를 넣기 전과 뒤의 응답이 같은지도 봄.
   - `retention`: 월 파티션과 보관 기간의 경계, 지워진 객체의 정리, Temporal 예약을 확인함. Temporal 개발 서버는 테스트가 내려받아 띄움.
 - `compat`(`.github/workflows/compat.yml`)은 이전 버전의 DB 테스트를 지금 `migrations/`를 적용한 DB에서 실행함(`tools/compat/run.sh`). 이전 버전을 고르는 규칙은 `docs/design/compat-ci.md`에 있음.
+- `migration-number`(`.github/workflows/migrations.yml`)는 PR을 기준 브랜치의 최신 커밋과 병합한 결과에서 `migrations/`의 번호가 겹치면 실패함. 병합 충돌이 있어도 대조할 수 없어 실패함.
+  - `main`의 `migrations/`가 바뀌면 `.github/workflows/migrations-rerun.yml`이 열린 PR의 이 검사를 다시 실행함. 다시 실행하지 못한 PR이 있으면 그 번호를 적고 실패함.
+  - 번호가 겹친 PR은 자기 파일의 번호를 올려 다시 push함.
+  - 처음 실행한 지 30일이 지난 검사는 GitHub이 다시 실행하지 않음. 그 PR은 새 커밋을 push하거나 닫았다가 다시 엶.
+  - 두 워크플로의 스크립트는 `tools/migrations`의 테스트가 실행함. git 2.38 이상, bash, jq가 필요함.
 - `go vet`과 `go test`는 `.factory.yaml`의 verify와 같음.
   - gofmt는 verify에서 `go`가 고른 도구 모음의 것(`"$(go env GOROOT)/bin/gofmt"`)을 씀. CI는 `setup-go`가 `go.mod`의 판을 PATH에 넣어 같은 판임.
   - golangci-lint는 CI에서만 실행됨.
