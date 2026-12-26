@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -202,4 +203,13 @@ func TestWorkflow_ResumesState(t *testing.T) {
 		t.Errorf("옮긴 커서 %v, 마지막은 25여야 함", advanced)
 	}
 	wantState(t, next, map[string]*progress{"alert": {After: 40}, "github": {After: 30}, "issue": {After: 25}})
+}
+
+// 출처가 정한 대기 시간은 Temporal의 다음 재시도 간격이 됨. 빠지면 기본 간격으로 제한 중인 출처를 다시 부름.
+func TestActivityError(t *testing.T) {
+	var app *temporal.ApplicationError
+	err := ActivityError(fmt.Errorf("읽기: %w", &RetryAfterError{Wait: 7 * time.Minute, Err: errors.New("한도")}))
+	if !errors.As(err, &app) || app.NextRetryDelay() != 7*time.Minute || app.NonRetryable() {
+		t.Errorf("기다릴 시간이 있는 오류 %v", err)
+	}
 }

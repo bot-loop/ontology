@@ -163,3 +163,20 @@ func TestCollect_ServesResync(t *testing.T) {
 		t.Errorf("수집기의 답 %v", err)
 	}
 }
+
+// 목록을 읽지 못한 게이트웨이가 있으면 나머지를 대조한 뒤 실패로 끝남.
+func TestReconcileOps_BlocklistReadFailure(t *testing.T) {
+	pgtest.Deploy(t)
+	list := filepath.Join(t.TempDir(), "blocks.json")
+	if err := os.WriteFile(list, []byte(`{"version": 1, "entries": []}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setOps(t, map[string]string{"ONTOLOGY_API_DATABASE_URL": database("ontology_api"), "GATEWAY_BLOCKLISTS": "edge-1=" + missing + ",edge-2=" + list})
+	var stderr strings.Builder
+	code := run(t.Context(), []string{"reconcile-ops"}, &stderr)
+	for _, want := range []string{"게이트웨이 edge-1의 차단 목록", `"source":"gateway:edge-2"`} {
+		if code != 1 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("종료 코드 %d, 출력에 %q가 없음: %s", code, want, stderr.String())
+		}
+	}
+}
