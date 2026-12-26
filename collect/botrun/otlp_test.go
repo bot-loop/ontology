@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -112,6 +113,16 @@ func rejectedBy(t *testing.T, w *httptest.ResponseRecorder) int64 {
 	return response.GetPartialSuccess().GetRejectedSpans()
 }
 
+// noticeOf는 답에 붙은 문구.
+func noticeOf(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var response collector.ExportTraceServiceResponse
+	if err := proto.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	return response.GetPartialSuccess().GetErrorMessage()
+}
+
 // logged는 실패한 테스트에서만 보이는 로그.
 func logged(t *testing.T) *slog.Logger { return slog.New(slog.NewTextHandler(t.Output(), nil)) }
 
@@ -203,6 +214,7 @@ func TestHandler_RejectsSpan(t *testing.T) {
 		"원문":             received("b", 0, attributes(map[string]any{"gen_ai.input.messages": "질문"})),
 		"무한대 비용":         received("b", 0, attributes(map[string]any{"bot.cost_usd": math.Inf(1)})),
 		"NUL":            received("b", 0, attributes(map[string]any{"bot.task_key": "a\x00b"})),
+		"긴 bot.id":       received("b", 0, attributes(map[string]any{"bot.id": strings.Repeat("b", 129)})),
 		"0뿐인 trace ID":   change(func(s *otlp.Span) { s.TraceId = make([]byte, 16) }),
 		"짧은 span ID":     change(func(s *otlp.Span) { s.SpanId = s.SpanId[:7] }),
 		"시작 시각 없음":       change(func(s *otlp.Span) { s.StartTimeUnixNano = 0 }),
@@ -215,6 +227,34 @@ func TestHandler_RejectsSpan(t *testing.T) {
 				t.Errorf("거부 %d개, 저장 %+v", n, got.spans)
 			}
 		})
+	}
+}
+
+// 상한과 같은 길이의 bot.id는 받음. 거부한 이유에는 길이만 남고 값은 남지 않음.
+func TestHandler_BotIDLimit(t *testing.T) {
+	if got := parsed(t, received("a", 0, attributes(map[string]any{"bot.id": strings.Repeat("b", 128)}))); len(got) != 1 {
+		t.Errorf("저장 %+v", got)
+	}
+	var log bytes.Buffer
+	h := handler((&memory{}).save, slog.New(slog.NewTextHandler(&log, nil)))
+	long := strings.Repeat("b", 129)
+	if n := rejectedBy(t, post(t, h, body(t, received("a", 0, attributes(map[string]any{"bot.id": long}))))); n != 1 {
+		t.Errorf("거부 %d개", n)
+	}
+	if !strings.Contains(log.String(), "129바이트") || strings.Contains(log.String(), long) {
+		t.Errorf("로그 %s", log.String())
+	}
+}
+
+// 값 때문에 반영하지 못한 것은 다시 받아도 같으므로 200으로 답하고 알림만 붙임.
+func TestHandler_InvalidValueIsNotRetried(t *testing.T) {
+	h := handler(func(context.Context, []span) error { return fmt.Errorf("안쪽 이유: %w", core.ErrInvalid) }, logged(t))
+	w := post(t, h, body(t, received("a", 0, attributes(nil))))
+	if n := rejectedBy(t, w); n != 0 {
+		t.Errorf("저장한 span을 거부했다고 답함: %d개", n)
+	}
+	if message := noticeOf(t, w); message == "" || strings.Contains(message, "안쪽 이유") {
+		t.Errorf("알림 %q", message)
 	}
 }
 
