@@ -908,3 +908,42 @@ func TestActionBotsMergeKeyAndNonUTF8(t *testing.T) {
 		t.Errorf("%v, %v", bots, err)
 	}
 }
+
+// 봇이 실제로 쓰는 목록과 대조한 목록이 달라지지 않도록 bot.yaml도 문서 하나만 받음.
+func TestActionBotsSingleDocument(t *testing.T) {
+	const bot = "id: b\nactions: [a]\n"
+	for name, body := range map[string]string{
+		"actions를 다시 적음": bot + "---\nactions: [c]\n",
+		"같은 문서":          bot + "---\n" + bot,
+		"빈 문서":           bot + "---\n",
+		"문서 끝 표시 뒤":      bot + "...\n---\nactions: [c]\n",
+		"첫 문서가 비어 있음":    "---\n---\n" + bot,
+		"깨진 둘째 문서":       bot + "---\nactions: [\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			bots, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile(body)})
+			var ps Problems
+			if !errors.As(err, &ps) || bots != nil {
+				t.Fatalf("거부하지 않음: %v, %v", bots, err)
+			}
+			if got, want := where(ps), []string{"b/bot.yaml#: yaml"}; !slices.Equal(got, want) {
+				t.Errorf("오류 %q, 원함 %q", got, want)
+			}
+		})
+	}
+	// 정의 파일과 같은 parse를 쓰므로 빈 파일과 읽지 않는 필드의 중복 키도 거부함.
+	for _, body := range []string{"", bot + "limits: {x: 1, x: 2}\n"} {
+		bots, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile(body)})
+		var ps Problems
+		if !errors.As(err, &ps) || !slices.Equal(where(ps), []string{"b/bot.yaml#: yaml"}) || bots != nil {
+			t.Errorf("%q: %v, %v", body, bots, err)
+		}
+	}
+	// 시작과 끝 표시만 있는 파일은 문서가 하나임.
+	for _, body := range []string{"---\n" + bot, bot + "...\n", "---\n" + bot + "...\n# 끝\n"} {
+		bots, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile(body)})
+		if err != nil || !slices.Equal(bots["b"], []string{"a"}) {
+			t.Errorf("%q: %v, %v", body, bots, err)
+		}
+	}
+}

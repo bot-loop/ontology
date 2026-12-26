@@ -741,7 +741,8 @@ func CheckBots(actions map[string]Action, bots map[string][]string) Problems
 | 봇 | `<봇 id>/bot.yaml`이 든 폴더 | `proposers.bots`의 봇마다 정의가 있고 `actions`에 이 액션 `id`가 있음 |
 
 - `ReadBots`는 `id`와 `actions`만 읽음. 나머지 필드는 bot-runtime의 검사기가 봄. `id`가 폴더 이름과 다르거나 `actions`가 없으면 오류
-- `bot.yaml`에 병합 키(`<<`)나 `!!merge` 태그를 붙인 키가 있으면 `merge_key` 오류. `actions`가 리뷰에서 보이는 자리 밖에서 채워지는 일을 막음(#62). 정의 파일과 같은 검사(`loader`의 `checkNode`)를 써서 UTF-8이 아닌 `!!binary`도 거부함
+- `bot.yaml`에 병합 키(`<<`)나 `!!merge` 태그를 붙인 키가 있으면 `merge_key` 오류. `actions`가 리뷰에서 보이는 자리 밖에서 채워지는 일을 막음(#62). 정의 파일과 같은 검사(`loader`의 `parse`)를 써서 UTF-8이 아닌 `!!binary`도 거부함
+- `bot.yaml`에 YAML 문서가 둘 이상이면 `yaml` 오류. 첫 문서만 읽으면 대조한 `actions`가 봇의 실제 목록과 다를 수 있음(#77). 빈 파일, 문법 오류, 중복 키도 같은 코드임
 - `bot.yaml`이 하나도 없으면 오류. 경로를 잘못 준 경우를 잡음
 - 반대 방향(봇이 적은 액션이 없는 이름인지)은 bot-runtime이 봄
 
@@ -805,7 +806,7 @@ unblock_ip 03628c0f6ad65820
 - 정의가 잘못됐으면 `LoadActions`는 `nil`과 `Problems`를 돌려줌. 통과한 정의만 골라 쓰는 경로를 두지 않음
 - 첫 오류에서 멈추지 않고 같은 단계의 오류를 모두 모음
 - 한 원인이 오류 하나로 나오게 함. 유형이나 파라미터를 찾지 못하면 그 값에 기대는 뒤 검사를 건너뜀
-- 파일 읽기 실패, 핸들러 목록과 봇 정의의 형식 오류는 `Problems`가 아닌 보통 오류이고 경로를 담음. CLI는 똑같이 종료 코드 1
+- 파일 읽기 실패, 핸들러 목록의 형식 오류, `bot.yaml`의 `id`·`actions` 오류는 `Problems`가 아닌 보통 오류이고 경로를 담음. `bot.yaml`의 `yaml`·`merge_key`·`schema/value`는 `Problems`임. CLI는 똑같이 종료 코드 1
 
 ## 고칠 파일
 
@@ -844,6 +845,7 @@ unblock_ip 03628c0f6ad65820
 | `TestActionHandlers` | 목록에 없는 `guard` 핸들러만 `unknown_handler`. `publisher`는 나오지 않음. 빈 줄, 중복, 틀린 이름이 든 목록은 오류 |
 | `TestActionBots` | `unknown_bot`, `bot_action_missing`, `bot.yaml` 없음, `id`와 폴더 이름이 다름, `actions` 없음 |
 | `TestActionBotsMergeKeyAndNonUTF8` | 최상위와 안쪽의 병합 키, `!!merge` 태그만 붙인 키가 모두 `merge_key`. UTF-8이 아닌 `!!binary`는 `schema/value`. 따옴표를 친 `"<<"`는 보통 키 |
+| `TestActionBotsSingleDocument` | 둘째 문서가 있으면 비어 있거나 깨졌어도 `yaml`. 빈 파일과 읽지 않는 필드의 중복 키도 `yaml`. 시작(`---`)·끝(`...`) 표시만 있는 파일은 통과 |
 
 `main_test.go`:
 
