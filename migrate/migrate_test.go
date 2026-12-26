@@ -306,6 +306,10 @@ func TestCheck(t *testing.T) {
 	if err := Check(old, now, applied, edit(0, "ALTER TABLE", "-- 이유\nSELECT 1;\nALTER TABLE\n   ")); err != nil {
 		t.Errorf("문장을 더한 초안을 거부함: %v", err)
 	}
+	const directive = "-- bot-migrate: contract after=0001\n"
+	if err := Check(old, now, applied, edit(2, directive, "\n-- 이유\n  -- 들여 쓴 주석\n\n"+directive)); err != nil {
+		t.Errorf("첫 SQL 앞의 주석 줄에 둔 축소 지시문을 거부함: %v", err)
+	}
 	for name, added := range map[string][]File{
 		"파일 없음":     nil,
 		"확장 빠짐":     drafts[1:],
@@ -313,7 +317,11 @@ func TestCheck(t *testing.T) {
 		"축소 빠짐":     drafts[:2],
 		"형식을 고침":    edit(0, `"n" text`, `"n" int`),
 		"주석으로 바꿈":   edit(0, "ALTER TABLE", "-- ALTER TABLE"),
-		"축소 지시문 없음": edit(2, "-- bot-migrate: contract after=0001\n", ""),
+		"축소 지시문 없음": edit(2, directive, ""),
+		// bot-migrate는 첫 SQL 뒤의 지시문을 읽지 않아 확장 파일로 적용함.
+		"축소 지시문이 삭제 문장 아래":  {drafts[0], drafts[1], {drafts[2].Name, strings.TrimPrefix(drafts[2].SQL, directive) + directive}},
+		"축소 지시문이 다른 SQL 아래": edit(2, directive, "SELECT 1;\n"+directive),
+		"축소 지시문이 블록 주석 아래":  edit(2, directive, "/* 이유 */\n"+directive),
 	} {
 		if err := Check(old, now, applied, added); err == nil || !strings.Contains(err.Error(), "ALTER TABLE obj_repo") {
 			t.Errorf("%s: 오류 %v", name, err)

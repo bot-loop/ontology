@@ -104,7 +104,7 @@ func Check(old, now defs.Set, applied, added []File) error {
 	var all, contract string
 	for _, f := range added {
 		all += body(f.SQL)
-		if slices.Contains(strings.Split(f.SQL, "\n"), p.directive()) {
+		if slices.Contains(preamble(f.SQL), p.directive()) {
 			contract += body(f.SQL)
 		}
 	}
@@ -128,6 +128,19 @@ func Check(old, now defs.Set, applied, added []File) error {
 func number(n int) string { return fmt.Sprintf("%04d", n) }
 
 func fold(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// preamble은 첫 SQL보다 앞의 줄들. bot-migrate가 지시문을 읽는 범위와 같음.
+func preamble(sql string) []string {
+	lines := strings.Split(sql, "\n")
+	first := slices.IndexFunc(lines, func(line string) bool {
+		line = strings.TrimSpace(line)
+		return line != "" && !strings.HasPrefix(line, "--")
+	})
+	if first < 0 {
+		return lines
+	}
+	return lines[:first]
+}
 
 // body는 주석 줄을 뺀 SQL을 한 줄로 만듦.
 func body(sql string) string {
