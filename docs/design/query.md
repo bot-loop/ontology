@@ -215,10 +215,11 @@ bot-approval이 `close_issue`를 누를 때 소유 팀을 찾으려고 읽음. �
 | `ONTOLOGY_DEFINITIONS_DIR` | `types/`, `links/`, `schema/`가 있는 폴더. 비면 지금 폴더 |
 
 ```json
-{"approval": ["<16진 64자>"], "bot-approval": ["<16진 64자>"], "bot-runtime": ["<16진 64자>"], "ontology-ui": ["<16진 64자>"]}
+{"approval": ["<16진 64자>"], "bot-runtime": ["<16진 64자>"], "ontology-ui": ["<16진 64자>"]}
 ```
 
 - 키 파일의 모르는 호출자, 겹친 이름, 빈 목록, 셋 이상의 키, 16진 64자가 아닌 키는 시작 오류. 오류에 키의 글자를 넣지 않음. 빠진 호출자는 허용하고 그 호출자의 요청은 401
+- `approval`은 역할 확인과 이슈 조회를 함께 부르는 bot-approval의 이름. 서비스 이름 `bot-approval`을 적으면 모르는 호출자라 시작하지 않음
 - 연결 풀은 둘. 질의가 6개까지, 역할 확인, 방 게시 확인, 이슈 조회, `readyz`가 4개까지 씀. 10초짜리 질의가 몰려도 1초 안에 답해야 하는 승인 확인이 연결을 기다리지 않음. 합한 10개는 bot-deploy의 PgBouncer가 `ontology`에 여는 수(`pool_size`)와 같음
 - 정의는 `defs`로 읽음. 검사에 걸리면 시작하지 않음
 - 경로: `POST /v1/authz/role-check`, `POST /v1/authz/room-check`, `POST /v1/query`, `GET /v1/issues/{id}`, `GET /healthz`, `GET /readyz`. 다른 경로와 메서드는 `http.ServeMux`의 404와 405

@@ -44,7 +44,7 @@ const (
 )
 
 // callers는 키 파일에 적을 수 있는 호출자.
-var callers = []string{"approval", "bot-approval", "bot-runtime", "ontology-ui"}
+var callers = []string{"approval", "bot-runtime", "ontology-ui"}
 
 // workspaceID는 Slack 워크스페이스의 ID. 이름을 적으면 방의 구성원이 모두 모르는 사람이 됨.
 var workspaceID = regexp.MustCompile(`^[TE][A-Z0-9]+$`)

@@ -18,7 +18,7 @@ import (
 const (
 	maxRoleCheck     = 4 << 10
 	roleCheckTimeout = time.Second
-	roleCheckCaller  = "bot-approval"
+	roleCheckCaller  = "approval"
 )
 
 // Roles는 역할을 판단하는 쪽. *authz.Decider가 구현함.

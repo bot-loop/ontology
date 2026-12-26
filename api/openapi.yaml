@@ -8,10 +8,10 @@ paths:
       operationId: roleCheck
       summary: 사람이 역할을 가졌는지 확인
       description: |
-        호출자는 bot-approval만 받음. 200이고 allowed가 true일 때만 승인하고, 연결 실패를 포함한 나머지는 모두 거부로 다룸.
+        호출자는 approval만 받음. 200이고 allowed가 true일 때만 승인하고, 연결 실패를 포함한 나머지는 모두 거부로 다룸.
         서명은 bot-approval의 reqauth. 판단의 기한은 1초이고 규칙은 docs/design/authz.md에 있음.
       parameters:
-        - {name: X-Bot-Loop-Caller, in: header, required: true, schema: {const: bot-approval}}
+        - {name: X-Bot-Loop-Caller, in: header, required: true, schema: {const: approval}}
         - {name: X-Bot-Loop-Timestamp, in: header, required: true, description: 유닉스 초, schema: {type: string, pattern: '^[0-9]+$'}}
         - {name: X-Bot-Loop-Signature, in: header, required: true, schema: {type: string, pattern: '^v1=[0-9a-f]{64}$'}}
       requestBody:
@@ -34,7 +34,7 @@ paths:
           description: unauthorized. 서명이 없거나 틀림
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '403':
-          description: wrong_caller. bot-approval이 아님
+          description: wrong_caller. approval이 아님
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '413':
           description: too_large. 본문이 4KiB를 넘음
