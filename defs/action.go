@@ -468,6 +468,9 @@ func (c *actionChecker) create(at string, e Edit, created map[string]bool) {
 	case o.Common.Writer != "action":
 		c.fail(at+"/create", "edit_writer", "%s의 쓰는 쪽은 %s라서 액션이 만들 수 없음", e.Create, o.Common.Writer)
 		return
+	case o.Deprecated:
+		c.fail(at+"/create", "edit_deprecated", "deprecated 유형은 만들 수 없음: %s", e.Create)
+		return
 	case twice:
 		c.fail(at+"/create", "duplicate_create", "같은 유형을 두 번 만들 수 없음: %s", e.Create)
 	}
@@ -492,6 +495,10 @@ func (c *actionChecker) update(at string, e Edit) {
 		c.fail(at+"/update", "edit_audit", "감사 기록 유형은 고칠 수 없음: %s", name)
 		return
 	}
+	if o.Deprecated {
+		c.fail(at+"/update", "edit_deprecated", "deprecated 유형은 고칠 수 없음: %s", name)
+		return
+	}
 	c.setProperties(at+"/set", o, e.Set)
 }
 
@@ -511,6 +518,8 @@ func (c *actionChecker) setProperties(at string, o Object, values map[string]Val
 			c.fail(at, "unknown_property", "%s에 없는 속성임: %s", o.Name, name)
 		case prop.Writer != "action":
 			c.fail(at, "edit_writer", "%s.%s의 쓰는 쪽은 %s라서 액션이 쓸 수 없음", o.Name, name, prop.Writer)
+		case prop.Deprecated:
+			c.fail(at, "edit_deprecated", "deprecated 속성은 쓸 수 없음: %s.%s", o.Name, name)
 		default:
 			c.value(at, prop, values[name])
 		}
@@ -587,6 +596,8 @@ func (c *actionChecker) link(at string, e Edit, created map[string]bool) {
 		c.fail(at+"/link", "unknown_link", "없는 링크임: %s", e.Link)
 	case link.Writer != "action":
 		c.fail(at+"/link", "edit_writer", "%s의 쓰는 쪽은 %s라서 액션이 쓸 수 없음", e.Link, link.Writer)
+	case link.Deprecated:
+		c.fail(at+"/link", "edit_deprecated", "deprecated 링크는 쓸 수 없음: %s", e.Link)
 	}
 	from := c.end(at+"/from", e.From, created)
 	to := c.end(at+"/to", e.To, created)
@@ -630,6 +641,12 @@ func (c *actionChecker) end(at string, end Endpoint, created map[string]bool) []
 	if p.Type != "object_ref" {
 		c.fail(at+"/param", "edit_type", "링크 끝의 파라미터는 object_ref여야 함: %s", end.Param)
 		return nil
+	}
+	// created 끝의 유형은 create가 이미 봄.
+	for _, name := range p.ObjectTypes {
+		if c.set.Objects[name].Deprecated {
+			c.fail(at+"/param", "edit_deprecated", "deprecated 유형은 링크 끝에 쓸 수 없음: %s", name)
+		}
 	}
 	return p.ObjectTypes
 }

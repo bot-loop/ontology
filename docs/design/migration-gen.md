@@ -84,7 +84,7 @@
 
 ## 지우기
 
-1. 배포 N: `deprecated: true`를 더함. 이 배포의 코드부터 그 속성을 읽지도 쓰지도 않음
+1. 배포 N: `deprecated: true`를 더함. 이 배포의 코드부터 그 속성을 읽지도 쓰지도 않음. 액션 정의의 `ontology_edits`가 쓰면 `lint actions`가 거부하므로 같은 PR에서 뺌
 2. 배포 N+1: 정의에서 지움. 초안이 1의 파일을 `after`로 가리킴
 
 - 생성기는 두 단계가 다른 PR인 것까지 확인함. 1이 실제로 배포됐는지는 적용할 때 `bot-migrate`가 확인함
@@ -102,5 +102,5 @@
 
 ## 확인하지 못하는 것
 
-- `deprecated` 속성을 코드나 액션 정의(`ontology_edits`)가 아직 쓰는지
+- `deprecated` 속성을 코드가 아직 쓰는지. 액션 정의의 `ontology_edits`는 `lint actions`가 봄(`tasks/on-action-schema.md`의 `edit_deprecated`)
 - 사람이 더한 문장이 옛 서비스와 맞는지. 표와 열의 차이는 `bot-migrate`가, 나머지는 `tools/compat/run.sh`가 봄(`compat-ci.md`)

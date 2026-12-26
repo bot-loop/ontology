@@ -111,6 +111,11 @@ func linkYAML(name, writer, from, to string) *fstest.MapFile {
 		"\nends: [{from: [" + from + "], to: [" + to + "], cardinality: many_to_many}]\n")
 }
 
+func deprecated(f *fstest.MapFile) *fstest.MapFile {
+	f.Data = append(f.Data, "deprecated: true\n"...)
+	return f
+}
+
 func actionSet(t *testing.T) Set {
 	t.Helper()
 	actionObject := func(name, prefix, properties string) *fstest.MapFile {
@@ -131,7 +136,9 @@ func actionSet(t *testing.T) Set {
   readback_ok: {type: bool, writer: action}
   seen_in: {type: string, writer: source:gateway}
   hits: {type: int, writer: derived}
+  old_note: {type: string, writer: action, deprecated: true}
 `),
+		"types/legacy.yaml":   deprecated(actionObject("Legacy", "legacy", "  note: {type: string, writer: action}\n")),
 		"types/approval.yaml": actionObject("Approval", "approval", "  approver: {type: string, writer: action}\n"),
 		"types/proposal.yaml": actionObject("Proposal", "proposal", "  note: {type: string, writer: action}\n"),
 		"types/execution.yaml": actionObject("Execution", "execution",
@@ -153,6 +160,8 @@ func actionSet(t *testing.T) Set {
 		"links/block_only.yaml":   linkYAML("block_only", "action", "IpBlock", "Incident"),
 		"links/from_source.yaml":  linkYAML("from_source", "source:gateway", "IpBlock", "Incident, Alert"),
 		"links/approval_of.yaml":  linkYAML("approval_of", "action", "Approval", "Incident, Alert"),
+		"links/block_old.yaml":    deprecated(linkYAML("block_old", "action", "IpBlock", "Incident, Alert")),
+		"links/legacy_link.yaml":  linkYAML("legacy_link", "action", "IpBlock, Legacy", "Alert, Legacy"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -272,6 +281,7 @@ func TestActionVersion(t *testing.T) {
 func TestActionInvalid(t *testing.T) {
 	const b, u, p = "block_ip", "unblock_ip", "post_review_comment"
 	second := func(line string) []string { return []string{cidrParam, cidrParam + "  - " + line + "\n"} }
+	legacyParam := "{name: old, type: object_ref, object_types: [Legacy], required: true}"
 	firstEdit := func(line string) []string { return []string{editsKey, editsKey + "  - " + line + "\n"} }
 	rep := func(pairs ...string) []string { return pairs }
 	noApproval := []string{"approvals: 1, approver_roles: [security-approver]", "approvals: 0, approver_roles: []"}
@@ -381,6 +391,29 @@ func TestActionInvalid(t *testing.T) {
 		{"edit_link_end", b, rep("link: block_for", "link: block_only"), "/ontology_edits/1", "link_end"},
 		{"edit_update_not_object", b, firstEdit("{update: cidr, set: {removed_at: {now: true}}}"),
 			"/ontology_edits/0/update", "edit_type"},
+		{"edit_deprecated_property", b, rep("reason: {proposal: reason}", "old_note: {proposal: reason}"),
+			"/ontology_edits/0/set/old_note", "edit_deprecated"},
+		{"edit_update_deprecated_property", u, rep("removed_at: {now: true}", "old_note: {proposal: reason}"),
+			"/ontology_edits/0/set/old_note", "edit_deprecated"},
+		{"edit_create_deprecated_object", b, firstEdit("{create: Legacy, set: {note: {proposal: reason}}}"),
+			"/ontology_edits/0/create", "edit_deprecated"},
+		{"edit_update_deprecated_object", b, append(second(legacyParam),
+			firstEdit("{update: old, set: {note: {proposal: reason}}}")...), "/ontology_edits/0/update", "edit_deprecated"},
+		{"edit_deprecated_link", b, rep("link: block_for", "link: block_old"), "/ontology_edits/1/link", "edit_deprecated"},
+		{"edit_link_from_deprecated_object", b, append(second(legacyParam),
+			"link: block_for, from: {created: IpBlock}, to: {param: evidence}", "link: legacy_link, from: {param: old}, to: {param: alert}",
+			cidrParam, cidrParam+"  - {name: alert, type: object_ref, object_types: [Alert], required: true}\n"),
+			"/ontology_edits/1/from/param", "edit_deprecated"},
+		{"edit_link_to_deprecated_object", b, append(
+			second("{name: any, type: object_ref, object_types: [Alert, Legacy], required: true}"),
+			"link: block_for, from: {created: IpBlock}, to: {param: evidence}",
+			"link: legacy_link, from: {created: IpBlock}, to: {param: any}"),
+			"/ontology_edits/1/to/param", "edit_deprecated"},
+		// 만든 유형이 deprecated면 create의 오류 하나만 나옴.
+		{"edit_link_created_deprecated_object", b, append(firstEdit("{create: Legacy, set: {note: {proposal: reason}}}"),
+			"link: block_for, from: {created: IpBlock}, to: {param: evidence}",
+			"link: legacy_link, from: {created: IpBlock}, to: {created: Legacy}"),
+			"/ontology_edits/0/create", "edit_deprecated"},
 		{"target_param_unknown", u, rep("param: ip_block, object", "param: ghost, object"), "/target/param", "unknown_parameter"},
 		{"target_type_unknown", p, rep("object_type: PullRequest", "object_type: Ghost"), "/target/object_type", "unknown_type"},
 		{"target_optional", p, rep("[PullRequest], required: true", "[PullRequest], required: false"),
