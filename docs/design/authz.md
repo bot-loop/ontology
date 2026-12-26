@@ -168,7 +168,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 
 ## 역할 확인 API
 
-`POST /v1/authz/role-check`. `cmd/api`가 띄움(설정은 `query.md`). 서명은 bot-approval의 `reqauth`이고 호출자는 `bot-approval`만 받음. 본문은 4KiB까지, 판단의 기한은 1초.
+`POST /v1/authz/role-check`. `cmd/api`가 띄움(설정은 `query.md`). 서명은 bot-approval의 `reqauth`이고 호출자는 `approval`만 받음. bot-approval의 클라이언트가 이 이름으로 서명함. 본문은 4KiB까지, 판단의 기한은 1초.
 
 ```json
 {"subject": "person:123", "roles": ["security-approver", "admin"], "team": "team:payments"}
@@ -182,7 +182,7 @@ err = bots.As(ctx, token, authz.ScopeQuery, "open_issues", func(tx pgx.Tx, s aut
 | 200 | `{"allowed":false,"role":""}` | 가진 역할이 없음, 모르는 사람, 퇴사자 |
 | 400 | `{"code":"bad_request"}` | JSON이 아님, 모르는 필드, 모르는 역할, 빈 `roles`나 `subject`, 팀 없는 `member` |
 | 401 | `{"code":"unauthorized"}` | 서명이 없거나 틀림 |
-| 403 | `{"code":"wrong_caller"}` | 서명은 맞지만 `bot-approval`이 아님 |
+| 403 | `{"code":"wrong_caller"}` | 서명은 맞지만 `approval`이 아님 |
 | 413 | `{"code":"too_large"}` | 본문이 4KiB를 넘음 |
 | 503 | `{"code":"role_unavailable"}` | DB에 닿지 못함, 기한을 넘김, 정책이 걸리지 않는 접속 |
 

@@ -127,7 +127,7 @@ func signedQuery(t *testing.T, body string) *http.Request {
 
 func queryKeys(t *testing.T) map[string][]reqauth.Key {
 	t.Helper()
-	return map[string][]reqauth.Key{queryCaller: {testKey(t, "0c")}, "bot-approval": {testKey(t, "0a")}, issueCaller: {testKey(t, "0d")}}
+	return map[string][]reqauth.Key{queryCaller: {testKey(t, "0c")}, "bot-runtime": {testKey(t, "0a")}, issueCaller: {testKey(t, "0d")}}
 }
 
 // send는 서명한 질의 하나의 상태와 본문.
@@ -173,7 +173,7 @@ func TestQuery(t *testing.T) {
 		"DB가 값을 거부함":      {fail: &pgconn.PgError{Code: "22021", Message: value}, status: 400, want: badRequest},
 		"서명이 없음":          {tamper: func(r *http.Request) { r.Header.Del(reqauth.HeaderSignature) }, status: 401, want: `{"code":"unauthorized"}`},
 		"다른 키의 서명":        {key: "0a", status: 401, want: `{"code":"unauthorized"}`},
-		"ontology-ui가 아님": {caller: "bot-approval", key: "0a", status: 403, want: `{"code":"wrong_caller"}`},
+		"ontology-ui가 아님": {caller: "bot-runtime", key: "0a", status: 403, want: `{"code":"wrong_caller"}`},
 		"사람이 아님":          {body: `{"subject": "bot:1", "type": "Repo"}`, status: 403, want: `{"code":"unknown_subject"}`},
 		"모르는 사람":          {fail: authz.ErrUnknownSubject, status: 403, want: `{"code":"unknown_subject"}`},
 		"64KiB를 넘음":       {body: padded(64<<10 + 1), status: 413, want: `{"code":"too_large"}`},
@@ -551,7 +551,7 @@ func TestQueryIssueOwner(t *testing.T) {
 		want                  string
 	}{
 		"서명이 틀림":       {"issue:I_1", issueCaller, "0a", "", 401, `{"code":"unauthorized"}`},
-		"approval이 아님": {"issue:I_1", "bot-approval", "0a", "", 403, `{"code":"wrong_caller"}`},
+		"approval이 아님": {"issue:I_1", "bot-runtime", "0a", "", 403, `{"code":"wrong_caller"}`},
 		"다른 유형의 ID":    {"repo:1", issueCaller, "0d", "", 404, `{"code":"unknown_issue"}`},
 		"빈 ID":         {"issue:", issueCaller, "0d", "", 404, `{"code":"unknown_issue"}`},
 		"모르는 글자":       {"issue:a%2Fb", issueCaller, "0d", "", 404, `{"code":"unknown_issue"}`},

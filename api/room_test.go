@@ -44,7 +44,7 @@ func (f fakeRooms) AllCanRead(ctx context.Context, members, evidence []string) (
 }
 
 func TestRoomCheck(t *testing.T) {
-	keys := map[string][]reqauth.Key{"bot-approval": {testKey(t, "0a")}, "bot-runtime": {testKey(t, "0b")}}
+	keys := map[string][]reqauth.Key{"approval": {testKey(t, "0a")}, "bot-runtime": {testKey(t, "0b")}}
 	const (
 		ask       = `{"members": ["slack:T1/U1", "slack:T1/U2"], "evidence": ["pr:secret#1", "doc:1"]}`
 		withGuest = `{"members": ["slack:T1/U1", "slack:T1/UGUEST"], "evidence": ["pr:secret#1"]}`
@@ -86,7 +86,7 @@ func TestRoomCheck(t *testing.T) {
 		"모르는 필드":          {body: `{"members": ["slack:T1/U1"], "evidence": ["doc:1"], "skipped": 1}`, status: 400, want: bad},
 		"JSON이 아님":        {body: `members=slack:T1/U1`, status: 400, want: bad},
 		"다른 키의 서명":        {body: ask, key: "0a", status: 401, want: `{"code":"unauthorized"}`},
-		"bot-runtime이 아님": {body: ask, caller: "bot-approval", key: "0a", status: 403, want: `{"code":"wrong_caller"}`},
+		"bot-runtime이 아님": {body: ask, caller: "approval", key: "0a", status: 403, want: `{"code":"wrong_caller"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			caller, key := "bot-runtime", "0b"

@@ -52,7 +52,10 @@ func testKey(t *testing.T, pair string) reqauth.Key {
 }
 
 func TestRoleCheck(t *testing.T) {
-	keys := map[string][]reqauth.Key{"bot-approval": {testKey(t, "0a")}, "bot-runtime": {testKey(t, "0b")}}
+	// 키가 있는 호출자만 403까지 감. 키 파일에 적지 못하는 bot-approval도 넣어 이름 검사를 봄
+	keys := map[string][]reqauth.Key{
+		"approval": {testKey(t, "0a")}, "bot-runtime": {testKey(t, "0b")}, "ontology-ui": {testKey(t, "0c")}, "bot-approval": {testKey(t, "0d")},
+	}
 	const ask = `{"subject": "person:123", "roles": ["security-approver", "admin"], "team": "team:payments"}`
 	const denied = `{"allowed":false,"role":""}`
 	padded := func(size int) string { return ask + strings.Repeat(" ", size-len(ask)) }
@@ -60,7 +63,7 @@ func TestRoleCheck(t *testing.T) {
 	seen := map[int]bool{}
 	for name, c := range map[string]struct {
 		body   string
-		caller string // 비면 bot-approval
+		caller string // 비면 approval
 		key    string // 비면 호출자의 키
 		tamper func(*http.Request)
 		fail   error
@@ -82,14 +85,16 @@ func TestRoleCheck(t *testing.T) {
 		"서명이 없음":           {body: ask, tamper: func(r *http.Request) { r.Header.Del(reqauth.HeaderSignature) }, status: 401, want: `{"code":"unauthorized"}`},
 		"다른 키의 서명":         {body: ask, key: "0b", status: 401, want: `{"code":"unauthorized"}`},
 		"모르는 호출자":          {body: ask, caller: "other", key: "0a", status: 401, want: `{"code":"unauthorized"}`},
-		"bot-approval이 아님": {body: ask, caller: "bot-runtime", key: "0b", status: 403, want: `{"code":"wrong_caller"}`},
+		"bot-approval의 서명": {body: ask, caller: "bot-approval", key: "0d", status: 403, want: `{"code":"wrong_caller"}`},
+		"bot-runtime의 서명":  {body: ask, caller: "bot-runtime", key: "0b", status: 403, want: `{"code":"wrong_caller"}`},
+		"ontology-ui의 서명":  {body: ask, caller: "ontology-ui", key: "0c", status: 403, want: `{"code":"wrong_caller"}`},
 		"4KiB를 넘음":         {body: padded(4<<10 + 1), status: 413, want: `{"code":"too_large"}`},
 		"DB에 닿지 못함":        {body: ask, fail: errors.New("db-secret-host 연결 실패"), status: 503, want: `{"code":"role_unavailable"}`},
 		"기한을 넘김":           {body: ask, fail: context.DeadlineExceeded, status: 503, want: `{"code":"role_unavailable"}`},
 		"행 보안이 없는 접속":      {body: ask, fail: authz.ErrUnprotected, status: 503, want: `{"code":"role_unavailable"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			caller, key := "bot-approval", "0a"
+			caller, key := "approval", "0a"
 			if c.caller != "" {
 				caller = c.caller
 			}

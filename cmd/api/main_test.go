@@ -44,7 +44,7 @@ func setUp(t *testing.T) {
 	t.Setenv("ONTOLOGY_ROLES_FILE", "../../authz/testdata/roles.json")
 	t.Setenv("ONTOLOGY_DEFINITIONS_DIR", "../..")
 	t.Setenv("ONTOLOGY_SLACK_WORKSPACE", "T0EXAMPLE")
-	setKeys(t, `{"approval": ["`+keyOf("0a")+`"], "bot-approval": ["`+keyOf("0b")+`"], "bot-runtime": ["`+keyOf("0e")+`"], "ontology-ui": ["`+keyOf("0c")+`", "`+keyOf("0d")+`"]}`)
+	setKeys(t, `{"approval": ["`+keyOf("0a")+`"], "bot-runtime": ["`+keyOf("0e")+`"], "ontology-ui": ["`+keyOf("0c")+`", "`+keyOf("0d")+`"]}`)
 }
 
 func TestSettings(t *testing.T) {
@@ -93,6 +93,7 @@ func TestSettings(t *testing.T) {
 		"목록이 아님":      `{"approval": "` + secret + `"}`,
 		"겹친 이름":       `{"approval": ["` + secret + `"], "approval": ["` + secret + `"]}`,
 		"모르는 호출자":     `{"other": ["` + secret + `"]}`,
+		"없앤 호출자":      `{"approval": ["` + secret + `"], "bot-approval": ["` + keyOf("cd") + `"]}`,
 		"이름 자리에 적은 키": `{"` + secret + `": ["approval"]}`,
 		"빈 목록":        `{"approval": []}`,
 		"null":        `{"approval": null}`,
@@ -151,7 +152,7 @@ func TestPools(t *testing.T) {
 	mux := routes(pools{named("queries"), named("checks")}, s, slog.New(slog.DiscardHandler))
 	for _, c := range []struct{ method, path, caller, key, body, pool string }{
 		{"POST", "/v1/query", "ontology-ui", "0d", `{"subject": "person:1", "type": "Repo"}`, "queries"},
-		{"POST", "/v1/authz/role-check", "bot-approval", "0b", `{"subject": "person:1", "roles": ["admin"]}`, "checks"},
+		{"POST", "/v1/authz/role-check", "approval", "0a", `{"subject": "person:1", "roles": ["admin"]}`, "checks"},
 		{"GET", "/v1/issues/issue:I_1=", "approval", "0a", "", "checks"},
 		{"POST", "/v1/authz/room-check", "bot-runtime", "0e", `{"members": ["slack:T0EXAMPLE/U1"], "evidence": ["repo:1"]}`, "checks"},
 		{"GET", "/readyz", "", "", "", "checks"},
