@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -114,5 +116,37 @@ func TestBase(t *testing.T) {
 				t.Errorf("오류 %v, 얻음 %q, 기대 %q, 표준 오류 %q", err, out, want, errs.String())
 			}
 		})
+	}
+}
+
+// run.sh가 빼는 테스트와 base-commit이 문서에 적은 것과 같은지 봄. 한쪽만 고치면 빠진 테스트가 이유 없이 남음.
+func TestDocument(t *testing.T) {
+	read := func(name string) string {
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	doc := read("../../docs/design/compat-ci.md")
+
+	skip := regexp.MustCompile(`(?m)^skip='\^TestPostgres\$/\^\(([^()]+)\)\$'$`).FindStringSubmatch(read("run.sh"))
+	if skip == nil {
+		t.Fatal("run.sh에서 skip을 읽지 못함")
+	}
+	var listed []string
+	for _, row := range regexp.MustCompile("(?m)^\\| `TestPostgres/([^`]+)` \\|").FindAllStringSubmatch(doc, -1) {
+		listed = append(listed, row[1])
+	}
+	if skipped := strings.Split(skip[1], "|"); !slices.Equal(skipped, listed) {
+		t.Errorf("run.sh가 빼는 테스트 %q, 문서의 표 %q", skipped, listed)
+	}
+
+	commit := regexp.MustCompile(`(?m)^- 지금 적은 커밋은 .*? ([0-9a-f]{7,40})\.`).FindStringSubmatch(doc)
+	if commit == nil {
+		t.Fatal("문서에서 base-commit의 커밋을 읽지 못함")
+	}
+	if base := read("base-commit"); !strings.HasPrefix(base, commit[1]) {
+		t.Errorf("base-commit %q, 문서의 커밋 %q", base, commit[1])
 	}
 }

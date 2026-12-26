@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # 이전 버전에서 빼는 테스트. go test -skip의 정규식이고 뺀 이유를 docs/design/compat-ci.md의 표에 적음
-skip='^TestPostgres$/^(역할별_권한|이력|수집기의_쓰기)$'
+skip='^TestPostgres$/^(역할별_권한|수집기의_쓰기)$'
 
 base=$(tools/compat/base.sh)
 git log -1 --format='이전 버전: %h %s' "$base"
