@@ -44,7 +44,11 @@ func TestPostgres(t *testing.T) {
 	t.Run("다시_쓰기", func(t *testing.T) { testIdempotent(t, store) })
 	t.Run("동시_쓰기", func(t *testing.T) { testConcurrent(t, store) })
 	t.Run("삭제", func(t *testing.T) { testDelete(t, store) })
+	t.Run("다시_확인한_삭제", func(t *testing.T) { testGoneAgain(t, store) })
+	t.Run("삭제_표시의_접근", func(t *testing.T) { testTombstoneHidden(t, store) })
 	for _, typ := range []string{"Repo", "BotRun", "Commit"} {
+		t.Run("저장_전_삭제_"+typ, func(t *testing.T) { testUnstored(t, store, typ) })
+		t.Run("겹친_삭제_"+typ, func(t *testing.T) { testOverlapDelete(t, store, typ) })
 		t.Run("쓰기_순서_"+typ, func(t *testing.T) { testOrder(t, store, typ) })
 		t.Run("겹친_쓰기_"+typ, func(t *testing.T) { testOverlap(t, store, typ) })
 	}
@@ -306,6 +310,126 @@ func testDelete(t *testing.T, s *Store) {
 	wantRepo(t, ref, "a")
 }
 
+// 저장된 적 없는 객체가 지워졌으면 그 전에 읽은 응답은 버전과 상관없이 새 객체를 만들지 못함.
+func testUnstored(t *testing.T, s *Store, typ string) {
+	ref, source := Ref{typ, "unstored:" + typ}, owners[typ]
+	src := newFake(source, typ)
+	src.set(ref.ID, func() (Snapshot, error) {
+		// 먼저 읽은 쪽이 응답을 기다리는 사이 다른 활동이 읽고 지움을 마침
+		gone := newFake(source, typ)
+		if got, err := s.Sync(t.Context(), gone, ref); err != nil || got != Skipped {
+			t.Errorf("저장 전 삭제의 결과 %s, %v", got, err)
+		}
+		return object(v2, "zombie"), nil
+	})
+	if got, err := s.Sync(t.Context(), src, ref); err != nil || got != Skipped {
+		t.Errorf("늦은 응답의 결과 %s, %v", got, err)
+	}
+	wantObject(t, ref, source+" deleted")
+
+	if got, err := s.Write(t.Context(), source, ref, now(t, s), object(v1, "born")); err != nil || got != Changed { // 나중에 생기거나 보이게 된 객체
+		t.Errorf("지운 뒤에 읽은 쓰기의 결과 %s, %v", got, err)
+	}
+	wantObject(t, ref, "born")
+}
+
+// 지운 뒤에도 없다고 다시 확인했으면 그 확인보다 먼저 읽은 응답으로 되살아나지 않음.
+func testGoneAgain(t *testing.T, s *Store) {
+	for _, stored := range []bool{true, false} {
+		ref := Ref{"Repo", fmt.Sprintf("repo:gone-again-%t", stored)}
+		if stored {
+			write(t, s, ref, now(t, s), repo(v1, "a"), Changed)
+		}
+		remove := func() {
+			t.Helper()
+			if _, err := s.Delete(t.Context(), "github", ref, now(t, s)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		remove()
+		between := now(t, s)
+		remove()
+		write(t, s, ref, between, repo(v2, "zombie"), Skipped)
+		write(t, s, ref, now(t, s), repo(v2, "back"), Changed)
+		wantRepo(t, ref, "back")
+	}
+}
+
+// 저장 전 삭제의 표시는 행이 없을 때처럼 API와 분석 역할에 보이지 않음.
+func testTombstoneHidden(t *testing.T, s *Store) {
+	ref, shown := Ref{"Deploy", "deploy:hidden"}, Ref{"Deploy", "deploy:shown"}
+	if _, err := s.Delete(t.Context(), "deploy", ref, now(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write(t.Context(), "deploy", shown, now(t, s), object(v1, "deploy")); err != nil {
+		t.Fatal(err)
+	}
+	wantObject(t, ref, "deploy deleted")
+	for _, role := range []string{"ontology_api", "ontology_analyst"} {
+		err := pgx.BeginFunc(t.Context(), connect(t, role, pgtest.Database), func(tx pgx.Tx) error {
+			// 역할에서 오는 표지를 모두 가진 주체
+			if _, err := tx.Exec(t.Context(), "SELECT set_config('ontology.subject', 'svc:reconcile-ops', true), set_config('ontology.role_markings', 'security,data:customer,pii', true)"); err != nil {
+				return err
+			}
+			rows, err := tx.Query(t.Context(), "SELECT id FROM obj_deploy WHERE id = ANY ($1)", []string{ref.ID, shown.ID})
+			if err != nil {
+				return err
+			}
+			got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err == nil && !slices.Equal(got, []string{shown.ID}) {
+				t.Errorf("%s에 보이는 객체 %v, 기대값 %s", role, got, shown.ID)
+			}
+			return err
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// 저장 전 삭제와 첫 쓰기가 겹쳐도 먼저 커밋한 쪽과 비교해 나중에 읽은 쪽이 남음.
+func testOverlapDelete(t *testing.T, s *Store, typ string) {
+	admin, source := connect(t, "", pgtest.Database), owners[typ]
+	for _, test := range []struct {
+		name   string
+		later  bool // 넣는 쪽보다 나중에 없음을 확인함
+		result Result
+		value  string
+	}{
+		{"gone-later", true, Changed, "theirs deleted"},
+		{"gone-earlier", false, Skipped, "theirs"},
+	} {
+		ref := Ref{typ, test.name + ":" + typ}
+		observed := now(t, s)
+		at := observed.Add(time.Second)
+		if test.later {
+			at = observed.Add(-time.Second)
+		}
+		tx, err := admin.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(t.Context(), "INSERT INTO "+objectTable(ref)+" (id, source_system, source_version, observed_at, markings) VALUES ($1, 'theirs', $2, $3, '{}')",
+			ref.ID, v1.UTC().Format(versionFormat), at); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan outcome, 1)
+		go func() {
+			result, err := s.Delete(t.Context(), source, ref, observed)
+			done <- outcome{result, err}
+		}()
+		waitLocked(t, done)
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-done; got.err != nil || got.result != test.result {
+			t.Errorf("%s: 결과 %s, %v, 기대값 %s", test.name, got.result, got.err, test.result)
+		}
+		wantObject(t, ref, test.value)
+	}
+}
+
 // owners는 유형을 쓰는 수집기.
 var owners = map[string]string{"Repo": "github", "BotRun": "botrun", "Commit": "github"}
 
@@ -363,6 +487,24 @@ func testOrder(t *testing.T, s *Store, typ string) {
 	wantObject(t, race, "19")
 }
 
+type outcome struct {
+	result Result
+	err    error
+}
+
+// waitLocked는 수집기의 문장 하나가 앞 트랜잭션의 커밋을 기다릴 때까지 기다림. 기다리지 않고 끝나면 실패함.
+func waitLocked(t *testing.T, done <-chan outcome) {
+	t.Helper()
+	eventually(t, "앞 쓰기의 커밋을 기다리기", func() bool {
+		select {
+		case got := <-done:
+			t.Fatalf("앞 쓰기의 커밋을 기다리지 않고 끝남: %s, %v", got.result, got.err)
+		default:
+		}
+		return len(query(t, "SELECT pid::text FROM pg_stat_activity WHERE usename = 'ontology_sync' AND wait_event_type = 'Lock'")) == 1
+	})
+}
+
 // 다른 트랜잭션이 같은 객체를 넣거나 지우는 중이면 끝나기를 기다렸다가 그 결과와 비교함.
 func testOverlap(t *testing.T, s *Store, typ string) {
 	admin := connect(t, "", pgtest.Database)
@@ -395,18 +537,12 @@ func testOverlap(t *testing.T, s *Store, typ string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		type outcome struct {
-			result Result
-			err    error
-		}
 		done, at := make(chan outcome, 1), now(t, s)
 		go func() {
 			result, err := s.Write(t.Context(), owners[typ], ref, at, object(test.version, "mine"))
 			done <- outcome{result, err}
 		}()
-		eventually(t, "앞 쓰기의 커밋을 기다리기", func() bool {
-			return len(query(t, "SELECT pid::text FROM pg_stat_activity WHERE usename = 'ontology_sync' AND wait_event_type = 'Lock'")) == 1
-		})
+		waitLocked(t, done)
 		end := tx.Rollback
 		if test.commit {
 			end = tx.Commit

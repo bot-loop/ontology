@@ -20,7 +20,7 @@ bot-loop가 다루는 업무 대상을 객체 유형과 링크 유형으로 정�
 | `source_system`, `source_version` | 출처와 그 출처의 버전 값(GitHub `updated_at`, Jira `updated`, OTel 집계 창 끝). 오래된 버전이 새 버전을 덮지 못하게 비교한다 |
 | `observed_at` | 수집기가 마지막으로 출처와 맞춘 시각 |
 | `deleted_at` | 출처에서 지워졌거나 접근할 수 없게 된 시각. 행은 보관 기간까지 남긴다 |
-| `markings` | 접근 표지. `repo:<id>`, `team:<id>`, `data:customer`, `pii` 등(architecture.md 「권한」) |
+| `markings` | 접근 표지. `repo:<id>`, `team:<id>`, `data:customer`, `pii` 등(architecture.md 「권한」). 저장하기 전에 지워진 객체는 `tombstone`(collector.md 「쓰기 규칙」) |
 
 - 신선도는 「출처 변경 → 온톨로지 반영」 지연의 목표다. 웹훅 경로 p95 목표와 전체 재대조 주기를 함께 적는다. 재대조는 웹훅을 놓쳤을 때의 상한이다
   - 표의 「즉시」, 「실행 직후」, 「정의 병합 직후」는 정의의 `1m`이다. `/` 뒤가 없거나 「없음」이면 재대조가 없다

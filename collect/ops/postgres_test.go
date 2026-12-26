@@ -169,7 +169,8 @@ func testResolved(t *testing.T, store *core.Store, db *pgxpool.Pool) {
 	wantRows(t, "돌아온 알림", state, "slo-burn security service:api")
 
 	sync("b/1", core.Skipped)
-	wantRows(t, "울리는 동안 읽지 못한 알림", "SELECT id FROM obj_alert WHERE id LIKE 'alert:b/%'")
+	wantRows(t, "울리는 동안 읽지 못한 알림", "SELECT id FROM obj_alert WHERE id LIKE 'alert:b/%' AND deleted_at IS NULL")
+	wantRows(t, "울리는 동안 읽지 못한 알림의 삭제 표시", "SELECT markings::text FROM obj_alert WHERE id LIKE 'alert:b/%'", "{tombstone}")
 }
 
 func testReconcile(t *testing.T, store *core.Store, db *pgxpool.Pool) {
