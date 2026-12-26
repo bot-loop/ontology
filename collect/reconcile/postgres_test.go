@@ -476,7 +476,7 @@ func start(t *testing.T, c client.Client, meters *sdkmetric.MeterProvider, jobs 
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, c, meters, jobs, quiet) }()
+	go func() { done <- Run(ctx, c, client.DefaultNamespace, meters, jobs, quiet) }()
 	return sync.OnceFunc(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -596,6 +596,12 @@ func testSchedule(t *testing.T, _ *world) {
 	stop()
 
 	handle := c.ScheduleClient().GetHandle(t.Context(), "reconcile-gateway:edge-1-IpBlock")
+	if err := ensureSchedule(t.Context(), c, client.DefaultNamespace, job); err != nil {
+		t.Fatal(err)
+	}
+	if about, err := handle.Describe(t.Context()); err != nil || about.Info.LastUpdateAt.Unix() > 0 {
+		t.Fatalf("같은 정의인데 고침 %+v, %v", about, err)
+	}
 	if err := handle.Pause(t.Context(), client.SchedulePauseOptions{Note: "점검"}); err != nil {
 		t.Fatal(err)
 	}
@@ -615,8 +621,8 @@ func testSchedule(t *testing.T, _ *world) {
 			t.Fatal(err)
 		}
 		if about.Schedule.Spec.Intervals[0].Every == 15*time.Minute {
-			if !about.Schedule.State.Paused {
-				t.Error("멈춘 예약이 다시 돎")
+			if state := about.Schedule.State; !state.Paused || state.Note != "점검" {
+				t.Errorf("다시 띄운 뒤의 상태 %+v", state)
 			}
 			return
 		}

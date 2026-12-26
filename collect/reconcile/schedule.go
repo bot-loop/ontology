@@ -12,12 +12,13 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
-	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
+
+	"ontology/collect/schedule"
 )
 
 // Name은 워크플로와 task queue의 이름. 워크플로의 인자는 Job.ID.
@@ -87,8 +88,8 @@ func labels(job Job) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("source", job.Source), attribute.String("type", job.Type))
 }
 
-// Run은 jobs의 예약을 만들고 워커를 띄움. ctx가 끝나면 nil, 워커가 멈추면 오류.
-func Run(ctx context.Context, c client.Client, meters metric.MeterProvider, jobs []Job, log *slog.Logger) error {
+// Run은 jobs의 예약을 만들고 워커를 띄움. namespace는 c가 접속한 네임스페이스. ctx가 끝나면 nil, 워커가 멈추면 오류.
+func Run(ctx context.Context, c client.Client, namespace string, meters metric.MeterProvider, jobs []Job, log *slog.Logger) error {
 	byID := map[string]Job{}
 	for _, job := range jobs {
 		if intervals[job.Type] == 0 {
@@ -116,7 +117,7 @@ func Run(ctx context.Context, c client.Client, meters metric.MeterProvider, jobs
 	defer w.Stop()
 	for _, id := range slices.Sorted(maps.Keys(byID)) {
 		drift.Add(ctx, 0, labels(byID[id])) // 시계열이 0에서 시작해야 첫 drift가 증가로 잡힘
-		if err := ensureSchedule(ctx, c, byID[id]); err != nil {
+		if err := ensureSchedule(ctx, c, namespace, byID[id]); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -131,25 +132,12 @@ func Run(ctx context.Context, c client.Client, meters metric.MeterProvider, jobs
 	}
 }
 
-// ensureSchedule은 예약을 만들고 바로 한 번 실행함. 이미 있으면 주기와 실행할 것을 지금 코드에 맞추고 멈춤 상태는 그대로 둠.
-func ensureSchedule(ctx context.Context, c client.Client, job Job) error {
+// ensureSchedule은 예약을 만들고 바로 한 번 실행함. 이미 있으면 주기와 실행할 것이 지금 코드와 다를 때만 맞춤.
+func ensureSchedule(ctx context.Context, c client.Client, namespace string, job Job) error {
 	id, every := job.ID(), intervals[job.Type]
-	spec := client.ScheduleSpec{Intervals: []client.ScheduleIntervalSpec{{Every: every}}}
-	action := &client.ScheduleWorkflowAction{ID: id, Workflow: Name, TaskQueue: Name, Args: []any{id}}
-	_, err := c.ScheduleClient().Create(ctx, client.ScheduleOptions{
-		ID: id, Spec: spec, Action: action,
-		Overlap:            enums.SCHEDULE_OVERLAP_POLICY_SKIP,
+	return schedule.Ensure(ctx, c, namespace, schedule.Definition{
+		ID: id, Spec: schedule.Every(every), Workflow: Name, TaskQueue: Name, Args: []any{id},
 		CatchupWindow:      every, // Temporal이 멈췄던 동안의 실행을 몰아서 하지 않음
 		TriggerImmediately: true,
-	})
-	if !errors.Is(err, temporal.ErrScheduleAlreadyRunning) {
-		return err
-	}
-	return c.ScheduleClient().GetHandle(ctx, id).Update(ctx, client.ScheduleUpdateOptions{
-		DoUpdate: func(in client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
-			schedule := in.Description.Schedule
-			schedule.Spec, schedule.Action = &spec, action
-			return &client.ScheduleUpdate{Schedule: &schedule}, nil
-		},
 	})
 }

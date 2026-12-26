@@ -1252,6 +1252,7 @@ $ bin/ontology -d <저널> check
   - `collect/idp`: 그룹 파일에 맞추기, 인원 감소의 거부, 퇴사자의 가명 처리 뒤에도 액션 기록이 이어지는지를 확인함.
   - `collect/ops`: 알림의 해소, 재대조, 게이트웨이와 다른 차단의 표시, inbox에서 객체까지의 지연을 확인함.
   - `collect/reconcile`: 놓친 웹훅을 예약된 재대조가 고치는지, 일부만 읽은 목록으로 지우지 않는지를 실제 Temporal 서버로 확인함.
+  - `collect/schedule`: 정의가 같은 예약을 고치지 않는지, 고치는 사이에 사람이 멈춘 상태가 남는지를 Temporal 서버의 두 예약 구현에서 확인함.
   - `collect/resync`: 구간의 재처리, 보관 30일 밖의 전체 재대조, 수집기의 커서가 그대로인지를 `ontology resync` 명령으로 확인함.
   - `cmd/collector`: 설정한 출처마다 재대조가 생기는지, 수집기가 `resync`를 받는지를 확인함.
   - `collect/access`: 접근 목록의 교체와 만료, 실패했을 때 그대로 두는지, 예약을 실제 Temporal 서버에서 확인함.

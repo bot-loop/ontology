@@ -318,7 +318,7 @@ func testCommand(t *testing.T, w *world) {
 	jobs := slices.DeleteFunc(reconcile.GitHub(source, w.sync, quiet), func(job reconcile.Job) bool { return job.ID() != JobID(typ) })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 2)
-	go func() { done <- reconcile.Run(ctx, c, noop.NewMeterProvider(), jobs, quiet) }()
+	go func() { done <- reconcile.Run(ctx, c, client.DefaultNamespace, noop.NewMeterProvider(), jobs, quiet) }()
 	go func() { done <- Run(ctx, c, w.inbox, w.sync, []core.Source{source}, quiet) }()
 	defer func() {
 		cancel()

@@ -2,12 +2,10 @@ package access
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
-	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
@@ -15,6 +13,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"ontology/collect/core"
+	"ontology/collect/schedule"
 )
 
 // ID는 예약, 워크플로, task queue의 이름.
@@ -66,8 +65,8 @@ func (a *activities) Sync(ctx context.Context) (Report, error) {
 	return Sync(ctx, a.db, a.source, a.log)
 }
 
-// Run은 예약을 만들고 워커를 띄움. ctx가 끝나면 nil, 워커가 멈추면 오류.
-func Run(ctx context.Context, c client.Client, db core.DB, source Source, log *slog.Logger) error {
+// Run은 예약을 만들고 워커를 띄움. namespace는 c가 접속한 네임스페이스. ctx가 끝나면 nil, 워커가 멈추면 오류.
+func Run(ctx context.Context, c client.Client, namespace string, db core.DB, source Source, log *slog.Logger) error {
 	stopped := make(chan error, 1)
 	w := worker.New(c, ID, worker.Options{OnFatalError: func(err error) { stopped <- err }})
 	w.RegisterWorkflowWithOptions(syncAccess, workflow.RegisterOptions{Name: ID})
@@ -76,7 +75,7 @@ func Run(ctx context.Context, c client.Client, db core.DB, source Source, log *s
 		return err
 	}
 	defer w.Stop()
-	if err := ensureSchedule(ctx, c); err != nil && ctx.Err() == nil {
+	if err := ensureSchedule(ctx, c, namespace); err != nil && ctx.Err() == nil {
 		return err
 	}
 	select {
@@ -87,24 +86,11 @@ func Run(ctx context.Context, c client.Client, db core.DB, source Source, log *s
 	}
 }
 
-// ensureSchedule은 예약을 만들고 바로 한 번 실행함. 이미 있으면 간격과 실행할 것을 지금 코드에 맞추고 멈춤 상태는 그대로 둠.
-func ensureSchedule(ctx context.Context, c client.Client) error {
-	spec := client.ScheduleSpec{Intervals: []client.ScheduleIntervalSpec{{Every: every}}}
-	action := &client.ScheduleWorkflowAction{ID: ID, Workflow: ID, TaskQueue: ID}
-	_, err := c.ScheduleClient().Create(ctx, client.ScheduleOptions{
-		ID: ID, Spec: spec, Action: action,
-		Overlap:            enums.SCHEDULE_OVERLAP_POLICY_SKIP,
+// ensureSchedule은 예약을 만들고 바로 한 번 실행함. 이미 있으면 간격과 실행할 것이 지금 코드와 다를 때만 맞춤.
+func ensureSchedule(ctx context.Context, c client.Client, namespace string) error {
+	return schedule.Ensure(ctx, c, namespace, schedule.Definition{
+		ID: ID, Spec: schedule.Every(every), Workflow: ID, TaskQueue: ID,
 		CatchupWindow:      every,
 		TriggerImmediately: true,
-	})
-	if !errors.Is(err, temporal.ErrScheduleAlreadyRunning) {
-		return err
-	}
-	return c.ScheduleClient().GetHandle(ctx, ID).Update(ctx, client.ScheduleUpdateOptions{
-		DoUpdate: func(in client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
-			schedule := in.Description.Schedule
-			schedule.Spec, schedule.Action = &spec, action
-			return &client.ScheduleUpdate{Schedule: &schedule}, nil
-		},
 	})
 }

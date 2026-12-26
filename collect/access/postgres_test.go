@@ -330,7 +330,9 @@ func testSchedule(e env) {
 	start := func() (stop func()) {
 		ctx, cancel := context.WithCancel(e.Context())
 		done := make(chan error, 1)
-		go func() { done <- Run(ctx, server.Client(), e.sync, src, slog.New(slog.DiscardHandler)) }()
+		go func() {
+			done <- Run(ctx, server.Client(), client.DefaultNamespace, e.sync, src, slog.New(slog.DiscardHandler))
+		}()
 		return sync.OnceFunc(func() {
 			cancel()
 			if err := <-done; err != nil {
@@ -360,6 +362,14 @@ func testSchedule(e env) {
 	err = server.Client().GetWorkflow(e.Context(), first.WorkflowID, first.FirstExecutionRunID).Get(e.Context(), &report)
 	wantReport(e.T, report, err, Report{Repos: 1})
 	stop()
+
+	// 같은 정의로 다시 띄우면 고치지 않음
+	if err := ensureSchedule(e.Context(), server.Client(), client.DefaultNamespace); err != nil {
+		e.Fatal(err)
+	}
+	if at := describe().Info.LastUpdateAt; at.Unix() > 0 {
+		e.Errorf("같은 정의인데 %v에 고침", at)
+	}
 
 	// 옛 버전이 만든 예약을 사람이 멈춰 둠
 	err = handle.Update(e.Context(), client.ScheduleUpdateOptions{DoUpdate: func(in client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
