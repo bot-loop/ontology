@@ -195,7 +195,7 @@ audit:
 |---|---|
 | risk, executor | `medium`, `guard` |
 | 대상 | `Repo`(GitHub) 또는 Jira 프로젝트 |
-| 파라미터 | `tracker`(enum), `container`(repo 또는 project 키), `title`(string 120자), `body`(attachment, 64KiB), `labels`(enum 배열, 허용 목록), `dedupe_key`(string 128자), `evidence`(object_ref Endpoint·Alert·Finding·Thread) |
+| 파라미터 | `tracker`(enum), `container`(repo 또는 project 키), `title`(string 480바이트), `body`(attachment, 64KiB), `labels`(enum 배열, 허용 목록), `dedupe_key`(string 128자), `evidence`(object_ref Endpoint·Alert·Finding·Thread) |
 | 제안 | ops-board(늘 느린 엔드포인트), work-bot(메신저 요청), 사람 누구나 |
 | 검증 | `container`가 허용 목록 안, 같은 `dedupe_key`로 열린 이슈나 대기 제안 없음, 라벨이 허용 목록 안, 본문에 `data:customer` 표지 객체 내용이 없음 |
 | 승인 | 1인, `role_scope: target_owner`(`container`의 소유 팀 구성원, domain-ontology.md 「Issue의 소유 팀」), 자기 승인 금지 |
@@ -269,7 +269,7 @@ audit:
 |---|---|
 | risk, executor | `medium`, `guard` |
 | 대상 | 새 `PullRequest`. 승인 문서의 `target`은 `repo` 값 |
-| 파라미터 | `repo`(string 200바이트, `소유자/이름`), `base`(string 200바이트, 기준 브랜치), `title`(string 120자), `body`(attachment, 64KiB), `changes`(attachment, 256KiB, 파일 전체 내용 JSON) |
+| 파라미터 | `repo`(string 200바이트, `소유자/이름`), `base`(string 200바이트, 기준 브랜치), `title`(string 480바이트), `body`(attachment, 64KiB), `changes`(attachment, 256KiB, 파일 전체 내용 JSON) |
 | 제안 | 사람 누구나 |
 | 검증 | `repo`가 허용 목록 `config.pr_repos` 안 |
 | 승인 | 1인, `member` 역할, `role_scope: target_owner`(`repo`의 소유 팀 구성원, domain-ontology.md 「새 PR의 소유 팀」), 자기 승인 금지, `bind_sha: repo_head`, 24시간 만료 |

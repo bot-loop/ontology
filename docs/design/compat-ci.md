@@ -23,7 +23,7 @@
 2. 이전 버전의 소스에서 `migrations/`만 지금 것으로 바꾸고, `integration` 빌드 태그가 있는 테스트 패키지를 모두 실행. DB와 역할은 그 테스트가 새로 만듦
 
 - API와 수집기의 DB 테스트도 `integration` 태그를 붙이면 다음 릴리스부터 함께 실행됨
-- 건너뛴 테스트가 하나라도 있으면 실패함
+- 건너뛴 테스트가 하나라도 있으면 실패함. 이전 버전에 `integration` 테스트가 하나도 없어도 이유를 알리고 실패함. 두 거부는 `tools/compat/run_test.go`가 docker, psql, go를 흉내 낸 명령으로 확인함
 
 `run.sh`의 `skip`에 적어 실행하지 않는 테스트
 

@@ -53,7 +53,11 @@ echo "== 이전 버전의 DB 테스트를 지금 마이그레이션으로 실행
 rm -r "$work/old/migrations"
 cp -R migrations "$work/old/migrations"
 cd "$work/old"
-packages=$(grep -rl --include='*_test.go' '^//go:build integration' . | xargs -n1 dirname | sort -u)
+if ! files=$(grep -rl --include='*_test.go' '^//go:build integration' .); then
+  echo "이전 버전에 integration 테스트가 없음: ${base}" >&2
+  exit 1
+fi
+packages=$(echo "$files" | xargs -n1 dirname | sort -u)
 # store와 actionlog의 테스트가 같은 이름의 DB와 역할을 만들어 하나씩 실행함
 # shellcheck disable=SC2086 # 패키지마다 인자 하나
 go test -p 1 -count=1 -v -tags integration -skip "$skip" $packages | tee "$work/log"

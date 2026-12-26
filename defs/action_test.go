@@ -935,6 +935,11 @@ func TestActionBotsMergeKeyAndNonUTF8(t *testing.T) {
 			}
 		})
 	}
+	// 병합 태그가 붙은 값을 가리키는 별칭 키는 yaml.v3가 병합하지 않으므로 보통 키임.
+	aliased, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile("x: &m <<\n*m : {actions: [promote_deploy]}\nid: b\nactions: [block_ip]\n")})
+	if err != nil || !slices.Equal(aliased["b"], []string{"block_ip"}) {
+		t.Errorf("별칭 키: %v, %v", aliased, err)
+	}
 	// 따옴표를 친 "<<"는 보통 키라서 actions를 채우지 못함.
 	bots, err := ReadBots(fstest.MapFS{"b/bot.yaml": yamlFile("id: b\nactions: [block_ip]\n\"<<\": {actions: [promote_deploy]}\n")})
 	if err != nil || !slices.Equal(bots["b"], []string{"block_ip"}) {
